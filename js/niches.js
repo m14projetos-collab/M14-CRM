@@ -1,0 +1,391 @@
+// M14 CRM — Registro de nichos (só dados, sem lógica de tela).
+// Cada nicho define: o que se vende, campos próprios, funil, valor, CNAEs de prospecção,
+// modelos de WhatsApp/e-mail, playbook (perguntas, objeções, cadência) e o prompt do Agente de IA.
+// Nada aqui é número de mercado: valores, volumes e preços são sempre preenchidos pelo usuário.
+// Variáveis aceitas nos modelos: {empresa} {contato} {cargo} {cidade} {vendedor} {empresa_vendedor} {oferta} {segmento} {concorrente}
+
+/** Funil padrão em 6 fases (colunas lado a lado, uma cor por fase) + Perdido (fase 0). */
+export const DEFAULT_STAGES = [
+  { name: "Novo lead", prob: 10, color: "#3b82f6" },
+  { name: "Contato feito", prob: 20, color: "#06b6d4" },
+  { name: "Diagnóstico", prob: 40, color: "#8b5cf6" },
+  { name: "Proposta", prob: 60, color: "#ef4444" },
+  { name: "Negociação", prob: 80, color: "#d946ef" },
+  { name: "Ganho", prob: 100, color: "#22c55e" }
+];
+
+export const PORTES = [
+  { code: "01", label: "Microempresa (ME)" },
+  { code: "03", label: "Empresa de Pequeno Porte (EPP)" },
+  { code: "05", label: "Demais (médias e grandes)" }
+];
+
+export const UFS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
+
+const WA_BASE = [
+  { id: "wa-abertura", name: "Abertura (1º contato)", text: "Olá, {contato}! Tudo bem? Sou {vendedor}, da {empresa_vendedor}. Trabalho com {oferta} para {segmento} em {cidade}. Posso te fazer 2 perguntas rápidas para ver se faz sentido para a {empresa}?" },
+  { id: "wa-followup", name: "Follow-up D+2", text: "Oi, {contato}! Passando para retomar nossa conversa sobre {oferta}. Faz sentido marcarmos 15 minutos esta semana? Tenho terça ou quinta à tarde." },
+  { id: "wa-proposta", name: "Envio de proposta", text: "{contato}, conforme combinamos, segue a proposta para a {empresa}. Qualquer dúvida me chama aqui. Podemos revisar juntos amanhã?" },
+  { id: "wa-reativar", name: "Reativação", text: "Oi, {contato}! Faz um tempo que conversamos sobre {oferta}. Mudou alguma coisa aí na {empresa} desde então? Se fizer sentido, retomo com uma condição atualizada." }
+];
+
+const EMAIL_BASE = [
+  { id: "em-abertura", name: "Abertura", subject: "{empresa} + {empresa_vendedor}", body: "Olá, {contato},\n\nSou {vendedor}, da {empresa_vendedor}. Ajudamos {segmento} com {oferta}.\n\nVocê teria 15 minutos esta semana para eu entender o cenário da {empresa} e ver se faz sentido?\n\nAbraço,\n{vendedor}" },
+  { id: "em-proposta", name: "Proposta", subject: "Proposta — {empresa}", body: "Olá, {contato},\n\nConforme conversamos, segue a proposta para a {empresa}.\n\nResumo:\n- O que entregamos: {oferta}\n- Próximo passo sugerido: alinharmos os detalhes em uma call de 20 minutos.\n\nFico à disposição,\n{vendedor}" }
+];
+
+const CADENCE_BASE = [
+  { day: 0, channel: "WhatsApp", title: "Primeiro contato" },
+  { day: 2, channel: "Ligação", title: "Follow-up por ligação" },
+  { day: 5, channel: "E-mail", title: "E-mail com material/caso" },
+  { day: 9, channel: "WhatsApp", title: "Último toque da cadência" }
+];
+
+const OBJ_BASE = [
+  { q: "Não tenho tempo agora.", a: "Entendo. Por isso proponho 15 minutos, com hora marcada. Se não fizer sentido nesse tempo, eu mesmo encerro. Terça ou quinta fica melhor?" },
+  { q: "Está caro.", a: "Caro em relação a quê? Vamos comparar com o custo atual (tempo, perdas, retrabalho). Se a conta não fechar a seu favor, não faz sentido seguir." },
+  { q: "Já tenho fornecedor.", a: "Ótimo, então você já sabe o valor disso. O que você mudaria no fornecedor atual, se pudesse? Muitas vezes a conversa começa por aí." },
+  { q: "Me manda por e-mail.", a: "Mando sim. Para não mandar algo genérico: qual é a sua prioridade hoje? Com isso eu personalizo e te ligo depois para tirar dúvidas." }
+];
+
+export const NICHES = [
+  {
+    id: "restaurantes",
+    name: "Restaurantes & Food Service",
+    icon: "🍽️",
+    color: "#f97316",
+    tagline: "Restaurantes, bares, lanchonetes, dark kitchens e padarias.",
+    offer: "sistema de gestão e delivery para restaurantes",
+    entity: { singular: "Restaurante", plural: "Restaurantes" },
+    personas: ["Dono(a) / Sócio(a)", "Gerente", "Chef / Cozinha", "Financeiro", "Marketing"],
+    segments: ["Restaurante", "Lanchonete / Hamburgueria", "Pizzaria", "Bar", "Dark kitchen", "Padaria / Confeitaria", "Cafeteria", "Food truck"],
+    value: { qtyLabel: "Nº de unidades", unitLabel: "Mensalidade por unidade (R$)", resultLabel: "Receita mensal" },
+    competitorLabel: "Sistema atual",
+    competitors: ["Caderno / planilha", "Saipos", "Consumer", "Anota AI", "Goomer", "Takeat", "iFood (gestor de pedidos)", "Outro"],
+    fields: [
+      { key: "mesas", label: "Nº de mesas", type: "number" },
+      { key: "delivery", label: "Faz delivery?", type: "bool" },
+      { key: "apps_delivery", label: "Apps de delivery", type: "text", placeholder: "iFood, 99Food, Keeta, próprio…" },
+      { key: "faturamento_faixa", label: "Faturamento mensal (faixa informada)", type: "select", options: ["Não informado", "Até R$ 50 mil", "R$ 50–150 mil", "R$ 150–500 mil", "Acima de R$ 500 mil"] },
+      { key: "dor", label: "Principal dor", type: "select", options: ["Pedidos perdidos/atrasados", "Taxas dos apps", "Controle de estoque/CMV", "Financeiro/caixa", "Equipe/escala", "Marketing/clientes recorrentes"] }
+    ],
+    cnaes: [
+      { code: "5611-2/01", label: "Restaurantes e similares" },
+      { code: "5611-2/03", label: "Lanchonetes, casas de chá, de sucos e similares" },
+      { code: "5611-2/04", label: "Bares sem entretenimento" },
+      { code: "5611-2/05", label: "Bares com entretenimento" },
+      { code: "5612-1/00", label: "Serviços ambulantes de alimentação" },
+      { code: "5620-1/04", label: "Alimentos preparados para consumo domiciliar" },
+      { code: "4721-1/02", label: "Padaria e confeitaria (revenda)" },
+      { code: "1091-1/02", label: "Padaria e confeitaria (produção própria)" }
+    ],
+    discovery: [
+      "Quantos pedidos por dia vocês fazem no salão e no delivery?",
+      "Quanto do delivery passa pelos apps e quanto é canal próprio?",
+      "Como vocês controlam estoque e CMV hoje?",
+      "Quem decide sobre sistemas e quem opera no dia a dia?",
+      "O que mais dá dor de cabeça no fechamento do caixa?"
+    ],
+    objections: [
+      { q: "Já uso o sistema do iFood.", a: "Ele resolve o pedido do app. A pergunta é: e o salão, o estoque e o cliente que pede direto? Vamos ver o que hoje fica fora dele." },
+      { q: "Minha equipe não vai aprender.", a: "Faz sentido a preocupação. Como seria se o treinamento fosse feito no seu horário de menor movimento, com alguém do nosso lado acompanhando a primeira semana?" },
+      ...OBJ_BASE
+    ],
+    notes: ["Melhor horário de contato: entre 14h e 17h (fora do pico de almoço e jantar).", "Visita presencial converte melhor que e-mail neste nicho."],
+    agentPrompt: "Você apoia um vendedor B2B que vende para restaurantes e food service. Fale a língua do dono de restaurante: pedidos, CMV, delivery, taxas de apps, equipe e caixa. Seja prático e direto."
+  },
+  {
+    id: "bebidas",
+    name: "Bebidas (PDVs e distribuição)",
+    icon: "🍻",
+    color: "#eab308",
+    tagline: "Bares, adegas, mercados, conveniências e distribuidoras que compram bebidas.",
+    offer: "fornecimento de bebidas com entrega programada",
+    entity: { singular: "Ponto de venda", plural: "Pontos de venda" },
+    personas: ["Dono(a)", "Comprador(a)", "Gerente de loja", "Gerente de bar"],
+    segments: ["Bar", "Restaurante", "Adega", "Mercado / Minimercado", "Conveniência", "Distribuidora", "Casa de eventos", "Hotel"],
+    value: { qtyLabel: "Volume mensal (caixas)", unitLabel: "Preço médio por caixa (R$)", resultLabel: "Compra mensal" },
+    competitorLabel: "Fornecedor atual",
+    competitors: ["Distribuidor regional", "Indústria direto (app B2B)", "Atacarejo", "Vários fornecedores", "Outro"],
+    fields: [
+      { key: "categorias", label: "Categorias de interesse", type: "text", placeholder: "cerveja, chope, vinho, destilados, água, refrigerante…" },
+      { key: "comodato", label: "Precisa de freezer/chopeira em comodato?", type: "bool" },
+      { key: "dia_pedido", label: "Dia preferido de pedido/entrega", type: "select", options: ["Não informado", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"] },
+      { key: "pagamento", label: "Forma de pagamento", type: "select", options: ["Não informado", "À vista", "Boleto 7 dias", "Boleto 14 dias", "Boleto 28 dias", "Cartão"] },
+      { key: "licenca_alcool", label: "Vende bebida alcoólica (alvará ok)?", type: "bool" }
+    ],
+    cnaes: [
+      { code: "5611-2/04", label: "Bares sem entretenimento" },
+      { code: "5611-2/05", label: "Bares com entretenimento" },
+      { code: "5611-2/01", label: "Restaurantes e similares" },
+      { code: "4723-7/00", label: "Comércio varejista de bebidas (adegas)" },
+      { code: "4712-1/00", label: "Minimercados, mercearias e armazéns" },
+      { code: "4711-3/02", label: "Supermercados" },
+      { code: "4635-4/02", label: "Atacado de cerveja, chope e refrigerante" },
+      { code: "4635-4/99", label: "Atacado de outras bebidas" }
+    ],
+    discovery: [
+      "Quais bebidas mais giram aqui e em que dias?",
+      "Com que frequência vocês fazem pedido e quem recebe a mercadoria?",
+      "Já faltou produto no fim de semana? O que aconteceu?",
+      "Como é o prazo de pagamento que vocês têm hoje?",
+      "Precisam de equipamento (freezer, chopeira) ou material de ponto de venda?"
+    ],
+    objections: [
+      { q: "O preço do meu fornecedor é menor.", a: "Pode ser na caixa. Vamos somar frete, prazo, ruptura no fim de semana e bonificação. O que pesa mais para você: preço unitário ou não faltar produto?" },
+      { q: "Não tenho espaço para estoque.", a: "Por isso a entrega programada: você compra menos por vez e recebe com mais frequência. Qual dia da semana funciona melhor?" },
+      ...OBJ_BASE
+    ],
+    notes: ["Venda de bebida alcoólica exige o PDV regularizado; não venda para menores e respeite as regras de publicidade de bebidas alcoólicas."],
+    agentPrompt: "Você apoia um vendedor B2B de bebidas que atende bares, restaurantes, adegas, mercados e distribuidoras. Fale de giro, mix, ruptura, prazo de pagamento, comodato e entrega. Nunca sugira venda a menores nem publicidade irregular de bebida alcoólica."
+  },
+  {
+    id: "advocacia",
+    name: "Advocacia",
+    icon: "⚖️",
+    color: "#64748b",
+    tagline: "Escritórios de advocacia e departamentos jurídicos.",
+    offer: "software jurídico para gestão de processos e prazos",
+    entity: { singular: "Escritório", plural: "Escritórios" },
+    personas: ["Sócio(a)", "Advogado(a) responsável", "Gestor(a) administrativo", "Controladoria jurídica"],
+    segments: ["Trabalhista", "Cível", "Tributário", "Família e sucessões", "Previdenciário", "Empresarial", "Criminal", "Full service"],
+    value: { qtyLabel: "Nº de usuários (advogados)", unitLabel: "Preço por usuário (R$)", resultLabel: "Receita mensal" },
+    competitorLabel: "Ferramenta atual",
+    competitors: ["Planilha / agenda", "Projuris", "Astrea", "ADVBOX", "Easyjur", "Outro"],
+    fields: [
+      { key: "oab_uf", label: "Seccional da OAB", type: "text", placeholder: "OAB/RJ" },
+      { key: "processos", label: "Processos ativos (informado)", type: "number" },
+      { key: "advogados", label: "Nº de advogados", type: "number" },
+      { key: "dor", label: "Principal dor", type: "select", options: ["Controle de prazos", "Captação de clientes", "Financeiro/honorários", "Produtividade da equipe", "Relatórios para clientes"] }
+    ],
+    cnaes: [
+      { code: "6911-7/01", label: "Serviços advocatícios" },
+      { code: "6911-7/02", label: "Atividades auxiliares da justiça" },
+      { code: "6911-7/03", label: "Agente de propriedade industrial" }
+    ],
+    discovery: [
+      "Como vocês controlam prazos processuais hoje?",
+      "Já perderam ou quase perderam um prazo? O que aconteceu?",
+      "Como é feito o controle de honorários e cobranças?",
+      "Quantas pessoas precisam acessar o sistema?",
+      "Quem decide sobre ferramentas no escritório?"
+    ],
+    objections: [
+      { q: "Advogado não tem tempo para treinamento.", a: "Concordo. Por isso a implantação é feita com a controladoria ou o administrativo, e o advogado usa só o que precisa. Quem cuida dos prazos hoje?" },
+      { q: "Meus dados são sigilosos.", a: "Correto, e isso é obrigação do escritório. Vale checarmos juntos as garantias de segurança e LGPD do contrato antes de qualquer decisão." },
+      ...OBJ_BASE
+    ],
+    notes: ["Se você vende marketing para advogados, respeite as regras de publicidade da OAB (Provimento 205/2021): nada de captação ou mercantilização.", "Contato preferido: e-mail e LinkedIn; ligação só com horário combinado."],
+    agentPrompt: "Você apoia um vendedor B2B que atende escritórios de advocacia. Use linguagem sóbria e precisa. Respeite as regras de publicidade da OAB (Provimento 205/2021) e nunca sugira captação indevida de clientes."
+  },
+  {
+    id: "beneficios",
+    name: "Benefícios corporativos (modelo Swile)",
+    icon: "💳",
+    color: "#7c3aed",
+    tagline: "Empresas com equipes CLT: VR, VA, multibenefícios e premiação.",
+    offer: "cartão multibenefícios (refeição, alimentação, mobilidade e mais)",
+    entity: { singular: "Empresa", plural: "Empresas" },
+    personas: ["RH / DP", "Head de Pessoas", "Financeiro / CFO", "Compras", "Sócio(a)"],
+    segments: ["Tecnologia", "Saúde", "Indústria", "Varejo", "Serviços", "Logística", "Construção", "Educação"],
+    value: { qtyLabel: "Vidas (colaboradores elegíveis)", unitLabel: "Ticket médio por vida (R$/mês)", resultLabel: "TPV mensal" },
+    competitorLabel: "Operadora atual",
+    competitors: ["Alelo", "Ticket", "VR", "Pluxee (ex-Sodexo)", "Caju", "Flash", "iFood Benefícios", "Swile", "Não tem", "Outra"],
+    fields: [
+      { key: "colaboradores", label: "Nº total de colaboradores", type: "number" },
+      { key: "vencimento", label: "Vencimento do contrato atual", type: "date" },
+      { key: "regime", label: "Regime tributário", type: "select", options: ["Não informado", "Lucro Real", "Lucro Presumido", "Simples Nacional"] },
+      { key: "carteiras", label: "Carteiras de interesse", type: "text", placeholder: "refeição, alimentação, mobilidade, saúde, premiação…" }
+    ],
+    cnaes: [],
+    discovery: [
+      "Quantos colaboradores recebem VR/VA hoje e qual o valor médio?",
+      "Qual operadora vocês usam e quando vence o contrato?",
+      "O que o RH ouve de reclamação dos colaboradores sobre o cartão?",
+      "Quem participa da decisão: RH, financeiro, compras?",
+      "A empresa é Lucro Real? (impacta o incentivo do PAT)"
+    ],
+    objections: [
+      { q: "Estou no meio do contrato.", a: "Perfeito, então temos tempo de fazer bem feito. Quando vence? Já deixo a análise pronta para a janela de troca." },
+      { q: "Trocar dá muito trabalho para o RH.", a: "Esse é o ponto que mais pesa, com razão. Como é a operação hoje de emissão e 2ª via? Vamos medir o esforço atual antes de falar de troca." },
+      ...OBJ_BASE
+    ],
+    notes: ["Regras do PAT mudam: confirme sempre a legislação vigente antes de citar incentivo fiscal.", "O CRM do Swile continua separado e no ar; este nicho é um modelo genérico."],
+    agentPrompt: "Você apoia um executivo de vendas de benefícios corporativos (VR, VA, multibenefícios). Fale com RH e financeiro sobre experiência do colaborador, operação do DP e custo. Não cite números de incentivo fiscal sem que o usuário tenha informado a base."
+  },
+  {
+    id: "contabilidade",
+    name: "Escritórios de contabilidade",
+    icon: "🧾",
+    color: "#0ea5e9",
+    tagline: "Contadores: clientes diretos e canal de indicação para PMEs.",
+    offer: "solução para escritórios contábeis e seus clientes",
+    entity: { singular: "Escritório", plural: "Escritórios" },
+    personas: ["Sócio(a) contador(a)", "Gerente de departamento", "Comercial / parcerias"],
+    segments: ["Contábil geral", "Fiscal / tributário", "Departamento pessoal", "Abertura de empresas", "BPO financeiro"],
+    value: { qtyLabel: "Nº de licenças / clientes indicados", unitLabel: "Valor por licença (R$)", resultLabel: "Receita mensal" },
+    competitorLabel: "Sistema contábil",
+    competitors: ["Domínio", "Alterdata", "Questor", "Contmatic", "Nasajon", "Outro"],
+    fields: [
+      { key: "clientes_carteira", label: "Clientes na carteira (informado)", type: "number" },
+      { key: "parceria", label: "Interesse em parceria/indicação?", type: "bool" },
+      { key: "especialidade", label: "Especialidade", type: "text" }
+    ],
+    cnaes: [
+      { code: "6920-6/01", label: "Atividades de contabilidade" },
+      { code: "6920-6/02", label: "Consultoria e auditoria contábil e tributária" }
+    ],
+    discovery: [
+      "Quantos clientes vocês atendem e de quais segmentos?",
+      "O que mais consome tempo da equipe no mês?",
+      "Vocês já indicam fornecedores para os clientes? Como funciona?",
+      "Que sistema contábil usam e quais integrações faltam?"
+    ],
+    objections: [
+      { q: "Não quero me expor indicando fornecedor.", a: "Faz sentido. A ideia é que a indicação traga ganho para o seu cliente e para o escritório. Que tal começarmos com 1 cliente piloto?" },
+      ...OBJ_BASE
+    ],
+    notes: ["Contador é canal: um escritório pode abrir dezenas de PMEs. Trate como parceria, não só como venda."],
+    agentPrompt: "Você apoia um vendedor B2B que trabalha com escritórios de contabilidade, como clientes e como canal de indicação para PMEs. Fale de produtividade do escritório, carteira de clientes e parceria."
+  },
+  {
+    id: "clinicas",
+    name: "Clínicas, saúde & estética",
+    icon: "🩺",
+    color: "#14b8a6",
+    tagline: "Clínicas médicas, odontológicas, de estética e terapias.",
+    offer: "solução de agenda, captação e relacionamento com pacientes",
+    entity: { singular: "Clínica", plural: "Clínicas" },
+    personas: ["Dono(a) / Diretor(a) clínico", "Gestor(a) administrativo", "Recepção / atendimento", "Marketing"],
+    segments: ["Odontologia", "Estética", "Médica", "Fisioterapia", "Psicologia", "Nutrição", "Veterinária"],
+    value: { qtyLabel: "Nº de profissionais", unitLabel: "Preço por profissional (R$)", resultLabel: "Receita mensal" },
+    competitorLabel: "Sistema atual",
+    competitors: ["Agenda de papel / planilha", "Doctoralia", "Feegow", "iClinic", "Simples Dental", "Clinicorp", "Outro"],
+    fields: [
+      { key: "salas", label: "Nº de salas/cadeiras", type: "number" },
+      { key: "convenios", label: "Atende convênio?", type: "bool" },
+      { key: "dor", label: "Principal dor", type: "select", options: ["Faltas de pacientes", "Agenda ociosa", "Captação", "Financeiro", "Atendimento no WhatsApp"] }
+    ],
+    cnaes: [
+      { code: "8630-5/04", label: "Atividade odontológica" },
+      { code: "8630-5/03", label: "Atividade médica ambulatorial restrita a consultas" },
+      { code: "9602-5/02", label: "Estética e outros cuidados com a beleza" },
+      { code: "8650-0/04", label: "Fisioterapia" },
+      { code: "8650-0/03", label: "Psicologia e psicanálise" },
+      { code: "7500-1/00", label: "Atividades veterinárias" }
+    ],
+    discovery: [
+      "Qual a taxa de faltas dos pacientes hoje, mais ou menos?",
+      "Como o paciente marca consulta: telefone, WhatsApp, site?",
+      "Quantos horários ficam vazios por semana?",
+      "Quem cuida da agenda e do financeiro?"
+    ],
+    objections: [
+      { q: "Paciente não gosta de robô no WhatsApp.", a: "Concordo, por isso o atendimento humano continua. A automação cuida só da confirmação e do lembrete. Quantas faltas vocês têm por semana?" },
+      ...OBJ_BASE
+    ],
+    notes: ["Dado de paciente é dado sensível (LGPD). Guarde aqui só dados da clínica, nunca de pacientes.", "Publicidade de saúde segue regras dos conselhos (CFM, CFO etc.)."],
+    agentPrompt: "Você apoia um vendedor B2B que atende clínicas de saúde e estética. Fale de agenda, faltas, captação e atendimento. Nunca peça nem registre dados de pacientes; respeite as regras dos conselhos profissionais."
+  },
+  {
+    id: "saas",
+    name: "Tecnologia & SaaS B2B",
+    icon: "💻",
+    color: "#22d3ee",
+    tagline: "Vender software ou serviços de TI para empresas.",
+    offer: "software B2B por assinatura",
+    entity: { singular: "Empresa", plural: "Empresas" },
+    personas: ["CEO / Sócio(a)", "CTO / Head de TI", "Head de Operações", "Head Comercial", "Financeiro"],
+    segments: ["PME serviços", "Varejo", "Indústria", "Software house", "Agência", "E-commerce"],
+    value: { qtyLabel: "Nº de licenças", unitLabel: "Preço por licença (R$/mês)", resultLabel: "MRR" },
+    competitorLabel: "Solução atual",
+    competitors: ["Planilha", "Ferramenta concorrente", "Sistema próprio", "Não tem", "Outro"],
+    fields: [
+      { key: "funcionarios", label: "Nº de funcionários", type: "number" },
+      { key: "stack", label: "Ferramentas que usa hoje", type: "text" },
+      { key: "contrato_meses", label: "Prazo do contrato (meses)", type: "number" }
+    ],
+    cnaes: [
+      { code: "6201-5/01", label: "Desenvolvimento de software sob encomenda" },
+      { code: "6202-3/00", label: "Software customizável" },
+      { code: "6203-1/00", label: "Software não customizável" },
+      { code: "6204-0/00", label: "Consultoria em TI" },
+      { code: "7311-4/00", label: "Agências de publicidade" }
+    ],
+    discovery: [
+      "Qual processo vocês querem melhorar e como medem isso hoje?",
+      "O que acontece se nada mudar nos próximos 6 meses?",
+      "Quem mais participa da decisão e da aprovação do orçamento?",
+      "Existe orçamento e prazo para resolver isso?"
+    ],
+    objections: [
+      { q: "Vamos desenvolver internamente.", a: "É uma opção. Quanto custa o tempo do time nisso, incluindo manutenção? Vale comparar o custo total antes de decidir." },
+      ...OBJ_BASE
+    ],
+    notes: ["Use MEDDPICC/BANT na qualificação: métrica, decisor, critério, processo, dor e campeão."],
+    agentPrompt: "Você apoia um executivo de vendas de SaaS B2B. Use qualificação MEDDPICC, fale de ROI, MRR, implantação e adoção. Seja objetivo e consultivo."
+  },
+  {
+    id: "b2c",
+    name: "Leads pessoas físicas (base própria)",
+    icon: "🙋",
+    color: "#f43f5e",
+    tagline: "Só leads que se cadastraram com você, com consentimento (LGPD).",
+    offer: "seu produto ou serviço para consumidor final",
+    entity: { singular: "Lead", plural: "Leads" },
+    b2c: true,
+    personas: ["Titular"],
+    segments: ["Site / formulário", "Instagram", "Indicação", "Evento", "WhatsApp"],
+    value: { qtyLabel: "Quantidade", unitLabel: "Valor do pedido (R$)", resultLabel: "Valor" },
+    competitorLabel: "Usa algo parecido hoje?",
+    competitors: ["Não", "Concorrente", "Outro"],
+    fields: [
+      { key: "interesse", label: "Interesse declarado", type: "text" }
+    ],
+    cnaes: [],
+    discovery: ["O que te fez procurar a gente?", "Para quando você precisa?", "Qual canal prefere para contato?"],
+    objections: OBJ_BASE,
+    notes: [
+      "Use somente leads que deram consentimento para contato (LGPD, art. 7º). Registre a data e a origem do consentimento.",
+      "Não compre listas de pessoas físicas e não use dados de crédito/CPF (como restrição no CPF) para prospectar: isso viola a LGPD e o Código de Defesa do Consumidor.",
+      "Respeite o pedido de descadastro na hora e não envie mensagens em massa sem opt-in."
+    ],
+    agentPrompt: "Você apoia um vendedor que atende consumidores finais que se cadastraram voluntariamente. Seja cordial, breve e respeite LGPD: só contato com consentimento e opção de descadastro."
+  },
+  {
+    id: "personalizado",
+    name: "Nicho personalizado",
+    icon: "🧩",
+    color: "#a3a3a3",
+    tagline: "Comece em branco e configure do seu jeito.",
+    offer: "seu produto ou serviço",
+    entity: { singular: "Conta", plural: "Contas" },
+    personas: ["Decisor", "Influenciador", "Usuário"],
+    segments: ["Geral"],
+    value: { qtyLabel: "Quantidade", unitLabel: "Valor unitário (R$/mês)", resultLabel: "Receita mensal" },
+    competitorLabel: "Concorrente atual",
+    competitors: ["Nenhum", "Outro"],
+    fields: [],
+    cnaes: [],
+    discovery: ["Qual é o problema que você quer resolver?", "Como resolve hoje?", "Quem decide?", "Para quando?"],
+    objections: OBJ_BASE,
+    notes: [],
+    agentPrompt: "Você apoia um vendedor B2B. Seja prático, direto e nunca invente dados."
+  }
+];
+
+/** Completa um nicho com os padrões (funil, modelos, cadência) sem sobrescrever o que ele já define. */
+export function hydrateNiche(n) {
+  const out = Object.assign({}, n);
+  out.stages = Array.isArray(n.stages) && n.stages.length === 6 ? n.stages : DEFAULT_STAGES.map(s => Object.assign({}, s));
+  out.waTemplates = Array.isArray(n.waTemplates) && n.waTemplates.length ? n.waTemplates : WA_BASE.map(t => Object.assign({}, t));
+  out.emailTemplates = Array.isArray(n.emailTemplates) && n.emailTemplates.length ? n.emailTemplates : EMAIL_BASE.map(t => Object.assign({}, t));
+  out.cadence = Array.isArray(n.cadence) && n.cadence.length ? n.cadence : CADENCE_BASE.map(c => Object.assign({}, c));
+  out.fields = Array.isArray(n.fields) ? n.fields : [];
+  out.cnaes = Array.isArray(n.cnaes) ? n.cnaes : [];
+  out.objections = Array.isArray(n.objections) ? n.objections : [];
+  out.discovery = Array.isArray(n.discovery) ? n.discovery : [];
+  out.notes = Array.isArray(n.notes) ? n.notes : [];
+  out.lostReasons = Array.isArray(n.lostReasons) && n.lostReasons.length ? n.lostReasons : ["Preço", "Ficou com o concorrente", "Sem orçamento", "Sem resposta", "Timing", "Não era o perfil", "Outro"];
+  return out;
+}

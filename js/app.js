@@ -1,0 +1,650 @@
+// M14 CRM — aplicação (telas principais).
+import { state, load, save, saveNow, niche, allNiches, getNiche, nicheAccounts, accountById, accountValue, stageProb,
+  upsertAccount, deleteAccount, accountActivities, addActivity, updateActivity, deleteActivity, openTasks, nextTask, ensureTask,
+  moveStage, exportBackup, importBackup, sync, todayIso, nowIso, onlyDigits, normCnpj, isValidCnpj, fmtCnpj } from "./store.js";
+import { esc, $, $$, money, moneyShort, fmtDate, fmtDateTime, daysFromToday, relDay, toast, openModal, confirmBox, download, openExternal, safeUrl, csvCell } from "./ui.js";
+import * as agent from "./agent.js";
+import { renderProspeccao, lookupCnpj } from "./prospect.js";
+import { renderNichos } from "./studio.js";
+
+let view = "hoje";
+let accSort = { key: "updated_at", dir: -1 };
+let accFilter = { q: "", stage: "open", segment: "", city: "", ageMin: "", ageMax: "" };
+
+// ---------------------------------------------------------------- contexto compartilhado
+const ctx = { render, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate };
+
+// ---------------------------------------------------------------- tema e rótulos do nicho
+function applyNiche() {
+  const n = niche();
+  document.documentElement.style.setProperty("--niche", n.color || "#8b5cf6");
+  $("#nicheIcon").textContent = n.icon || "🧩";
+  $("#nicheName").textContent = n.name;
+  $$("[data-term=plural]").forEach(e => { e.textContent = n.entity.plural; });
+  $$("[data-term=singular]").forEach(e => { e.textContent = n.entity.singular; });
+  document.title = "M14 CRM — " + n.name;
+}
+
+function switchView(v) {
+  view = v; render();
+  $("#side").classList.remove("open");
+  window.scrollTo(0, 0);
+  try { history.replaceState(null, "", "#" + v); } catch (e) { /* ignore */ }
+}
+
+function render() {
+  applyNiche();
+  $$(".nav").forEach(b => b.classList.toggle("on", b.dataset.view === view));
+  const el = $("#view");
+  const n = niche();
+  const views = { hoje: renderHoje, contas: renderContas, pipeline: renderPipeline, agenda: renderAgenda, playbook: renderPlaybook, relatorios: renderRelatorios, config: renderConfig };
+  if (view === "prospeccao") renderProspeccao(el, ctx);
+  else if (view === "nichos") renderNichos(el, ctx);
+  else (views[view] || renderHoje)(el, n);
+  const late = openTasks().filter(t => (daysFromToday(t.due_date) ?? 1) <= 0).length;
+  const b = $("#badgeHoje"); b.textContent = late; b.classList.toggle("hidden", !late);
+}
+
+// ---------------------------------------------------------------- modelos de mensagem
+function renderTemplate(text, acc) {
+  const n = getNiche(acc && acc.niche) || niche();
+  const first = s => String(s || "").trim().split(/\s+/)[0] || "";
+  const vars = {
+    empresa: acc ? acc.name : "", contato: acc ? (first(acc.contact_name) || "tudo bem") : "", cargo: acc ? acc.contact_role || "" : "",
+    cidade: acc ? (acc.city || "sua região") : "", segmento: acc && acc.segment ? acc.segment.toLowerCase() : n.entity.plural.toLowerCase(),
+    vendedor: state.profile.name || "[seu nome]", empresa_vendedor: state.profile.company || "M14", oferta: n.offer || "", concorrente: acc ? acc.competitor || "" : ""
+  };
+  return String(text || "").replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+}
+
+// ---------------------------------------------------------------- contato em 1 clique
+function phoneDigits(p) {
+  let d = onlyDigits(p);
+  if (!d) return "";
+  if (d.length <= 11) d = "55" + d.replace(/^0+/, "");
+  return d;
+}
+/** Abre WhatsApp/ligação/e-mail, registra a atividade, avança de "Novo lead" para "Contato feito" e cria o follow-up D+2. */
+function contact(acc, channel, text, subject) {
+  let url = "";
+  if (channel === "whatsapp") {
+    const p = phoneDigits(acc.phone);
+    if (!p) { toast("Cadastre o telefone/WhatsApp primeiro."); return; }
+    url = "https://wa.me/" + p + (text ? "?text=" + encodeURIComponent(text) : "");
+  } else if (channel === "call") {
+    const p = onlyDigits(acc.phone); if (!p) { toast("Cadastre o telefone primeiro."); return; }
+    url = "tel:+" + phoneDigits(acc.phone);
+  } else if (channel === "email") {
+    if (!acc.email || !/@/.test(acc.email)) { toast("Cadastre um e-mail válido primeiro."); return; }
+    url = "mailto:" + encodeURIComponent(acc.email) + "?subject=" + encodeURIComponent(subject || "") + "&body=" + encodeURIComponent(text || "");
+  }
+  if (channel === "call" || channel === "email") location.href = url; else openExternal(url);
+  const label = { whatsapp: "WhatsApp", call: "Ligação", email: "E-mail" }[channel];
+  addActivity({ account_id: acc.id, niche: acc.niche, kind: channel, title: label, channel: label, notes: text ? text.slice(0, 500) : "", done_at: nowIso() });
+  if (acc.stage === 1) moveStage(acc.id, 2);
+  const chName = { whatsapp: "WhatsApp", call: "Ligação", email: "E-mail" }[channel];
+  ensureTask(acc.id, "Follow-up D+2 (" + chName + ")", 2, chName);
+  toast(label + " registrado na ficha. Follow-up criado para daqui a 2 dias.");
+  render();
+}
+
+// ---------------------------------------------------------------- HOJE
+function renderHoje(el, n) {
+  const accs = nicheAccounts();
+  const open = accs.filter(a => a.stage >= 1 && a.stage <= 5);
+  const pipe = open.reduce((s, a) => s + accountValue(a), 0);
+  const weighted = open.reduce((s, a) => s + accountValue(a) * stageProb(a, n) / 100, 0);
+  const month = todayIso().slice(0, 7);
+  const wonMonth = accs.filter(a => a.stage === 6 && String(a.won_at || "").slice(0, 7) === month);
+  const tasks = openTasks().sort((a, b) => String(a.due_date || "9").localeCompare(String(b.due_date || "9")));
+  const due = tasks.filter(t => (daysFromToday(t.due_date) ?? 99) <= 0);
+  const noNext = open.filter(a => !nextTask(a.id));
+  el.innerHTML = `
+    <div class="row between" style="margin-bottom:14px"><div><h1>Bom trabalho, ${esc(state.profile.name || "vendedor")} 👋</h1>
+      <div class="muted small">${esc(n.icon)} ${esc(n.name)} · ${esc(n.tagline || "")}</div></div>
+      <button class="btn" data-go="prospeccao">🎯 Buscar novos ${esc(n.entity.plural.toLowerCase())}</button></div>
+    <div class="grid g4">
+      <div class="card kpi"><div class="l">${esc(n.entity.plural)} no funil</div><div class="v num">${open.length}</div><div class="tiny faint">${accs.length} no total</div></div>
+      <div class="card kpi"><div class="l">${esc(n.value.resultLabel)} em aberto</div><div class="v num">${moneyShort(pipe)}</div><div class="tiny faint">ponderado: ${moneyShort(weighted)}</div></div>
+      <div class="card kpi"><div class="l">Ganhos no mês</div><div class="v num">${wonMonth.length}</div><div class="tiny faint">${moneyShort(wonMonth.reduce((s, a) => s + accountValue(a), 0))}</div></div>
+      <div class="card kpi"><div class="l">Tarefas para hoje/atrasadas</div><div class="v num" style="color:${due.length ? "var(--bad)" : "inherit"}">${due.length}</div><div class="tiny faint">${tasks.length} abertas</div></div>
+    </div>
+    <div class="grid g2" style="margin-top:14px">
+      <div class="card"><h3>✅ Para fazer agora</h3>${due.length ? due.slice(0, 12).map(taskItem).join("") : `<div class="empty">Nada atrasado. ${tasks.length ? "Próxima tarefa " + relDay(tasks[0].due_date) + "." : "Crie tarefas a partir das fichas."}</div>`}</div>
+      <div class="card"><h3>⚠️ Sem próximo passo (${noNext.length})</h3>
+        ${noNext.length ? noNext.slice(0, 10).map(a => `<div class="item"><div class="grow"><div class="t">${esc(a.name)}</div><div class="tiny muted">${esc(n.stages[a.stage - 1].name)}${a.city ? " · " + esc(a.city) : ""}</div></div>
+          <button class="btn sm" data-plan="${a.id}">+ D+2</button><button class="btn sm" data-open="${a.id}">Abrir</button></div>`).join("") : `<div class="empty">Todo ${esc(n.entity.singular.toLowerCase())} em aberto tem um próximo passo. 👏</div>`}
+      </div>
+    </div>
+    ${accs.length ? "" : `<div class="card" style="margin-top:14px"><h3>Comece por aqui</h3><ol class="muted" style="line-height:1.8;margin:0;padding-left:18px">
+      <li>Confira o nicho no topo (${esc(n.name)}). Troque quando quiser: cada nicho tem os próprios dados.</li>
+      <li>Em <b>Prospecção</b>, escolha CNAE, cidade e porte e importe a lista, ou cadastre por CNPJ.</li>
+      <li>Use os botões de WhatsApp, ligação e e-mail da ficha: o CRM registra o contato e agenda o follow-up.</li></ol></div>`}`;
+  bindCommon(el);
+  $$("[data-plan]", el).forEach(b => b.onclick = () => { ensureTask(b.dataset.plan, "Próximo contato", 2, "WhatsApp"); toast("Tarefa criada para daqui a 2 dias."); render(); });
+}
+
+function taskItem(t) {
+  const a = accountById(t.account_id); const d = daysFromToday(t.due_date);
+  return `<div class="item"><input type="checkbox" data-done="${t.id}" aria-label="Concluir tarefa" style="width:18px;height:18px">
+    <div class="grow"><div class="t">${esc(t.title)}</div><div class="tiny muted">${a ? `<a href="#" data-open="${a.id}">${esc(a.name)}</a> · ` : ""}<span style="color:${d < 0 ? "var(--bad)" : d === 0 ? "var(--warn)" : "inherit"}">${esc(fmtDate(t.due_date))} (${esc(relDay(t.due_date))})</span>${t.channel ? " · " + esc(t.channel) : ""}</div></div>
+    ${a && a.phone ? `<button class="btn sm wa" data-wa="${a.id}" title="WhatsApp">WhatsApp</button>` : ""}</div>`;
+}
+
+function bindCommon(el) {
+  $$("[data-open]", el).forEach(b => b.onclick = e => { e.preventDefault(); openAccount(b.dataset.open); });
+  $$("[data-go]", el).forEach(b => b.onclick = () => switchView(b.dataset.go));
+  $$("[data-done]", el).forEach(c => c.onchange = () => completeTask(c.dataset.done));
+  $$("[data-wa]", el).forEach(b => b.onclick = () => {
+    const a = accountById(b.dataset.wa); const n = getNiche(a.niche) || niche();
+    contact(a, "whatsapp", renderTemplate((n.waTemplates.find(t => t.id === "wa-followup") || n.waTemplates[0]).text, a));
+  });
+}
+
+function completeTask(id) {
+  const t = updateActivity(id, { done_at: nowIso() });
+  if (!t) return;
+  const a = accountById(t.account_id);
+  render();
+  if (!a || a.stage === 0 || a.stage === 6) { toast("Tarefa concluída."); return; }
+  const m = openModal({ title: "Tarefa concluída. Qual o próximo passo?", size: "sm",
+    body: `<div class="stack"><div class="muted small">${esc(a.name)}</div>
+      <input class="input" id="nxTitle" value="Próximo contato"><div class="row">
+      ${[1, 2, 5, 7, 14].map(d => `<button class="btn sm" data-d="${d}">D+${d}</button>`).join("")}</div>
+      <select class="input" id="nxCh">${["WhatsApp", "Ligação", "E-mail", "Visita", "Reunião"].map(c => `<option>${c}</option>`).join("")}</select></div>`,
+    footer: `<button class="btn" data-close2>Sem próximo passo</button>` });
+  m.querySelector("[data-close2]").onclick = () => m.close();
+  $$("[data-d]", m).forEach(b => b.onclick = () => {
+    addActivity({ account_id: a.id, niche: a.niche, kind: "task", title: $("#nxTitle", m).value || "Próximo contato", due_date: todayIso(Number(b.dataset.d)), channel: $("#nxCh", m).value });
+    m.close(); toast("Próximo passo agendado."); render();
+  });
+}
+
+// ---------------------------------------------------------------- CONTAS
+function ageOf(birth) {
+  if (!birth) return null; const b = new Date(birth + "T00:00:00"); if (isNaN(b)) return null;
+  const t = new Date(); let a = t.getFullYear() - b.getFullYear();
+  if (t.getMonth() < b.getMonth() || (t.getMonth() === b.getMonth() && t.getDate() < b.getDate())) a--;
+  return a;
+}
+function filteredAccounts(n) {
+  const q = (accFilter.q || "").toLowerCase().trim();
+  const qd = onlyDigits(q);
+  let list = nicheAccounts().filter(a => {
+    if (accFilter.stage === "open" && !(a.stage >= 1 && a.stage <= 5)) return false;
+    if (accFilter.stage === "won" && a.stage !== 6) return false;
+    if (accFilter.stage === "lost" && a.stage !== 0) return false;
+    if (/^\d$/.test(accFilter.stage) && String(a.stage) !== accFilter.stage) return false;
+    if (accFilter.segment && a.segment !== accFilter.segment) return false;
+    if (accFilter.city && (a.city || "") !== accFilter.city) return false;
+    if (n.b2c && (accFilter.ageMin || accFilter.ageMax)) {
+      const age = ageOf(a.birth_date); if (age === null) return false;
+      if (accFilter.ageMin && age < Number(accFilter.ageMin)) return false;
+      if (accFilter.ageMax && age > Number(accFilter.ageMax)) return false;
+    }
+    if (q) {
+      const hay = [a.name, a.legal_name, a.contact_name, a.email, a.city, a.segment, a.notes].join(" ").toLowerCase();
+      if (!hay.includes(q) && !(qd.length >= 4 && (normCnpj(a.cnpj).includes(q.toUpperCase().replace(/[^0-9A-Z]/g, "")) || onlyDigits(a.cnpj).includes(qd) || onlyDigits(a.phone).includes(qd)))) return false;
+    }
+    return true;
+  });
+  const k = accSort.key, d = accSort.dir;
+  const val = a => k === "value" ? accountValue(a) : k === "next" ? ((nextTask(a.id) || {}).due_date || "9999") : (a[k] ?? "");
+  list.sort((x, y) => { const a = val(x), b = val(y); return (typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "pt-BR")) * d; });
+  return list;
+}
+function renderContas(el, n) {
+  const all = nicheAccounts();
+  const cities = [...new Set(all.map(a => a.city).filter(Boolean))].sort();
+  const list = filteredAccounts(n);
+  const stageLabel = a => a.stage === 0 ? `<span class="chip bad">Perdido</span>` : `<span class="chip" style="border-color:${n.stages[a.stage - 1].color}55;color:${n.stages[a.stage - 1].color}">${esc(n.stages[a.stage - 1].name)}</span>`;
+  const th = (k, l) => `<th data-sort="${k}">${l}${accSort.key === k ? (accSort.dir > 0 ? " ▲" : " ▼") : ""}</th>`;
+  el.innerHTML = `
+    <div class="row between" style="margin-bottom:12px"><h1>${esc(n.entity.plural)} <span class="muted num" style="font-weight:400">(${list.length})</span></h1>
+      <div class="row"><button class="btn" id="btnCsv">⬇ CSV</button><button class="btn pri" data-new>+ ${esc(n.entity.singular)}</button></div></div>
+    <div class="card tight" style="margin-bottom:12px"><div class="row">
+      <input class="input" id="fQ" placeholder="Buscar nome, CNPJ, telefone, contato…" value="${esc(accFilter.q)}" style="max-width:280px">
+      <select class="input" id="fStage" style="max-width:190px">
+        <option value="open">Em aberto</option><option value="all">Todas</option>
+        ${n.stages.map((s, i) => `<option value="${i + 1}">${i + 1}. ${esc(s.name)}</option>`).join("")}
+        <option value="won">Ganhos</option><option value="lost">Perdidos</option></select>
+      <select class="input" id="fSeg" style="max-width:190px"><option value="">Todos os segmentos</option>${n.segments.map(s => `<option ${accFilter.segment === s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+      <select class="input" id="fCity" style="max-width:190px"><option value="">Todas as cidades</option>${cities.map(c => `<option ${accFilter.city === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+      ${n.b2c ? `<span class="small muted">Idade</span><input class="input" id="fAgeMin" type="number" min="0" placeholder="de" value="${esc(accFilter.ageMin)}" style="width:70px"><input class="input" id="fAgeMax" type="number" min="0" placeholder="até" value="${esc(accFilter.ageMax)}" style="width:70px">` : ""}
+    </div>${n.b2c ? `<div class="tiny faint" style="margin-top:6px">Filtro de idade só sobre leads da sua base com consentimento registrado.</div>` : ""}</div>
+    ${list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>
+      ${th("name", "Nome")}${th("stage", "Fase")}${th("city", "Cidade")}${th("segment", "Segmento")}${th("value", esc(n.value.resultLabel))}${th("next", "Próximo passo")}<th>Ações</th></tr></thead><tbody>
+      ${list.map(a => { const t = nextTask(a.id); const d = t ? daysFromToday(t.due_date) : null; return `<tr>
+        <td class="name" data-open="${a.id}">${esc(a.name)}${a.cnpj ? `<div class="tiny faint num">${esc(fmtCnpj(a.cnpj))}</div>` : ""}</td>
+        <td>${stageLabel(a)}</td><td>${esc(a.city || "")}${a.uf ? "/" + esc(a.uf) : ""}</td><td>${esc(a.segment || "")}</td>
+        <td class="num">${accountValue(a) ? money(accountValue(a)) : '<span class="faint">—</span>'}</td>
+        <td class="small">${t ? `<span style="color:${d < 0 ? "var(--bad)" : d === 0 ? "var(--warn)" : "inherit"}">${esc(t.title)} · ${esc(relDay(t.due_date))}</span>` : '<span class="chip warn">sem próximo passo</span>'}</td>
+        <td><div class="row" style="flex-wrap:nowrap">${a.phone ? `<button class="btn sm wa" data-wa="${a.id}">WhatsApp</button><button class="btn sm" data-call="${a.id}" title="Ligar">📞</button>` : ""}<button class="btn sm" data-open="${a.id}">Abrir</button></div></td></tr>`; }).join("")}
+      </tbody></table></div>` : `<div class="empty">${all.length ? "Nenhum resultado para esses filtros." : `Nenhum ${esc(n.entity.singular.toLowerCase())} neste nicho ainda. Use <b>Prospecção</b> ou <b>+ ${esc(n.entity.singular)}</b>.`}</div>`}`;
+  $("#fStage", el).value = accFilter.stage;
+  const upd = () => { accFilter.q = $("#fQ", el).value; accFilter.stage = $("#fStage", el).value; accFilter.segment = $("#fSeg", el).value; accFilter.city = $("#fCity", el).value;
+    if (n.b2c) { accFilter.ageMin = $("#fAgeMin", el).value; accFilter.ageMax = $("#fAgeMax", el).value; } };
+  $("#fQ", el).oninput = () => { upd(); clearTimeout(renderContas.t); renderContas.t = setTimeout(() => { const pos = $("#fQ").selectionStart; render(); const i = $("#fQ"); i.focus(); i.setSelectionRange(pos, pos); }, 200); };
+  $$("select, input[type=number]", el).forEach(s => s.onchange = () => { upd(); render(); });
+  $$("[data-sort]", el).forEach(h => h.onclick = () => { const k = h.dataset.sort; accSort = { key: k, dir: accSort.key === k ? -accSort.dir : 1 }; render(); });
+  $$("[data-new]", el).forEach(b => b.onclick = () => newAccount());
+  $$("[data-call]", el).forEach(b => b.onclick = () => contact(accountById(b.dataset.call), "call"));
+  $("#btnCsv", el).onclick = () => exportCsv(list, n);
+  bindCommon(el);
+}
+
+function exportCsv(list, n) {
+  const cols = [["name", "Nome"], ["legal_name", "Razão social"], ["cnpj", "CNPJ"], ["cnae", "CNAE"], ["segment", "Segmento"], ["city", "Cidade"], ["uf", "UF"], ["phone", "Telefone"], ["email", "E-mail"],
+    ["contact_name", "Contato"], ["contact_role", "Cargo"], ["stage_name", "Fase"], ["qty", n.value.qtyLabel], ["unit_value", n.value.unitLabel], ["value", n.value.resultLabel], ["competitor", n.competitorLabel], ["source", "Origem"], ["notes", "Observações"]]
+    .concat(n.fields.map(f => ["custom." + f.key, f.label]));
+  const rows = [cols.map(c => csvCell(c[1])).join(";")].concat(list.map(a => cols.map(([k]) => {
+    let v = k === "stage_name" ? (a.stage ? n.stages[a.stage - 1].name : "Perdido") : k === "value" ? accountValue(a) : k.startsWith("custom.") ? (a.custom || {})[k.slice(7)] : a[k];
+    if (typeof v === "boolean") v = v ? "Sim" : "Não";
+    return csvCell(v);
+  }).join(";")));
+  download("m14-crm-" + n.id + "-" + todayIso() + ".csv", "﻿" + rows.join("\r\n"), "text/csv;charset=utf-8");
+}
+
+// ---------------------------------------------------------------- FICHA DA CONTA
+function newAccount(prefill) { openAccount(null, prefill); }
+
+function fieldHtml(f, val) {
+  const id = "cf_" + f.key;
+  if (f.type === "bool") return `<div class="field"><label class="f" for="${id}">${esc(f.label)}</label><select class="input" id="${id}" data-custom="${esc(f.key)}" data-type="bool"><option value="">Não informado</option><option value="1" ${val === true ? "selected" : ""}>Sim</option><option value="0" ${val === false ? "selected" : ""}>Não</option></select></div>`;
+  if (f.type === "select") return `<div class="field"><label class="f" for="${id}">${esc(f.label)}</label><select class="input" id="${id}" data-custom="${esc(f.key)}">${["", ...(f.options || [])].map(o => `<option ${String(val ?? "") === o ? "selected" : ""} value="${esc(o)}">${esc(o || "—")}</option>`).join("")}</select></div>`;
+  const type = f.type === "number" ? "number" : f.type === "date" ? "date" : "text";
+  return `<div class="field"><label class="f" for="${id}">${esc(f.label)}</label><input class="input" id="${id}" type="${type}" data-custom="${esc(f.key)}" data-type="${esc(f.type)}" value="${esc(val ?? "")}" placeholder="${esc(f.placeholder || "")}"></div>`;
+}
+
+function openAccount(id, prefill) {
+  const existing = id ? accountById(id) : null;
+  const a = existing || Object.assign({ niche: state.activeNiche, stage: 1, custom: {}, source: "Manual" }, prefill || {});
+  const n = getNiche(a.niche) || niche();
+  const tabs = existing ? `<div class="tabs">${[["dados", "Dados"], ["atividades", "Atividades"], ["mensagens", "Mensagens"], ["ia", "Agente IA"]].map(([k, l], i) => `<button class="tab ${i ? "" : "on"}" data-tab="${k}">${l}</button>`).join("")}</div>` : "";
+  const stageOpts = n.stages.map((s, i) => `<option value="${i + 1}" ${a.stage === i + 1 ? "selected" : ""}>${i + 1}. ${esc(s.name)} (${s.prob}%)</option>`).join("") + `<option value="0" ${a.stage === 0 ? "selected" : ""}>Perdido</option>`;
+  const inp = (k, l, type, extra) => `<div class="field"><label class="f" for="a_${k}">${esc(l)}</label><input class="input" id="a_${k}" data-k="${k}" type="${type || "text"}" value="${esc(a[k] ?? "")}" ${extra || ""}></div>`;
+  const dados = `<div class="stack">
+    ${existing ? `<div class="row">${a.phone ? `<button class="btn wa" data-act="wa">WhatsApp</button><button class="btn" data-act="call">📞 Ligar</button>` : ""}${a.email ? `<button class="btn" data-act="mail">✉️ E-mail</button>` : ""}
+      ${a.website && safeUrl(a.website) ? `<a class="btn" href="${esc(safeUrl(a.website))}" target="_blank" rel="noopener">🌐 Site</a>` : ""}
+      <button class="btn" data-act="maps">🗺️ Mapa</button><button class="btn" data-act="ics">📅 Agendar</button></div>` : ""}
+    <div class="grid g2">
+      ${inp("name", "Nome*", "text", "required")}
+      <div class="field"><label class="f" for="a_stage">Fase do funil</label><select class="input" id="a_stage" data-k="stage" data-type="int">${stageOpts}</select></div>
+    </div>
+    ${n.b2c ? "" : `<div class="grid g3">
+      <div class="field"><label class="f" for="a_cnpj">CNPJ</label><div class="row" style="flex-wrap:nowrap"><input class="input" id="a_cnpj" data-k="cnpj" value="${esc(a.cnpj ? fmtCnpj(a.cnpj) : "")}" inputmode="numeric"><button class="btn sm" id="btnLookup" type="button" title="Consultar na Receita (BrasilAPI)">🔎</button></div><div class="tiny faint" id="lookupMsg"></div></div>
+      ${inp("legal_name", "Razão social")}${inp("cnae", "CNAE")}</div>`}
+    <div class="grid g3">
+      <div class="field"><label class="f" for="a_segment">Segmento</label><input class="input" id="a_segment" data-k="segment" list="dlSeg" value="${esc(a.segment || "")}"><datalist id="dlSeg">${n.segments.map(s => `<option value="${esc(s)}">`).join("")}</datalist></div>
+      ${inp("city", "Cidade")}${inp("uf", "UF", "text", 'maxlength="2" style="text-transform:uppercase"')}</div>
+    <div class="grid g3">${inp("phone", "Telefone / WhatsApp", "tel")}${inp("email", "E-mail", "email")}${inp("website", "Site")}</div>
+    <div class="grid g3">${inp("contact_name", "Contato")}
+      <div class="field"><label class="f" for="a_contact_role">Cargo / papel</label><input class="input" id="a_contact_role" data-k="contact_role" list="dlRole" value="${esc(a.contact_role || "")}"><datalist id="dlRole">${n.personas.map(s => `<option value="${esc(s)}">`).join("")}</datalist></div>
+      ${inp("instagram", "Instagram")}</div>
+    <div class="grid g3">
+      ${inp("qty", n.value.qtyLabel, "number", 'min="0" step="any"')}${inp("unit_value", n.value.unitLabel, "number", 'min="0" step="any"')}
+      <div class="field"><label class="f">${esc(n.value.resultLabel)}</label><div class="input num" id="valPreview" style="display:flex;align-items:center">${money(accountValue(a))}</div></div></div>
+    <div class="grid g3">
+      <div class="field"><label class="f" for="a_competitor">${esc(n.competitorLabel)}</label><input class="input" id="a_competitor" data-k="competitor" list="dlComp" value="${esc(a.competitor || "")}"><datalist id="dlComp">${n.competitors.map(s => `<option value="${esc(s)}">`).join("")}</datalist></div>
+      ${inp("source", "Origem do lead")}${inp("address", "Endereço")}</div>
+    ${n.fields.length ? `<h3 style="margin-top:8px">Campos de ${esc(n.name)}</h3><div class="grid g3">${n.fields.map(f => fieldHtml(f, (a.custom || {})[f.key])).join("")}</div>` : ""}
+    ${n.b2c ? `<div class="notice">Pessoa física: só cadastre quem pediu contato. Registre a origem e a data do consentimento (LGPD).</div>
+      <div class="grid g3">${inp("birth_date", "Data de nascimento", "date")}${inp("consent_source", "Origem do consentimento (ex.: formulário do site)")}
+      <div class="field"><label class="f">Consentimento</label><label class="row small" style="height:34px"><input type="checkbox" id="a_consent" ${a.consent_lgpd ? "checked" : ""}> Autorizou contato${a.consent_at ? " em " + esc(fmtDate(a.consent_at)) : ""}</label></div></div>` : ""}
+    <div class="field" id="lostWrap" style="${a.stage === 0 ? "" : "display:none"}"><label class="f" for="a_lost_reason">Motivo da perda</label><select class="input" id="a_lost_reason" data-k="lost_reason">${["", ...n.lostReasons].map(r => `<option ${a.lost_reason === r ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></div>
+    <div class="field"><label class="f" for="a_notes">Observações</label><textarea class="input" id="a_notes" data-k="notes">${esc(a.notes || "")}</textarea></div>
+  </div>`;
+  const m = openModal({ titleHtml: `${esc(n.icon)} ${existing ? esc(a.name) : "Novo " + esc(n.entity.singular.toLowerCase())}`, tabs, body: `<div data-pane="dados">${dados}</div>${existing ? `<div data-pane="atividades" class="hidden"></div><div data-pane="mensagens" class="hidden"></div><div data-pane="ia" class="hidden"></div>` : ""}`,
+    footer: `${existing ? `<button class="btn danger" data-del>Excluir</button><div class="grow"></div>` : ""}<button class="btn" data-cancel>Cancelar</button><button class="btn pri" data-save>Salvar</button>` });
+
+  const collect = () => {
+    const out = { id: existing ? existing.id : undefined, niche: a.niche, custom: Object.assign({}, a.custom || {}) };
+    $$("[data-k]", m).forEach(i => {
+      let v = i.value.trim();
+      if (i.dataset.type === "int") v = Number(v);
+      else if (i.type === "number") v = v === "" ? 0 : Number(v);
+      if (i.dataset.k === "cnpj") v = normCnpj(v);
+      if (i.dataset.k === "uf") v = v.toUpperCase();
+      out[i.dataset.k] = v;
+    });
+    $$("[data-custom]", m).forEach(i => {
+      let v = i.value;
+      if (i.dataset.type === "bool") v = v === "" ? null : v === "1";
+      else if (i.dataset.type === "number") v = v === "" ? null : Number(v);
+      out.custom[i.dataset.custom] = v;
+    });
+    if (n.b2c) {
+      const c = $("#a_consent", m).checked;
+      out.consent_lgpd = c; out.consent_at = c ? (a.consent_at || nowIso()) : null;
+    }
+    return out;
+  };
+  const refreshValue = () => { const d = collect(); $("#valPreview", m).textContent = money(accountValue(d)); };
+  $$("#a_qty, #a_unit_value", m).forEach(i => i.oninput = refreshValue);
+  $("#a_stage", m).onchange = () => { $("#lostWrap", m).style.display = $("#a_stage", m).value === "0" ? "" : "none"; };
+  const lk = $("#btnLookup", m);
+  if (lk) lk.onclick = async () => {
+    const msg = $("#lookupMsg", m); const c = normCnpj($("#a_cnpj", m).value);
+    if (!isValidCnpj(c)) { msg.textContent = "CNPJ inválido (dígitos verificadores)."; msg.style.color = "var(--bad)"; return; }
+    msg.textContent = "Consultando…"; msg.style.color = "";
+    const r = await lookupCnpj(c);
+    if (!r.ok) { msg.textContent = r.error; msg.style.color = "var(--bad)"; return; }
+    const d = r.data; const fill = (k, v) => { const i = $("#a_" + k, m); if (i && !i.value.trim() && v) i.value = v; };
+    fill("name", d.nome_fantasia || d.razao_social); fill("legal_name", d.razao_social); fill("cnae", d.cnae); fill("city", d.municipio); fill("uf", d.uf);
+    fill("address", d.endereco); fill("phone", d.telefone); fill("email", d.email);
+    msg.textContent = "Situação: " + (d.situacao || "?") + (d.porte ? " · " + d.porte : "") + ". Campos vazios preenchidos."; msg.style.color = /ATIVA/i.test(d.situacao || "") ? "var(--ok)" : "var(--warn)";
+  };
+  const doSave = () => {
+    const d = collect();
+    if (!d.name) { toast("Informe o nome."); $("#a_name", m).focus(); return null; }
+    if (d.cnpj && !isValidCnpj(d.cnpj)) { toast("CNPJ inválido. Corrija ou deixe em branco."); return null; }
+    if (d.cnpj) { const dup = state.accounts.find(x => x.niche === d.niche && x.cnpj === d.cnpj && x.id !== d.id); if (dup) { toast("Já existe neste nicho: " + dup.name); return null; } }
+    if (n.b2c && !d.consent_lgpd) { toast("Sem consentimento registrado não dá para cadastrar pessoa física."); return null; }
+    if (d.stage === 0 && !d.lost_reason) { toast("Informe o motivo da perda."); return null; }
+    const prevStage = existing ? existing.stage : null;
+    const stage = d.stage; delete d.stage;
+    if (!existing) d.stage = stage;
+    const saved = upsertAccount(d);
+    if (existing && prevStage !== stage) moveStage(saved.id, stage, { lost_reason: d.lost_reason });
+    if (!existing) { const c = n.cadence[0]; ensureTask(saved.id, c ? c.title : "Primeiro contato", c ? c.day : 0, c ? c.channel : "WhatsApp"); }
+    return saved;
+  };
+  m.querySelector("[data-save]").onclick = () => { const s = doSave(); if (s) { m.close(); toast("Salvo."); render(); } };
+  m.querySelector("[data-cancel]").onclick = () => m.close();
+  const del = m.querySelector("[data-del]");
+  if (del) del.onclick = async () => { if (await confirmBox("Excluir " + a.name + " e todo o histórico? Não dá para desfazer.", "Excluir", true)) { deleteAccount(a.id); m.close(); render(); toast("Excluído."); } };
+
+  if (!existing) return;
+  const actBtn = (k, fn) => { const b = m.querySelector(`[data-act="${k}"]`); if (b) b.onclick = fn; };
+  actBtn("wa", () => contact(a, "whatsapp", renderTemplate(n.waTemplates[a.stage <= 1 ? 0 : 1].text, a)));
+  actBtn("call", () => contact(a, "call"));
+  actBtn("mail", () => { const t = n.emailTemplates[0]; contact(a, "email", renderTemplate(t.body, a), renderTemplate(t.subject, a)); });
+  actBtn("maps", () => openExternal("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([a.name, a.address, a.city, a.uf].filter(Boolean).join(", "))));
+  actBtn("ics", () => scheduleMeeting(a, n));
+  $$("[data-tab]", m).forEach(t => t.onclick = () => {
+    $$("[data-tab]", m).forEach(x => x.classList.toggle("on", x === t));
+    $$("[data-pane]", m).forEach(p => p.classList.toggle("hidden", p.dataset.pane !== t.dataset.tab));
+    m.querySelector(".modal-f").classList.toggle("hidden", t.dataset.tab !== "dados");
+    if (t.dataset.tab === "atividades") paneActivities(m, a);
+    if (t.dataset.tab === "mensagens") paneMessages(m, a, n);
+    if (t.dataset.tab === "ia") paneAgent(m, a, n);
+  });
+}
+
+function paneActivities(m, a) {
+  const el = $('[data-pane="atividades"]', m);
+  const acts = accountActivities(a.id);
+  const icon = { task: "✅", note: "📝", call: "📞", whatsapp: "💬", email: "✉️", meeting: "🤝", stage: "➡️" };
+  el.innerHTML = `<div class="grid g2"><div class="stack">
+      <h3>Nova tarefa</h3><input class="input" id="tkTitle" placeholder="Ex.: Ligar para confirmar reunião">
+      <div class="row"><input class="input" type="date" id="tkDate" value="${todayIso(2)}" style="max-width:170px"><select class="input" id="tkCh" style="max-width:150px">${["WhatsApp", "Ligação", "E-mail", "Visita", "Reunião"].map(c => `<option>${c}</option>`).join("")}</select><button class="btn pri" id="tkAdd">Adicionar</button></div>
+      <h3 style="margin-top:12px">Registrar nota</h3><textarea class="input" id="ntText" placeholder="O que aconteceu? Próximos passos?"></textarea>
+      <div class="row"><select class="input" id="ntKind" style="max-width:170px"><option value="note">Nota</option><option value="call">Ligação</option><option value="meeting">Reunião</option><option value="whatsapp">WhatsApp</option><option value="email">E-mail</option></select><button class="btn" id="ntAdd">Registrar</button></div>
+    </div><div><h3>Histórico</h3>${acts.length ? `<ul class="tl">${acts.map(x => `<li>${icon[x.kind] || "•"} <b>${esc(x.title)}</b>${x.kind === "task" ? (x.done_at ? ' <span class="chip ok">feita</span>' : ` <span class="chip ${daysFromToday(x.due_date) < 0 ? "bad" : "acc"}">${esc(fmtDate(x.due_date))}</span> <button class="btn sm" data-done="${x.id}">Concluir</button>`) : ""}
+      ${x.notes && x.kind !== "stage" ? `<div class="small muted" style="white-space:pre-wrap">${esc(x.notes)}</div>` : ""}<div class="w">${esc(fmtDateTime(x.created_at))} <a href="#" data-delact="${x.id}" class="faint">excluir</a></div></li>`).join("")}</ul>` : '<div class="empty">Sem histórico ainda.</div>'}</div></div>`;
+  $("#tkAdd", el).onclick = () => { const t = $("#tkTitle", el).value.trim(); if (!t) return toast("Descreva a tarefa."); addActivity({ account_id: a.id, niche: a.niche, kind: "task", title: t, due_date: $("#tkDate", el).value || todayIso(), channel: $("#tkCh", el).value }); paneActivities(m, a); render(); };
+  $("#ntAdd", el).onclick = () => { const t = $("#ntText", el).value.trim(); if (!t) return toast("Escreva a nota."); const k = $("#ntKind", el).value;
+    addActivity({ account_id: a.id, niche: a.niche, kind: k, title: { note: "Nota", call: "Ligação", meeting: "Reunião", whatsapp: "WhatsApp", email: "E-mail" }[k], notes: t, done_at: nowIso() });
+    if (a.stage === 1 && k !== "note") moveStage(a.id, 2); paneActivities(m, a); render(); };
+  $$("[data-done]", el).forEach(b => b.onclick = () => { updateActivity(b.dataset.done, { done_at: nowIso() }); paneActivities(m, a); render(); });
+  $$("[data-delact]", el).forEach(b => b.onclick = e => { e.preventDefault(); deleteActivity(b.dataset.delact); paneActivities(m, a); render(); });
+}
+
+function paneMessages(m, a, n) {
+  const el = $('[data-pane="mensagens"]', m);
+  el.innerHTML = `<div class="stack"><div class="muted small">Modelos do nicho ${esc(n.name)}. Edite antes de enviar; os modelos se ajustam em <b>Nichos</b>.</div>
+    ${n.waTemplates.map((t, i) => `<div class="card tight"><div class="row between"><b>💬 ${esc(t.name)}</b><button class="btn sm wa" data-sendwa="${i}">Enviar no WhatsApp</button></div><textarea class="input" id="wa${i}" style="margin-top:8px">${esc(renderTemplate(t.text, a))}</textarea></div>`).join("")}
+    ${n.emailTemplates.map((t, i) => `<div class="card tight"><div class="row between"><b>✉️ ${esc(t.name)}</b><button class="btn sm" data-sendem="${i}">Abrir no e-mail</button></div><input class="input" id="ems${i}" style="margin-top:8px" value="${esc(renderTemplate(t.subject, a))}"><textarea class="input" id="emb${i}" style="margin-top:6px;min-height:140px">${esc(renderTemplate(t.body, a))}</textarea></div>`).join("")}</div>`;
+  $$("[data-sendwa]", el).forEach(b => b.onclick = () => contact(a, "whatsapp", $("#wa" + b.dataset.sendwa, el).value));
+  $$("[data-sendem]", el).forEach(b => b.onclick = () => contact(a, "email", $("#emb" + b.dataset.sendem, el).value, $("#ems" + b.dataset.sendem, el).value));
+}
+
+function paneAgent(m, a, n) {
+  const el = $('[data-pane="ia"]', m);
+  const has = agent.hasKey();
+  el.innerHTML = `<div class="stack">
+    <div class="notice info">O Agente usa o Google Gemini com a sua chave (fica só nesta aba). Envia os dados da ficha, sem telefone nem e-mail. ${has ? "" : "<b>Sem chave configurada:</b> abra Configurações > Agente de IA."}</div>
+    <div class="row">${[["msg", "✍️ Mensagem sob medida"], ["diag", "🔍 Diagnóstico e próximos passos"], ["obj", "🛡️ Objeções prováveis"], ["perguntas", "❓ Perguntas de descoberta"]].map(([k, l]) => `<button class="btn" data-ai="${k}" ${has ? "" : "disabled"}>${l}</button>`).join("")}</div>
+    <textarea class="input" id="aiExtra" placeholder="Contexto extra (opcional): o que você já sabe, objetivo da mensagem…"></textarea>
+    <div id="aiOut" class="pre" style="min-height:120px">${has ? "Escolha uma ação acima." : "Agente desativado."}</div>
+    <div class="row"><button class="btn sm" id="aiCopy">Copiar</button><button class="btn sm wa" id="aiWa">Usar no WhatsApp</button><button class="btn sm" id="aiNote">Salvar como nota</button></div></div>`;
+  const prompts = {
+    msg: "Escreva UMA mensagem de WhatsApp de prospecção para esta conta, adequada à fase atual. Use o nome do contato se houver.",
+    diag: "Faça um diagnóstico curto desta conta (o que sabemos, o que falta saber) e sugira os 3 próximos passos concretos com prazo.",
+    obj: "Liste as 3 objeções mais prováveis desta conta e uma resposta curta para cada, no estilo consultivo.",
+    perguntas: "Sugira 5 perguntas de descoberta específicas para esta conta, considerando o que ainda não sabemos."
+  };
+  $$("[data-ai]", el).forEach(b => b.onclick = async () => {
+    const out = $("#aiOut", el); out.textContent = "Pensando…";
+    const extra = $("#aiExtra", el).value.trim();
+    const r = await agent.ask(n, prompts[b.dataset.ai] + "\n\nDados da conta:\n" + agent.accountBrief(a, n) + (extra ? "\n\nContexto do vendedor: " + extra : "") + "\n\nVendedor: " + (state.profile.name || "") + " (" + (state.profile.company || "") + ")");
+    out.textContent = r.ok ? r.text : "Não deu certo: " + r.error;
+  });
+  $("#aiCopy", el).onclick = () => { navigator.clipboard && navigator.clipboard.writeText($("#aiOut", el).textContent).then(() => toast("Copiado.")); };
+  $("#aiWa", el).onclick = () => contact(a, "whatsapp", $("#aiOut", el).textContent);
+  $("#aiNote", el).onclick = () => { addActivity({ account_id: a.id, niche: a.niche, kind: "note", title: "Agente IA", notes: $("#aiOut", el).textContent, done_at: nowIso() }); toast("Nota salva."); };
+}
+
+function scheduleMeeting(a, n) {
+  const m = openModal({ title: "Agendar com " + a.name, size: "sm", body: `<div class="stack">
+    <input class="input" id="mtTitle" value="Reunião — ${esc(a.name)}"><div class="row"><input class="input" type="date" id="mtDate" value="${todayIso(1)}" style="max-width:170px"><input class="input" type="time" id="mtTime" value="10:00" style="max-width:120px"><input class="input" type="number" id="mtDur" value="30" min="10" step="5" style="max-width:90px" title="Duração (min)"></div>
+    <input class="input" id="mtLoc" placeholder="Local ou link" value="${esc([a.address, a.city].filter(Boolean).join(", "))}"></div>`,
+    footer: `<button class="btn" data-ics>Baixar .ics</button><button class="btn pri" data-gcal>Google Agenda</button>` });
+  const get = () => { const d = $("#mtDate", m).value, t = $("#mtTime", m).value || "10:00"; const start = new Date(d + "T" + t + ":00"); const end = new Date(start.getTime() + (Number($("#mtDur", m).value) || 30) * 60000); return { title: $("#mtTitle", m).value, loc: $("#mtLoc", m).value, start, end, d }; };
+  const stamp = dt => dt.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const register = ev => { addActivity({ account_id: a.id, niche: a.niche, kind: "task", title: ev.title, due_date: ev.d, channel: "Reunião" }); if (a.stage <= 2) moveStage(a.id, 3); render(); };
+  m.querySelector("[data-gcal]").onclick = () => { const ev = get(); openExternal("https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent(ev.title) + "&dates=" + stamp(ev.start) + "/" + stamp(ev.end) + "&location=" + encodeURIComponent(ev.loc) + "&details=" + encodeURIComponent("Agendado pelo M14 CRM (" + n.name + ")")); register(ev); m.close(); };
+  m.querySelector("[data-ics]").onclick = () => { const ev = get(); const icsEsc = s => String(s || "").replace(/([,;\\])/g, "\\$1").replace(/\n/g, "\\n");
+    download("reuniao.ics", ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//M14 CRM//PT-BR", "BEGIN:VEVENT", "UID:" + Date.now() + "@m14crm", "DTSTAMP:" + stamp(new Date()), "DTSTART:" + stamp(ev.start), "DTEND:" + stamp(ev.end), "SUMMARY:" + icsEsc(ev.title), "LOCATION:" + icsEsc(ev.loc), "END:VEVENT", "END:VCALENDAR"].join("\r\n"), "text/calendar");
+    register(ev); m.close(); };
+}
+
+// ---------------------------------------------------------------- PIPELINE
+function renderPipeline(el, n) {
+  const accs = nicheAccounts();
+  const lost = accs.filter(a => a.stage === 0);
+  const cols = n.stages.map((s, i) => {
+    const items = accs.filter(a => a.stage === i + 1).sort((x, y) => accountValue(y) - accountValue(x));
+    const tot = items.reduce((t, a) => t + accountValue(a), 0);
+    return `<section class="kcol" style="--c:${s.color}" data-stage="${i + 1}"><div class="khead"><div class="t"><span>${i + 1}. ${esc(s.name)}</span><span class="num">${items.length}</span></div><div class="s num">${moneyShort(tot)} · ${s.prob}%</div></div>
+      <div class="kbody">${items.map(a => { const t = nextTask(a.id); const d = t ? daysFromToday(t.due_date) : null; return `<article class="kcard" draggable="true" data-id="${a.id}" style="--c:${s.color}">
+        <div class="n">${esc(a.name)}</div><div class="m">${esc([a.segment, a.city].filter(Boolean).join(" · "))}</div>
+        <div class="v"><span class="num">${accountValue(a) ? moneyShort(accountValue(a)) : '<span class="faint">sem valor</span>'}</span>${a.phone ? `<button class="btn sm wa" data-wa="${a.id}" draggable="false">WhatsApp</button>` : ""}</div>
+        <div class="next ${t && d < 0 ? "late" : ""}">${t ? "→ " + esc(t.title) + " · " + esc(relDay(t.due_date)) : "⚠ sem próximo passo"}</div>
+        <select class="input kmove" data-move="${a.id}" aria-label="Mover para"><option value="">Mover para…</option>${n.stages.map((s2, j) => j + 1 === a.stage ? "" : `<option value="${j + 1}">${j + 1}. ${esc(s2.name)}</option>`).join("")}<option value="0">Perdido</option></select></article>`; }).join("") || '<div class="tiny faint" style="text-align:center;padding:16px 0">Arraste para cá</div>'}</div></section>`;
+  }).join("");
+  const weighted = accs.filter(a => a.stage >= 1 && a.stage <= 5).reduce((s, a) => s + accountValue(a) * stageProb(a, n) / 100, 0);
+  el.innerHTML = `<div class="row between" style="margin-bottom:12px"><div><h1>Pipeline</h1><div class="small muted">Forecast ponderado: <b class="num">${money(weighted)}</b> · arraste os cards entre as fases</div></div>
+    <div class="row"><button class="btn" id="btnLost">Perdidos (${lost.length})</button><button class="btn pri" data-new>+ ${esc(n.entity.singular)}</button></div></div>
+    <div class="kanban">${cols}</div>`;
+  $$("[data-new]", el).forEach(b => b.onclick = () => newAccount());
+  $("#btnLost", el).onclick = () => openLost(n, lost);
+  $$(".kcard", el).forEach(c => {
+    c.addEventListener("click", e => { if (e.target.closest("button,select")) return; openAccount(c.dataset.id); });
+    c.addEventListener("dragstart", e => { e.dataTransfer.setData("text/plain", c.dataset.id); c.classList.add("dragging"); });
+    c.addEventListener("dragend", () => c.classList.remove("dragging"));
+  });
+  $$(".kcol", el).forEach(col => {
+    col.addEventListener("dragover", e => { e.preventDefault(); col.classList.add("over"); });
+    col.addEventListener("dragleave", () => col.classList.remove("over"));
+    col.addEventListener("drop", e => { e.preventDefault(); col.classList.remove("over"); const id = e.dataTransfer.getData("text/plain"); if (id) applyMove(id, Number(col.dataset.stage), n); });
+  });
+  $$("[data-move]", el).forEach(s => s.onchange = () => { if (s.value !== "") applyMove(s.dataset.move, Number(s.value), n); });
+  bindCommon(el);
+}
+function applyMove(id, stage, n) {
+  const a = accountById(id); if (!a || a.stage === stage) return;
+  if (stage === 0) {
+    const m = openModal({ title: "Marcar como perdido", size: "sm", body: `<label class="f" for="lr">Motivo</label><select class="input" id="lr">${n.lostReasons.map(r => `<option>${esc(r)}</option>`).join("")}</select>`, footer: `<button class="btn danger" id="lrOk">Marcar perdido</button>` });
+    $("#lrOk", m).onclick = () => { moveStage(id, 0, { lost_reason: $("#lr", m).value }); m.close(); render(); };
+    return;
+  }
+  moveStage(id, stage);
+  if (stage === 4) ensureTask(id, "Follow-up da proposta", 2, "WhatsApp");
+  if (stage === 6) toast("🎉 Ganho registrado: " + a.name);
+  render();
+}
+function openLost(n, lost) {
+  const m = openModal({ title: "Perdidos (" + lost.length + ")", body: lost.length ? lost.map(a => `<div class="item"><div class="grow"><div class="t">${esc(a.name)}</div><div class="tiny muted">${esc(a.lost_reason || "sem motivo")} · ${esc(fmtDate(a.lost_at))}</div></div><button class="btn sm" data-react="${a.id}">Reativar</button></div>`).join("") : '<div class="empty">Nenhum perdido.</div>' });
+  $$("[data-react]", m).forEach(b => b.onclick = () => { moveStage(b.dataset.react, 2); ensureTask(b.dataset.react, "Reativação", 0, "WhatsApp"); m.close(); render(); toast("Reativado em " + n.stages[1].name + "."); });
+}
+
+// ---------------------------------------------------------------- AGENDA
+function renderAgenda(el, n) {
+  const tasks = openTasks().sort((a, b) => String(a.due_date || "9").localeCompare(String(b.due_date || "9")));
+  const groups = [["Atrasadas", t => daysFromToday(t.due_date) < 0], ["Hoje", t => daysFromToday(t.due_date) === 0], ["Próximos 7 dias", t => { const d = daysFromToday(t.due_date); return d > 0 && d <= 7; }], ["Depois", t => daysFromToday(t.due_date) > 7 || !t.due_date]];
+  el.innerHTML = `<div class="row between" style="margin-bottom:12px"><h1>Agenda</h1><div class="small muted">${tasks.length} tarefas abertas em ${esc(n.name)}</div></div>
+    ${tasks.length ? groups.map(([g, f]) => { const l = tasks.filter(f); return l.length ? `<div class="card" style="margin-bottom:12px"><h3>${g} <span class="muted num">(${l.length})</span></h3>${l.map(taskItem).join("")}</div>` : ""; }).join("") : '<div class="empty">Sem tarefas abertas. Elas nascem das fichas, dos contatos em 1 clique e da cadência do nicho.</div>'}
+    <div class="card"><h3>Cadência padrão de ${esc(n.name)}</h3><div class="small muted">Aplicada ao cadastrar e ao usar "Aplicar cadência" em Prospecção.</div>
+    <div class="row" style="margin-top:8px">${n.cadence.map(c => `<span class="chip acc">D+${c.day} · ${esc(c.channel)} · ${esc(c.title)}</span>`).join("")}</div></div>`;
+  bindCommon(el);
+}
+
+// ---------------------------------------------------------------- PLAYBOOK
+function renderPlaybook(el, n) {
+  el.innerHTML = `<div class="row between" style="margin-bottom:12px"><h1>Playbook · ${esc(n.icon)} ${esc(n.name)}</h1><button class="btn" data-go="nichos">✏️ Editar nicho</button></div>
+    <div class="grid g2">
+      <div class="card"><h3>🎯 O que você vende</h3><p style="margin:0;line-height:1.5">${esc(n.offer)}</p><p class="small muted" style="margin:8px 0 0">Público: ${esc(n.tagline || "")}</p>
+        <h3 style="margin-top:14px">👥 Quem decide</h3><div class="row">${n.personas.map(p => `<span class="chip">${esc(p)}</span>`).join("")}</div>
+        <h3 style="margin-top:14px">🏷️ ${esc(n.competitorLabel)}</h3><div class="row">${n.competitors.map(p => `<span class="chip">${esc(p)}</span>`).join("")}</div></div>
+      <div class="card"><h3>❓ Perguntas de descoberta</h3><ol style="margin:0;padding-left:18px;line-height:1.7">${n.discovery.map(q => `<li>${esc(q)}</li>`).join("")}</ol></div>
+    </div>
+    <div class="card" style="margin-top:12px"><h3>🛡️ Objeções e respostas</h3>${n.objections.map((o, i) => `<details class="obj" ${i < 2 ? "open" : ""}><summary>${esc(o.q)}</summary><p>${esc(o.a)}</p></details>`).join("")}</div>
+    <div class="grid g2" style="margin-top:12px">
+      <div class="card"><h3>📆 Cadência</h3>${n.cadence.map(c => `<div class="item"><span class="chip acc">D+${c.day}</span><div class="grow">${esc(c.title)}</div><span class="chip">${esc(c.channel)}</span></div>`).join("")}</div>
+      <div class="card"><h3>📌 Atenção neste nicho</h3>${n.notes.length ? `<ul style="margin:0;padding-left:18px;line-height:1.6">${n.notes.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : '<div class="muted small">Sem observações.</div>'}
+        <h3 style="margin-top:14px">💬 Modelo de abertura</h3><div class="pre">${esc(renderTemplate(n.waTemplates[0].text, null))}</div></div>
+    </div>`;
+  bindCommon(el);
+}
+
+// ---------------------------------------------------------------- RELATÓRIOS
+function renderRelatorios(el, n) {
+  const accs = nicheAccounts();
+  const won = accs.filter(a => a.stage === 6), lost = accs.filter(a => a.stage === 0), open = accs.filter(a => a.stage >= 1 && a.stage <= 5);
+  const conv = won.length + lost.length ? Math.round(won.length / (won.length + lost.length) * 100) : null;
+  const weighted = open.reduce((s, a) => s + accountValue(a) * stageProb(a, n) / 100, 0);
+  const maxCount = Math.max(1, ...n.stages.map((s, i) => accs.filter(a => a.stage === i + 1).length));
+  const groupBy = (key, list) => { const m = {}; list.forEach(a => { const k = (key === "lost_reason" ? a.lost_reason : a[key]) || "(não informado)"; m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 8); };
+  const bars = (rows, color) => { const mx = Math.max(1, ...rows.map(r => r[1])); return rows.length ? rows.map(([k, v]) => `<div style="margin-bottom:8px"><div class="row between small"><span>${esc(k)}</span><b class="num">${v}</b></div><div class="bar" style="--c:${color}"><i style="width:${v / mx * 100}%"></i></div></div>`).join("") : '<div class="muted small">Sem dados.</div>'; };
+  const acts30 = state.activities.filter(x => x.niche === n.id && x.kind !== "task" && x.kind !== "stage" && daysFromToday(x.created_at) >= -30);
+  el.innerHTML = `<div class="row between" style="margin-bottom:12px"><h1>Relatórios · ${esc(n.name)}</h1><button class="btn no-print" onclick="window.print()">🖨️ PDF</button></div>
+    <div class="grid g4">
+      <div class="card kpi"><div class="l">Em aberto</div><div class="v num">${open.length}</div><div class="tiny faint">${moneyShort(open.reduce((s, a) => s + accountValue(a), 0))}</div></div>
+      <div class="card kpi"><div class="l">Forecast ponderado</div><div class="v num">${moneyShort(weighted)}</div><div class="tiny faint">valor × probabilidade da fase</div></div>
+      <div class="card kpi"><div class="l">Ganhos</div><div class="v num">${won.length}</div><div class="tiny faint">${moneyShort(won.reduce((s, a) => s + accountValue(a), 0))} / ${esc(n.value.resultLabel.toLowerCase())}</div></div>
+      <div class="card kpi"><div class="l">Taxa de conversão</div><div class="v num">${conv === null ? "—" : conv + "%"}</div><div class="tiny faint">ganhos ÷ (ganhos + perdidos)</div></div>
+    </div>
+    <div class="grid g2" style="margin-top:12px">
+      <div class="card"><h3>Funil por fase</h3>${n.stages.map((s, i) => { const c = accs.filter(a => a.stage === i + 1); return `<div style="margin-bottom:8px"><div class="row between small"><span>${i + 1}. ${esc(s.name)}</span><span class="num">${c.length} · ${moneyShort(c.reduce((t, a) => t + accountValue(a), 0))}</span></div><div class="bar" style="--c:${s.color}"><i style="width:${c.length / maxCount * 100}%"></i></div></div>`; }).join("")}
+        <div class="tiny faint">Perdidos: ${lost.length}</div></div>
+      <div class="card"><h3>Atividade nos últimos 30 dias</h3>${bars(Object.entries(acts30.reduce((m, x) => { const k = { whatsapp: "WhatsApp", call: "Ligações", email: "E-mails", meeting: "Reuniões", note: "Notas" }[x.kind] || x.kind; m[k] = (m[k] || 0) + 1; return m; }, {})), "var(--niche)")}</div>
+      <div class="card"><h3>Por segmento</h3>${bars(groupBy("segment", accs), "#06b6d4")}</div>
+      <div class="card"><h3>Por origem do lead</h3>${bars(groupBy("source", accs), "#8b5cf6")}</div>
+      <div class="card"><h3>Por cidade</h3>${bars(groupBy("city", accs), "#3b82f6")}</div>
+      <div class="card"><h3>Motivos de perda</h3>${bars(groupBy("lost_reason", lost), "#ef4444")}</div>
+    </div>`;
+}
+
+// ---------------------------------------------------------------- CONFIGURAÇÕES
+function renderConfig(el) {
+  const cfg = sync.cfg();
+  el.innerHTML = `<h1 style="margin-bottom:12px">Configurações</h1>
+    <div class="grid g2">
+      <div class="card stack"><h3>👤 Seu perfil (usado nas mensagens)</h3>
+        <div><label class="f" for="pfName">Seu nome</label><input class="input" id="pfName" value="${esc(state.profile.name)}"></div>
+        <div><label class="f" for="pfCompany">Sua empresa</label><input class="input" id="pfCompany" value="${esc(state.profile.company)}"></div>
+        <button class="btn pri" id="pfSave">Salvar perfil</button></div>
+      <div class="card stack"><h3>🤖 Agente de IA (Google Gemini)</h3>
+        <div class="small muted">Opcional. A chave fica só nesta aba do navegador e some ao fechar. Crie uma chave gratuita no Google AI Studio.</div>
+        <div><label class="f" for="aiKey">Chave da API</label><input class="input" id="aiKey" type="password" autocomplete="off" placeholder="${agent.hasKey() ? "chave carregada nesta aba" : "cole aqui"}"></div>
+        <div><label class="f" for="aiModel">Modelo</label><input class="input" id="aiModel" value="${esc(agent.getModel())}"></div>
+        <div class="row"><button class="btn pri" id="aiSave">Salvar</button><button class="btn" id="aiTest">Testar</button><button class="btn ghost" id="aiClear">Remover chave</button></div><div class="small" id="aiStatus"></div></div>
+      <div class="card stack"><h3>🗄️ Banco de dados e login (Supabase)</h3>
+        <div class="small muted">Sem banco, os dados ficam só neste navegador. Com Supabase, você entra com e-mail e senha e acessa de qualquer aparelho. Rode antes o SQL abaixo no seu projeto.</div>
+        <div><label class="f" for="sbUrl">URL do projeto</label><input class="input" id="sbUrl" value="${esc(cfg.url || "")}" placeholder="https://xxxx.supabase.co"></div>
+        <div><label class="f" for="sbKey">Chave pública (anon / publishable)</label><input class="input" id="sbKey" value="${esc(cfg.key || "")}" placeholder="sb_publishable_… ou eyJ…"></div>
+        <button class="btn" id="sbSaveCfg">Salvar conexão</button>
+        <div id="sbAuth"></div></div>
+      <div class="card stack"><h3>💾 Backup e exportação</h3>
+        <div class="small muted">O backup leva contas, atividades e nichos de todos os nichos. Chaves e senhas nunca vão no arquivo.</div>
+        <div class="row"><button class="btn" id="bkExport">⬇ Baixar backup (.json)</button><label class="btn">⬆ Restaurar backup<input type="file" id="bkImport" accept=".json,application/json" hidden></label></div>
+        <h3 style="margin-top:10px">SQL do banco (Supabase)</h3><div class="small muted">Cria as tabelas m14_ com segurança por usuário (RLS). Pode rodar mais de uma vez.</div>
+        <div class="row"><a class="btn" href="supabase/schema.sql" target="_blank" rel="noopener">Abrir SQL</a><button class="btn" id="sqlCopy">Copiar SQL</button></div></div>
+    </div>
+    <div class="card" style="margin-top:12px"><h3>⚖️ Uso responsável (LGPD)</h3><ul class="small muted" style="margin:0;padding-left:18px;line-height:1.7">
+      <li>Prospecção B2B usa dados públicos de empresas (CNPJ). Ofereça sempre a opção de não receber mais contatos.</li>
+      <li>Pessoa física só com consentimento registrado. O M14 CRM não tem, e não terá, filtro por restrição de CPF ou dados de crédito.</li>
+      <li>Não guarde dados sensíveis (saúde, crédito, religião etc.) nas observações.</li></ul></div>`;
+  $("#pfSave", el).onclick = () => { state.profile.name = $("#pfName", el).value.trim(); state.profile.company = $("#pfCompany", el).value.trim(); save(); toast("Perfil salvo."); };
+  $("#aiSave", el).onclick = () => { const k = $("#aiKey", el).value.trim(); if (k) agent.setKey(k); agent.setModel($("#aiModel", el).value); $("#aiKey", el).value = ""; toast("Agente configurado."); render(); };
+  $("#aiClear", el).onclick = () => { agent.setKey(""); toast("Chave removida."); render(); };
+  $("#aiTest", el).onclick = async () => { const s = $("#aiStatus", el); s.textContent = "Testando…"; const r = await agent.ask(niche(), "Responda apenas OK."); s.textContent = r.ok ? "✅ Funcionando." : "❌ " + r.error; };
+  $("#sbSaveCfg", el).onclick = async () => {
+    const key = $("#sbKey", el).value.trim();
+    if (/service_role|^sb_secret_/i.test(key) || /"role"\s*:\s*"service_role"/.test(atobSafe(key.split(".")[1]))) { toast("Essa é a chave secreta. Use a pública (anon/publishable)."); return; }
+    sync.setCfg({ url: $("#sbUrl", el).value, key }); toast("Conexão salva."); await sync.restore(); render();
+  };
+  renderAuthBox($("#sbAuth", el));
+  $("#bkExport", el).onclick = () => download("m14-crm-backup-" + todayIso() + ".json", JSON.stringify(exportBackup(), null, 2), "application/json");
+  $("#bkImport", el).onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const obj = JSON.parse(await f.text()); const replace = await confirmBox("Substituir tudo pelo backup? (Cancelar = só juntar o que falta)", "Substituir", true); importBackup(obj, replace ? "replace" : "merge"); toast("Backup restaurado."); render(); }
+    catch (err) { toast("Arquivo inválido: " + err.message); }
+  };
+  $("#sqlCopy", el).onclick = async () => { try { const t = await (await fetch("supabase/schema.sql")).text(); await navigator.clipboard.writeText(t); toast("SQL copiado."); } catch (e) { toast("Não consegui copiar; use Abrir SQL."); } };
+}
+function atobSafe(s) { try { return atob(String(s || "").replace(/-/g, "+").replace(/_/g, "/")); } catch (e) { return ""; } }
+
+function renderAuthBox(box) {
+  if (!sync.configured()) { box.innerHTML = '<div class="tiny faint">Salve a URL e a chave para habilitar o login.</div>'; return; }
+  if (sync.user) {
+    box.innerHTML = `<div class="notice ok">Conectado como <b>${esc(sync.user.email)}</b>.</div><div class="row" style="margin-top:8px"><button class="btn" id="sbPush">Enviar dados deste navegador</button><button class="btn" id="sbPull">Baixar do banco</button><button class="btn ghost" id="sbOut">Sair</button></div>`;
+    $("#sbOut", box).onclick = async () => { await sync.signOut(); render(); };
+    $("#sbPull", box).onclick = async () => { await sync.pull(); render(); toast("Dados baixados."); };
+    $("#sbPush", box).onclick = async () => { try { await sync.pushAll(); toast("Dados enviados ao banco."); } catch (e) { toast("Falhou: " + (e.message || e)); } };
+    return;
+  }
+  box.innerHTML = `<div class="grid g2"><input class="input" id="lgEmail" type="email" placeholder="seu e-mail" autocomplete="username"><input class="input" id="lgPass" type="password" placeholder="senha" autocomplete="current-password"></div>
+    <div class="row" style="margin-top:8px"><button class="btn pri" id="lgIn">Entrar</button><button class="btn" id="lgUp">Criar login</button></div><div class="small" id="lgMsg"></div>`;
+  const msg = $("#lgMsg", box);
+  $("#lgIn", box).onclick = async () => { msg.textContent = "Entrando…"; try { await sync.signIn($("#lgEmail", box).value.trim(), $("#lgPass", box).value); toast("Conectado."); render(); } catch (e) { msg.textContent = "❌ " + (e.message || e); } };
+  $("#lgUp", box).onclick = async () => { msg.textContent = "Criando…"; try { await sync.signUp($("#lgEmail", box).value.trim(), $("#lgPass", box).value); msg.textContent = "✅ Login criado. Se o projeto exigir, confirme pelo e-mail e depois clique em Entrar."; } catch (e) { msg.textContent = "❌ " + (e.message || e); } };
+}
+
+// ---------------------------------------------------------------- troca de nicho
+function pickNiche() {
+  const list = allNiches();
+  const m = openModal({ title: "Escolha o nicho", focus: false, body: `<div class="small muted" style="margin-bottom:10px">Cada nicho tem as próprias contas, funil, campos, mensagens e playbook. Os dados de um nicho não aparecem nos outros.</div>
+    <div class="niche-grid">${list.map(x => `<button class="niche-card ${x.id === state.activeNiche ? "on" : ""}" style="--c:${x.color}" data-niche="${esc(x.id)}"><span class="ic">${esc(x.icon)}</span><b>${esc(x.name)}</b><small>${esc(x.tagline || "")}</small><small class="num">${nicheAccounts(x.id).length} cadastrados</small></button>`).join("")}</div>`,
+    footer: `<button class="btn" data-studio>🧩 Criar ou editar nichos</button>` });
+  $$("[data-niche]", m).forEach(b => b.onclick = () => { state.activeNiche = b.dataset.niche; accFilter = { q: "", stage: "open", segment: "", city: "", ageMin: "", ageMax: "" }; saveNow(); m.close(); render(); toast("Nicho: " + getNiche(state.activeNiche).name); });
+  m.querySelector("[data-studio]").onclick = () => { m.close(); switchView("nichos"); };
+}
+
+// ---------------------------------------------------------------- inicialização
+function setSync(status, err) {
+  const txt = { local: "modo local", login: "entrar no banco", online: "sincronizado", sincronizando: "sincronizando…", erro: "erro no banco" }[status] || status;
+  $("#syncText").textContent = txt; $("#syncDot").className = "status-dot " + status;
+  $("#syncChip").title = err ? "Erro: " + err : (status === "local" ? "Dados só neste navegador" : txt);
+  $("#sideStatus").textContent = status === "online" && sync.user ? sync.user.email : (status === "local" ? "Dados salvos neste navegador" : txt);
+}
+
+function init() {
+  load();
+  $$(".nav").forEach(b => b.onclick = () => switchView(b.dataset.view));
+  $("#nichePill").onclick = pickNiche;
+  $("#btnNewAccount").onclick = () => newAccount();
+  $("#btnMenu").onclick = () => $("#side").classList.toggle("open");
+  $("#syncChip").onclick = () => switchView("config");
+  $("#globalSearch").addEventListener("keydown", e => { if (e.key === "Enter") { accFilter.q = e.target.value; accFilter.stage = "all"; switchView("contas"); } });
+  sync.onChange((s, err) => { setSync(s, err); if (s === "online") render(); });
+  setSync("local");
+  const h = (location.hash || "").slice(1);
+  if (["hoje", "contas", "pipeline", "agenda", "prospeccao", "playbook", "relatorios", "nichos", "config"].includes(h)) view = h;
+  render();
+  sync.restore();
+  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  window.M14 = { state, render, ctx }; // apoio a testes e depuração
+}
+init();

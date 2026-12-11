@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>M14 CRM — CRM multinicho</title>
+  <meta name="description" content="M14 CRM: CRM multinicho para vendas B2B (restaurantes, bebidas, advocacia, benefícios e outros).">
+  <meta name="theme-color" content="#0b0d13">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="side" id="side">
+      <div class="brand"><div class="logo">M14</div><div><b>M14 CRM</b><small>CRM multinicho</small></div></div>
+      <button class="nav" data-view="hoje">🏠 Hoje <span class="badge hidden" id="badgeHoje"></span></button>
+      <button class="nav" data-view="contas">🏢 <span data-term="plural">Contas</span></button>
+      <button class="nav" data-view="pipeline">📊 Pipeline</button>
+      <button class="nav" data-view="agenda">📅 Agenda</button>
+      <button class="nav" data-view="prospeccao">🎯 Prospecção</button>
+      <button class="nav" data-view="playbook">📘 Playbook</button>
+      <button class="nav" data-view="relatorios">📈 Relatórios</button>
+      <div class="sep"></div>
+      <button class="nav" data-view="nichos">🧩 Nichos</button>
+      <button class="nav" data-view="config">⚙️ Configurações</button>
+      <div class="grow"></div>
+      <div class="tiny faint" style="padding:8px 10px" id="sideStatus"></div>
+    </aside>
+    <div class="main">
+      <header class="top">
+        <button class="btn ghost menu-btn" id="btnMenu" aria-label="Abrir menu">☰</button>
+        <button class="niche-pill" id="nichePill" title="Trocar de nicho"><span class="dot"></span><span class="ic" id="nicheIcon"></span><span class="nm" id="nicheName"></span><span class="faint">▾</span></button>
+        <div class="grow"></div>
+        <input class="input hide-sm" id="globalSearch" placeholder="Buscar conta, CNPJ, contato…" style="max-width:280px" autocomplete="off">
+        <button class="btn pri" id="btnNewAccount">+ <span data-term="singular">Conta</span></button>
+        <span class="chip" id="syncChip" title="Status do banco"><span class="status-dot" id="syncDot"></span><span id="syncText">modo local</span></span>
+      </header>
+      <main class="content" id="view"></main>
+    </div>
+  </div>
+  <div id="modalRoot"></div>
+  <div id="toastRoot"></div>
+  <noscript>Ative o JavaScript para usar o M14 CRM.</noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
