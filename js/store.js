@@ -101,7 +101,7 @@ export function createCustomNiche(fromId, name) {
   const src = getNiche(fromId) || hydrateNiche(NICHES[NICHES.length - 1]);
   const id = "custom-" + Date.now().toString(36);
   const copy = JSON.parse(JSON.stringify(src));
-  copy.id = id; copy.name = name || (src.name + " (cópia)"); copy.icon = src.icon || "🧩";
+  copy.id = id; copy.name = name || (src.name + " (cópia)"); copy.mark = src.mark || "";
   state.customNiches.push(copy); save(); sync.pushNiche(id);
   return id;
 }
@@ -185,7 +185,7 @@ export function moveStage(accountId, stage, extra) {
   upsertAccount(patch);
   const n = getNiche(a.niche) || niche();
   const label = s => s === 0 ? "Perdido" : (n.stages[s - 1] ? n.stages[s - 1].name : "?");
-  addActivity({ account_id: a.id, niche: a.niche, kind: "stage", title: label(from) + " → " + label(stage) + (patch.lost_reason ? " (" + patch.lost_reason + ")" : ""), done_at: nowIso() });
+  addActivity({ account_id: a.id, niche: a.niche, kind: "stage", title: "Fase: " + label(from) + " para " + label(stage) + (patch.lost_reason ? " (" + patch.lost_reason + ")" : ""), done_at: nowIso() });
   return a;
 }
 

@@ -6,12 +6,12 @@
 
 /** Funil padrão em 6 fases (colunas lado a lado, uma cor por fase) + Perdido (fase 0). */
 export const DEFAULT_STAGES = [
-  { name: "Novo lead", prob: 10, color: "#3b82f6" },
-  { name: "Contato feito", prob: 20, color: "#06b6d4" },
-  { name: "Diagnóstico", prob: 40, color: "#8b5cf6" },
-  { name: "Proposta", prob: 60, color: "#ef4444" },
-  { name: "Negociação", prob: 80, color: "#d946ef" },
-  { name: "Ganho", prob: 100, color: "#22c55e" }
+  { name: "Novo lead", prob: 10, color: "#3B6FD8" },
+  { name: "Contato feito", prob: 20, color: "#0E8FA8" },
+  { name: "Diagnóstico", prob: 40, color: "#7352C7" },
+  { name: "Proposta", prob: 60, color: "#D23F3F" },
+  { name: "Negociação", prob: 80, color: "#B8459B" },
+  { name: "Ganho", prob: 100, color: "#22955A" }
 ];
 
 export const PORTES = [
@@ -51,9 +51,9 @@ const OBJ_BASE = [
 export const NICHES = [
   {
     id: "restaurantes",
+    mark: "Rs",
     name: "Restaurantes & Food Service",
-    icon: "🍽️",
-    color: "#f97316",
+    color: "#C2410C",
     tagline: "Restaurantes, bares, lanchonetes, dark kitchens e padarias.",
     offer: "sistema de gestão e delivery para restaurantes",
     entity: { singular: "Restaurante", plural: "Restaurantes" },
@@ -96,9 +96,9 @@ export const NICHES = [
   },
   {
     id: "bebidas",
+    mark: "Bb",
     name: "Bebidas (PDVs e distribuição)",
-    icon: "🍻",
-    color: "#eab308",
+    color: "#A16207",
     tagline: "Bares, adegas, mercados, conveniências e distribuidoras que compram bebidas.",
     offer: "fornecimento de bebidas com entrega programada",
     entity: { singular: "Ponto de venda", plural: "Pontos de venda" },
@@ -141,9 +141,9 @@ export const NICHES = [
   },
   {
     id: "advocacia",
+    mark: "Ad",
     name: "Advocacia",
-    icon: "⚖️",
-    color: "#64748b",
+    color: "#475569",
     tagline: "Escritórios de advocacia e departamentos jurídicos.",
     offer: "software jurídico para gestão de processos e prazos",
     entity: { singular: "Escritório", plural: "Escritórios" },
@@ -180,9 +180,9 @@ export const NICHES = [
   },
   {
     id: "beneficios",
+    mark: "Bc",
     name: "Benefícios corporativos (modelo Swile)",
-    icon: "💳",
-    color: "#7c3aed",
+    color: "#6D28D9",
     tagline: "Empresas com equipes CLT: VR, VA, multibenefícios e premiação.",
     offer: "cartão multibenefícios (refeição, alimentação, mobilidade e mais)",
     entity: { singular: "Empresa", plural: "Empresas" },
@@ -215,9 +215,9 @@ export const NICHES = [
   },
   {
     id: "contabilidade",
+    mark: "Ct",
     name: "Escritórios de contabilidade",
-    icon: "🧾",
-    color: "#0ea5e9",
+    color: "#0369A1",
     tagline: "Contadores: clientes diretos e canal de indicação para PMEs.",
     offer: "solução para escritórios contábeis e seus clientes",
     entity: { singular: "Escritório", plural: "Escritórios" },
@@ -250,9 +250,9 @@ export const NICHES = [
   },
   {
     id: "clinicas",
+    mark: "Cl",
     name: "Clínicas, saúde & estética",
-    icon: "🩺",
-    color: "#14b8a6",
+    color: "#0F766E",
     tagline: "Clínicas médicas, odontológicas, de estética e terapias.",
     offer: "solução de agenda, captação e relacionamento com pacientes",
     entity: { singular: "Clínica", plural: "Clínicas" },
@@ -289,9 +289,9 @@ export const NICHES = [
   },
   {
     id: "saas",
+    mark: "Sa",
     name: "Tecnologia & SaaS B2B",
-    icon: "💻",
-    color: "#22d3ee",
+    color: "#155E75",
     tagline: "Vender software ou serviços de TI para empresas.",
     offer: "software B2B por assinatura",
     entity: { singular: "Empresa", plural: "Empresas" },
@@ -327,9 +327,9 @@ export const NICHES = [
   },
   {
     id: "b2c",
+    mark: "Pf",
     name: "Leads pessoas físicas (base própria)",
-    icon: "🙋",
-    color: "#f43f5e",
+    color: "#BE123C",
     tagline: "Só leads que se cadastraram com você, com consentimento (LGPD).",
     offer: "seu produto ou serviço para consumidor final",
     entity: { singular: "Lead", plural: "Leads" },
@@ -354,9 +354,9 @@ export const NICHES = [
   },
   {
     id: "personalizado",
+    mark: "Np",
     name: "Nicho personalizado",
-    icon: "🧩",
-    color: "#a3a3a3",
+    color: "#57534E",
     tagline: "Comece em branco e configure do seu jeito.",
     offer: "seu produto ou serviço",
     entity: { singular: "Conta", plural: "Contas" },
@@ -375,9 +375,14 @@ export const NICHES = [
 ];
 
 /** Completa um nicho com os padrões (funil, modelos, cadência) sem sobrescrever o que ele já define. */
+/** Aceita só cores hexadecimais (evita CSS arbitrário vindo de um nicho importado). */
+function safeColor(c, fallback) { return /^#[0-9a-f]{3,8}$/i.test(String(c || "")) ? c : fallback; }
+
 export function hydrateNiche(n) {
   const out = Object.assign({}, n);
-  out.stages = Array.isArray(n.stages) && n.stages.length === 6 ? n.stages : DEFAULT_STAGES.map(s => Object.assign({}, s));
+  out.mark = (n.mark || String(n.name || "?").replace(/[^A-Za-zÀ-ÿ]/g, "").slice(0, 2) || "?").slice(0, 2);
+  out.color = safeColor(n.color, "#5B6472");
+  out.stages = (Array.isArray(n.stages) && n.stages.length === 6 ? n.stages : DEFAULT_STAGES).map((s, i) => Object.assign({}, s, { color: safeColor(s.color, DEFAULT_STAGES[i].color) }));
   out.waTemplates = Array.isArray(n.waTemplates) && n.waTemplates.length ? n.waTemplates : WA_BASE.map(t => Object.assign({}, t));
   out.emailTemplates = Array.isArray(n.emailTemplates) && n.emailTemplates.length ? n.emailTemplates : EMAIL_BASE.map(t => Object.assign({}, t));
   out.cadence = Array.isArray(n.cadence) && n.cadence.length ? n.cadence : CADENCE_BASE.map(c => Object.assign({}, c));

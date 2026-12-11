@@ -3,6 +3,8 @@ export function esc(v) {
   return String(v === null || v === undefined ? "" : v)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
+/** Ícone de linha do sprite (index.html). */
+export function ic(name, cls) { return '<svg class="ico' + (cls ? " " + cls : "") + '" aria-hidden="true"><use href="#i-' + name + '"/></svg>'; }
 export const $ = (sel, root) => (root || document).querySelector(sel);
 export const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 
@@ -49,7 +51,7 @@ export function openModal(opts) {
   const wrap = document.createElement("div");
   wrap.className = "modal-bg";
   wrap.innerHTML = '<div class="modal ' + (opts.size || "") + '" role="dialog" aria-modal="true" aria-label="' + esc(opts.title || "") + '">' +
-    '<div class="modal-h"><h2 class="grow">' + (opts.titleHtml || esc(opts.title || "")) + '</h2><button class="btn ghost" data-close aria-label="Fechar">✕</button></div>' +
+    '<div class="modal-h"><h2 class="grow">' + (opts.titleHtml || esc(opts.title || "")) + '</h2><button class="icon-btn" data-close aria-label="Fechar">' + ic("x") + '</button></div>' +
     (opts.tabs || "") + '<div class="modal-b">' + (opts.body || "") + "</div>" + (opts.footer ? '<div class="modal-f">' + opts.footer + "</div>" : "") + "</div>";
   const close = () => { wrap.remove(); document.removeEventListener("keydown", onKey); if (opts.onClose) opts.onClose(); };
   const onKey = e => { if (e.key === "Escape" && root.lastElementChild === wrap) close(); };

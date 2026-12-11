@@ -5,7 +5,7 @@
 //  - IBGE: lista de municípios por UF (para o filtro).
 //  - Buscas abertas (Google Maps, Google, LinkedIn): para achar empresas e decisores; o CRM só monta o link.
 import { state, niche, nicheAccounts, upsertAccount, ensureTask, onlyDigits, normCnpj, isValidCnpj, fmtCnpj, todayIso } from "./store.js";
-import { esc, $, $$, toast, openExternal, parseCsv, download } from "./ui.js";
+import { esc, $, $$, toast, openExternal, parseCsv, download, ic } from "./ui.js";
 import { PORTES, UFS } from "./niches.js";
 
 const PREF_KEY = "m14_crm_prospect_prefs";
@@ -54,41 +54,41 @@ export function renderProspeccao(el, ctx) {
   const p = Object.assign({ uf: "RJ", cities: "", portes: [], semMei: true }, prefs()[n.id] || {});
   const selCnaes = p.cnaes || n.cnaes.map(c => c.code);
   el.innerHTML = `
-    <div class="row between" style="margin-bottom:12px"><div><h1>Prospecção · ${esc(n.icon)} ${esc(n.name)}</h1><div class="small muted">Monte o filtro, gere a lista e importe direto para o funil.</div></div></div>
-    ${n.b2c ? `<div class="notice">Este nicho é de pessoas físicas. Não há prospecção de lista: só entram leads que se cadastraram com você (formulário, evento, indicação), com consentimento. Use <b>Importar CSV</b> abaixo para trazer a sua própria base.</div>` : ""}
-    <div class="grid g2" style="margin-top:${n.b2c ? "12px" : "0"}">
-      <div class="card stack ${n.b2c ? "hidden" : ""}"><h3>1. Filtro do público</h3>
-        <div><label class="f">Atividades (CNAE) do nicho</label><div class="cnae-list" id="cnaeList">${n.cnaes.length ? n.cnaes.map(c => `<label><input type="checkbox" value="${esc(c.code)}" ${selCnaes.includes(c.code) ? "checked" : ""}><span><b class="num">${esc(c.code)}</b> ${esc(c.label)}</span></label>`).join("") : '<div class="small muted">Este nicho não tem CNAE fixo (o público é definido por porte/região). Adicione CNAEs abaixo se quiser.</div>'}</div>
-          <div class="row" style="margin-top:6px"><input class="input" id="cnaeExtra" placeholder="Outros CNAEs: 5611-2/01, 4723700" value="${esc(p.extra || "")}"></div>
-          <div class="tiny faint">Consulte códigos no <a href="https://concla.ibge.gov.br/busca-online-cnae.html" target="_blank" rel="noopener">buscador CNAE do IBGE</a>.</div></div>
-        <div class="grid g2"><div><label class="f" for="pUf">UF</label><select class="input" id="pUf"><option value="">Todas</option>${UFS.map(u => `<option ${p.uf === u ? "selected" : ""}>${u}</option>`).join("")}</select></div>
-          <div><label class="f" for="pCity">Municípios (separe por vírgula)</label><input class="input" id="pCity" list="dlMun" value="${esc(p.cities)}" placeholder="Rio de Janeiro, Niterói"><datalist id="dlMun"></datalist></div></div>
-        <div><label class="f">Porte</label><div class="row">${PORTES.map(x => `<label class="chip"><input type="checkbox" class="pPorte" value="${x.code}" ${p.portes.includes(x.code) ? "checked" : ""}> ${esc(x.label)}</label>`).join("")}</div><div class="tiny faint">Sem marcar = todos os portes. Porte é o declarado à Receita (ME/EPP/Demais), não faturamento real.</div></div>
-        <label class="row small"><input type="checkbox" id="pMei" ${p.semMei ? "checked" : ""}> Excluir MEI (menos dado pessoal, mais empresa estruturada)</label>
-        <div class="row"><input class="input" id="pSeg" placeholder="Termo para busca online (ex.: hamburgueria)" value="${esc(p.term || (n.segments[0] || ""))}"></div>
-      </div>
-      <div class="card stack ${n.b2c ? "hidden" : ""}"><h3>2. Onde buscar</h3>
-        <div class="item" style="align-items:flex-start"><div class="grow"><div class="t">📦 Lista completa grátis (Receita Federal)</div>
-          <div class="small muted" style="line-height:1.5">Todas as empresas ativas do filtro, com CNPJ, endereço, telefone e e-mail declarados. Roda no seu computador com o script do M14 sobre os Dados Abertos do CNPJ (download oficial, vários GB). Depois importe o CSV aqui.</div>
-          <div class="pre" id="cmdBox" style="margin-top:8px"></div>
-          <div class="row" style="margin-top:6px"><button class="btn sm" id="cmdCopy">Copiar comando</button><a class="btn sm" href="scripts/prospectar_receita.py" download>⬇ Script</a><a class="btn sm" href="https://www.gov.br/receitafederal/dados" target="_blank" rel="noopener">Dados abertos do CNPJ</a></div></div></div>
-        <div class="item" style="align-items:flex-start"><div class="grow"><div class="t">🔎 Busca rápida online</div><div class="small muted">Para achar empresas e decisores já hoje. O M14 só abre a busca; você confere e cadastra.</div>
-          <div class="row" style="margin-top:8px"><button class="btn sm" data-q="maps">Google Maps</button><button class="btn sm" data-q="google">Google</button><button class="btn sm" data-q="linkedin">LinkedIn (empresas)</button><button class="btn sm" data-q="decisor">LinkedIn (decisores)</button><button class="btn sm" data-q="insta">Instagram</button><button class="btn sm" data-q="cnpja">CNPJá (busca por CNAE)</button></div></div></div>
-        <div class="tiny faint">CNPJá permite filtrar por CNAE/UF/município/porte no site; exportar exige conta (plano gratuito limitado). APIs pagas de busca não são usadas aqui.</div>
+    <div class="page-head"><div><h1>Prospecção</h1><p>Monte o filtro de ${esc(n.name.toLowerCase())}, gere a lista e importe direto para o funil.</p></div></div>
+    ${n.b2c ? `<div class="notice" style="margin-bottom:16px">Este nicho é de pessoas físicas. Não há prospecção de lista: só entram leads que se cadastraram com você (formulário, evento, indicação), com consentimento. Use <b>Importar CSV</b> para trazer a sua própria base.</div>` : ""}
+    <div class="grid g2 ${n.b2c ? "hidden" : ""}">
+      <section class="panel" id="pFilter"><div class="panel-h"><h3>Público</h3></div><div class="panel-b stack">
+        <div><label class="f">Atividades (CNAE)</label><div class="cnae-list" id="cnaeList">${n.cnaes.length ? n.cnaes.map(c => `<label><input type="checkbox" value="${esc(c.code)}" ${selCnaes.includes(c.code) ? "checked" : ""}><span class="code">${esc(c.code)}</span><span>${esc(c.label)}</span></label>`).join("") : '<div class="hint" style="padding:10px 12px">Este nicho não tem CNAE fixo: o público é definido por porte e região. Adicione CNAEs abaixo se quiser.</div>'}</div>
+          <input class="input" id="cnaeExtra" placeholder="Outros CNAEs, ex.: 5611-2/01, 4723700" value="${esc(p.extra || "")}" style="margin-top:8px">
+          <div class="hint">Consulte códigos no <a href="https://concla.ibge.gov.br/busca-online-cnae.html" target="_blank" rel="noopener">buscador CNAE do IBGE</a>.</div></div>
+        <div class="grid" style="grid-template-columns:110px minmax(0,1fr)"><div class="field"><label class="f" for="pUf">UF</label><select class="input" id="pUf"><option value="">Todas</option>${UFS.map(u => `<option ${p.uf === u ? "selected" : ""}>${u}</option>`).join("")}</select></div>
+          <div class="field"><label class="f" for="pCity">Municípios, separados por vírgula</label><input class="input" id="pCity" list="dlMun" value="${esc(p.cities)}" placeholder="Rio de Janeiro, Niterói"><datalist id="dlMun"></datalist></div></div>
+        <div><label class="f">Porte</label><div class="row" style="gap:6px">${PORTES.map(x => `<label class="pill-check"><input type="checkbox" class="pPorte" value="${x.code}" ${p.portes.includes(x.code) ? "checked" : ""}>${esc(x.label)}</label>`).join("")}</div><div class="hint">Nenhum marcado inclui todos. É o porte declarado à Receita, não o faturamento real.</div></div>
+        <label class="check"><input type="checkbox" id="pMei" ${p.semMei ? "checked" : ""}> Excluir MEI</label>
+        <div class="field"><label class="f" for="pSeg">Termo para a busca online</label><input class="input" id="pSeg" placeholder="Ex.: hamburgueria" value="${esc(p.term || (n.segments[0] || ""))}"></div>
+      </div></section>
+      <div class="stack">
+        <section class="panel"><div class="panel-h"><h3>Lista completa da Receita Federal</h3><span class="meta">Gratuito</span></div><div class="panel-b stack">
+          <div class="hint">Todas as empresas ativas do filtro, com CNPJ, endereço, telefone e e-mail declarados. Roda no seu computador com o script do M14 sobre os Dados Abertos do CNPJ (download oficial de vários GB). Depois importe o CSV aqui.</div>
+          <div class="pre" id="cmdBox"></div>
+          <div class="row"><button class="btn sm" id="cmdCopy">${ic("copy")}Copiar comando</button><a class="btn sm" href="scripts/prospectar_receita.py" download>${ic("download")}Baixar script</a><a class="btn sm ghost" href="https://www.gov.br/receitafederal/dados" target="_blank" rel="noopener">${ic("external")}Dados abertos do CNPJ</a></div></div></section>
+        <section class="panel"><div class="panel-h"><h3>Busca rápida online</h3></div><div class="panel-b stack">
+          <div class="hint">Para achar empresas e decisores hoje. O M14 só abre a busca; você confere e cadastra.</div>
+          <div class="row" style="gap:6px"><button class="btn sm" data-q="maps">Google Maps</button><button class="btn sm" data-q="google">Google</button><button class="btn sm" data-q="linkedin">LinkedIn, empresas</button><button class="btn sm" data-q="decisor">LinkedIn, decisores</button><button class="btn sm" data-q="insta">Instagram</button><button class="btn sm" data-q="cnpja">CNPJá</button></div>
+          <div class="hint">O CNPJá filtra por CNAE, UF, município e porte no próprio site; exportar exige conta. APIs pagas de busca não são usadas aqui.</div></div></section>
       </div>
     </div>
-    <div class="grid g2" style="margin-top:12px">
-      <div class="card stack ${n.b2c ? "hidden" : ""}"><h3>3. Adicionar por CNPJ</h3>
-        <div class="small muted">Cole um ou vários CNPJs (um por linha; aceita o CNPJ alfanumérico). O M14 consulta a BrasilAPI (1 por segundo), mostra a situação e você escolhe quem entra.</div>
+    <div class="grid g2" style="margin-top:16px">
+      <section class="panel ${n.b2c ? "hidden" : ""}"><div class="panel-h"><h3>Adicionar por CNPJ</h3></div><div class="panel-b stack">
+        <div class="hint">Cole um ou vários CNPJs, um por linha (aceita o CNPJ alfanumérico). O M14 consulta a BrasilAPI, um por segundo, mostra a situação e você escolhe quem entra.</div>
         <textarea class="input" id="cnpjPaste" placeholder="00.000.000/0001-00"></textarea>
-        <div class="row"><button class="btn pri" id="cnpjGo">Consultar</button><span class="small muted" id="cnpjMsg"></span></div>
-        <div id="cnpjOut"></div></div>
-      <div class="card stack"><h3>4. Importar CSV</h3>
-        <div class="small muted">Aceita o CSV do script da Receita, exportações de outros CRMs ou planilhas. Colunas reconhecidas: nome/nome_fantasia, razao_social, cnpj, cnae, municipio/cidade, uf, telefone, email, bairro, endereco, segmento, contato, cargo${n.b2c ? ", data_nascimento, consentimento, origem_consentimento" : ""}. Duplicados por CNPJ são ignorados.</div>
-        <label class="btn">📄 Escolher arquivo CSV<input type="file" id="csvFile" accept=".csv,text/csv" hidden></label>
-        <label class="row small"><input type="checkbox" id="csvTask" checked> Criar tarefa "${esc(n.cadence[0] ? n.cadence[0].title : "Primeiro contato")}" para cada importado</label>
-        <div id="csvOut"></div>
-        <button class="btn sm ghost" id="csvModel">⬇ Baixar modelo de planilha</button></div>
+        <div class="row"><button class="btn pri" id="cnpjGo">${ic("search")}Consultar</button><span class="small muted" id="cnpjMsg"></span></div>
+        <div id="cnpjOut"></div></div></section>
+      <section class="panel"><div class="panel-h"><h3>Importar CSV</h3></div><div class="panel-b stack">
+        <div class="hint">Aceita o CSV do script da Receita, exportações de outros CRMs ou planilhas. Colunas reconhecidas: nome ou nome_fantasia, razao_social, cnpj, cnae, municipio ou cidade, uf, telefone, email, bairro, endereco, segmento, contato, cargo${n.b2c ? ", data_nascimento, consentimento, origem_consentimento" : ""}. Duplicados por CNPJ são ignorados.</div>
+        <div class="row"><label class="btn">${ic("upload")}Escolher arquivo CSV<input type="file" id="csvFile" accept=".csv,text/csv" hidden></label><button class="btn ghost" id="csvModel">${ic("download")}Baixar modelo</button></div>
+        <label class="check"><input type="checkbox" id="csvTask" checked> Criar a tarefa "${esc(n.cadence[0] ? n.cadence[0].title : "Primeiro contato")}" para cada importado</label>
+        <div id="csvOut"></div></div></section>
     </div>`;
 
   const read = () => {
@@ -113,7 +113,7 @@ export function renderProspeccao(el, ctx) {
   };
   if (!n.b2c) {
     updCmd();
-    $$("input, select", el.querySelector(".card")).forEach(i => { i.addEventListener("change", updCmd); i.addEventListener("input", updCmd); });
+    $$("input, select", $("#pFilter", el)).forEach(i => { i.addEventListener("change", updCmd); i.addEventListener("input", updCmd); });
     const fillMun = async () => { const uf = $("#pUf", el).value; if (!uf) return; const list = await loadMunicipios(uf); $("#dlMun", el).innerHTML = list.map(m => `<option value="${esc(m)}">`).join(""); };
     $("#pUf", el).addEventListener("change", fillMun); fillMun();
     $("#cmdCopy", el).onclick = () => navigator.clipboard && navigator.clipboard.writeText($("#cmdBox", el).textContent).then(() => toast("Comando copiado."));
@@ -160,8 +160,8 @@ async function runLookup(el, n) {
   msg.textContent = "Pronto. Marque e adicione.";
 }
 function drawLookup(out, n) {
-  out.innerHTML = lastLookup.map((d, i) => d.error ? `<div class="item"><div class="grow"><b class="num">${esc(fmtCnpj(d.cnpj))}</b><div class="tiny" style="color:var(--bad)">${esc(d.error)}</div></div></div>`
-    : `<label class="item"><input type="checkbox" data-li="${i}" ${/ATIVA/i.test(d.situacao) ? "checked" : ""}><div class="grow"><div class="t">${esc(d.nome_fantasia || d.razao_social)}</div><div class="tiny muted">${esc(fmtCnpj(d.cnpj))} · ${esc(d.municipio)}/${esc(d.uf)} · ${esc(d.cnae)}</div></div><span class="chip ${/ATIVA/i.test(d.situacao) ? "ok" : "bad"}">${esc(d.situacao || "?")}</span></label>`).join("") +
+  out.innerHTML = lastLookup.map((d, i) => d.error ? `<div class="li" style="padding:8px 0"><div class="grow"><b class="num">${esc(fmtCnpj(d.cnpj))}</b><div class="s" style="color:var(--bad)">${esc(d.error)}</div></div></div>`
+    : `<label class="li" style="padding:8px 0;cursor:pointer"><input type="checkbox" data-li="${i}" ${/ATIVA/i.test(d.situacao) ? "checked" : ""}><div class="grow" style="min-width:0"><div class="t">${esc(d.nome_fantasia || d.razao_social)}</div><div class="s"><span class="num">${esc(fmtCnpj(d.cnpj))}</span>, ${esc(d.municipio)}/${esc(d.uf)}, CNAE ${esc(d.cnae)}</div></div><span class="tag ${/ATIVA/i.test(d.situacao) ? "ok" : "bad"}">${esc(d.situacao || "Sem situação")}</span></label>`).join("") +
     (lastLookup.some(d => !d.error) ? `<button class="btn pri" id="liAdd" style="margin-top:8px">Adicionar marcados ao funil</button>` : "");
   const b = out.querySelector("#liAdd");
   if (b) b.onclick = () => {
