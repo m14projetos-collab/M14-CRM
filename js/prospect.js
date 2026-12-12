@@ -1,0 +1,230 @@
+// M14 CRM — Prospecção B2B por nicho: CNAE, UF, município e porte.
+// Fontes gratuitas e o que cada uma permite (sem prometer o que não faz):
+//  - Dados Abertos do CNPJ (Receita): lista completa por CNAE/UF/município/porte, via script local (scripts/prospectar_receita.py).
+//  - BrasilAPI: consulta um CNPJ por vez (situação, endereço, CNAE, telefone declarado). Não busca por filtro.
+//  - IBGE: lista de municípios por UF (para o filtro).
+//  - Buscas abertas (Google Maps, Google, LinkedIn): para achar empresas e decisores; o CRM só monta o link.
+import { state, niche, nicheAccounts, upsertAccount, ensureTask, onlyDigits, normCnpj, isValidCnpj, fmtCnpj, todayIso } from "./store.js";
+import { esc, $, $$, toast, openExternal, parseCsv, download, ic } from "./ui.js";
+import { PORTES, UFS } from "./niches.js";
+
+const PREF_KEY = "m14_crm_prospect_prefs";
+let lastLookup = [];
+
+function prefs() { try { return JSON.parse(localStorage.getItem(PREF_KEY) || "{}"); } catch (e) { return {}; } }
+function savePrefs(p) { try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); } catch (e) { /* ignore */ } }
+
+/** Consulta um CNPJ na BrasilAPI. Retorna dados normalizados ou erro legível. */
+export async function lookupCnpj(cnpj) {
+  const c = normCnpj(cnpj);
+  if (!isValidCnpj(c)) return { ok: false, error: "CNPJ inválido" };
+  try {
+    const r = await fetch("https://brasilapi.com.br/api/cnpj/v1/" + c);
+    if (r.status === 404) return { ok: false, error: "CNPJ não encontrado na base da Receita" };
+    if (r.status === 429) return { ok: false, error: "Muitas consultas seguidas; aguarde um minuto" };
+    if (!r.ok) return { ok: false, error: "BrasilAPI respondeu " + r.status };
+    const d = await r.json();
+    const end = [d.descricao_tipo_de_logradouro, d.logradouro, d.numero, d.complemento, d.bairro].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+    const tel = d.ddd_telefone_1 ? String(d.ddd_telefone_1).replace(/^(\d{2})(\d+)/, "($1) $2") : "";
+    return { ok: true, data: {
+      cnpj: c, razao_social: d.razao_social || "", nome_fantasia: d.nome_fantasia || "", cnae: d.cnae_fiscal ? String(d.cnae_fiscal) + (d.cnae_fiscal_descricao ? " " + d.cnae_fiscal_descricao : "") : "",
+      municipio: titleCase(d.municipio || ""), uf: d.uf || "", endereco: end + (d.cep ? " CEP " + d.cep : ""), telefone: tel, email: (d.email || "").toLowerCase(),
+      situacao: d.descricao_situacao_cadastral || "", porte: d.porte || d.descricao_porte || "", bairro: d.bairro || ""
+    } };
+  } catch (e) { return { ok: false, error: "Sem conexão com a BrasilAPI" }; }
+}
+function titleCase(s) { return String(s).toLowerCase().replace(/(^|\s|-)(\S)/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E)\b/g, w => w.toLowerCase()); }
+
+async function loadMunicipios(uf) {
+  const key = "m14_mun_" + uf;
+  try { const c = sessionStorage.getItem(key); if (c) return JSON.parse(c); } catch (e) { /* ignore */ }
+  try {
+    const r = await fetch("https://servicodados.ibge.gov.br/api/v1/localidades/estados/" + uf + "/municipios");
+    if (!r.ok) return [];
+    const list = (await r.json()).map(m => m.nome).sort((a, b) => a.localeCompare(b, "pt-BR"));
+    try { sessionStorage.setItem(key, JSON.stringify(list)); } catch (e) { /* ignore */ }
+    return list;
+  } catch (e) { return []; }
+}
+
+function upperNoAccent(s) { return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase(); }
+
+export function renderProspeccao(el, ctx) {
+  const n = niche();
+  const p = Object.assign({ uf: "RJ", cities: "", portes: [], semMei: true }, prefs()[n.id] || {});
+  const selCnaes = p.cnaes || n.cnaes.map(c => c.code);
+  el.innerHTML = `
+    <div class="page-head"><div><h1>Prospecção</h1><p>Monte o filtro de ${esc(n.name.toLowerCase())}, gere a lista e importe direto para o funil.</p></div></div>
+    ${n.b2c ? `<div class="notice" style="margin-bottom:16px">Este nicho é de pessoas físicas. Não há prospecção de lista: só entram leads que se cadastraram com você (formulário, evento, indicação), com consentimento. Use <b>Importar CSV</b> para trazer a sua própria base.</div>` : ""}
+    <div class="grid g2 ${n.b2c ? "hidden" : ""}">
+      <section class="panel" id="pFilter"><div class="panel-h"><h3>Público</h3></div><div class="panel-b stack">
+        <div><label class="f">Atividades (CNAE)</label><div class="cnae-list" id="cnaeList">${n.cnaes.length ? n.cnaes.map(c => `<label><input type="checkbox" value="${esc(c.code)}" ${selCnaes.includes(c.code) ? "checked" : ""}><span class="code">${esc(c.code)}</span><span>${esc(c.label)}</span></label>`).join("") : '<div class="hint" style="padding:10px 12px">Este nicho não tem CNAE fixo: o público é definido por porte e região. Adicione CNAEs abaixo se quiser.</div>'}</div>
+          <input class="input" id="cnaeExtra" placeholder="Outros CNAEs, ex.: 5611-2/01, 4723700" value="${esc(p.extra || "")}" style="margin-top:8px">
+          <div class="hint">Consulte códigos no <a href="https://concla.ibge.gov.br/busca-online-cnae.html" target="_blank" rel="noopener">buscador CNAE do IBGE</a>.</div></div>
+        <div class="grid" style="grid-template-columns:110px minmax(0,1fr)"><div class="field"><label class="f" for="pUf">UF</label><select class="input" id="pUf"><option value="">Todas</option>${UFS.map(u => `<option ${p.uf === u ? "selected" : ""}>${u}</option>`).join("")}</select></div>
+          <div class="field"><label class="f" for="pCity">Municípios, separados por vírgula</label><input class="input" id="pCity" list="dlMun" value="${esc(p.cities)}" placeholder="Rio de Janeiro, Niterói"><datalist id="dlMun"></datalist></div></div>
+        <div><label class="f">Porte</label><div class="row" style="gap:6px">${PORTES.map(x => `<label class="pill-check"><input type="checkbox" class="pPorte" value="${x.code}" ${p.portes.includes(x.code) ? "checked" : ""}>${esc(x.label)}</label>`).join("")}</div><div class="hint">Nenhum marcado inclui todos. É o porte declarado à Receita, não o faturamento real.</div></div>
+        <label class="check"><input type="checkbox" id="pMei" ${p.semMei ? "checked" : ""}> Excluir MEI</label>
+        <div class="field"><label class="f" for="pSeg">Termo para a busca online</label><input class="input" id="pSeg" placeholder="Ex.: hamburgueria" value="${esc(p.term || (n.segments[0] || ""))}"></div>
+      </div></section>
+      <div class="stack">
+        <section class="panel"><div class="panel-h"><h3>Lista completa da Receita Federal</h3><span class="meta">Gratuito</span></div><div class="panel-b stack">
+          <div class="hint">Todas as empresas ativas do filtro, com CNPJ, endereço, telefone e e-mail declarados. Roda no seu computador com o script do M14 sobre os Dados Abertos do CNPJ (download oficial de vários GB). Depois importe o CSV aqui.</div>
+          <div class="pre" id="cmdBox"></div>
+          <div class="row"><button class="btn sm" id="cmdCopy">${ic("copy")}Copiar comando</button><a class="btn sm" href="scripts/prospectar_receita.py" download>${ic("download")}Baixar script</a><a class="btn sm ghost" href="https://www.gov.br/receitafederal/dados" target="_blank" rel="noopener">${ic("external")}Dados abertos do CNPJ</a></div></div></section>
+        <section class="panel"><div class="panel-h"><h3>Busca rápida online</h3></div><div class="panel-b stack">
+          <div class="hint">Para achar empresas e decisores hoje. O M14 só abre a busca; você confere e cadastra.</div>
+          <div class="row" style="gap:6px"><button class="btn sm" data-q="maps">Google Maps</button><button class="btn sm" data-q="google">Google</button><button class="btn sm" data-q="linkedin">LinkedIn, empresas</button><button class="btn sm" data-q="decisor">LinkedIn, decisores</button><button class="btn sm" data-q="insta">Instagram</button><button class="btn sm" data-q="cnpja">CNPJá</button></div>
+          <div class="hint">O CNPJá filtra por CNAE, UF, município e porte no próprio site; exportar exige conta. APIs pagas de busca não são usadas aqui.</div></div></section>
+      </div>
+    </div>
+    <div class="grid g2" style="margin-top:16px">
+      <section class="panel ${n.b2c ? "hidden" : ""}"><div class="panel-h"><h3>Adicionar por CNPJ</h3></div><div class="panel-b stack">
+        <div class="hint">Cole um ou vários CNPJs, um por linha (aceita o CNPJ alfanumérico). O M14 consulta a BrasilAPI, um por segundo, mostra a situação e você escolhe quem entra.</div>
+        <textarea class="input" id="cnpjPaste" placeholder="00.000.000/0001-00"></textarea>
+        <div class="row"><button class="btn pri" id="cnpjGo">${ic("search")}Consultar</button><span class="small muted" id="cnpjMsg"></span></div>
+        <div id="cnpjOut"></div></div></section>
+      <section class="panel"><div class="panel-h"><h3>Importar CSV</h3></div><div class="panel-b stack">
+        <div class="hint">Aceita o CSV do script da Receita, exportações de outros CRMs ou planilhas. Colunas reconhecidas: nome ou nome_fantasia, razao_social, cnpj, cnae, municipio ou cidade, uf, telefone, email, bairro, endereco, segmento, contato, cargo${n.b2c ? ", data_nascimento, consentimento, origem_consentimento" : ""}. Duplicados por CNPJ são ignorados.</div>
+        <div class="row"><label class="btn">${ic("upload")}Escolher arquivo CSV<input type="file" id="csvFile" accept=".csv,text/csv" hidden></label><button class="btn ghost" id="csvModel">${ic("download")}Baixar modelo</button></div>
+        <label class="check"><input type="checkbox" id="csvTask" checked> Criar a tarefa "${esc(n.cadence[0] ? n.cadence[0].title : "Primeiro contato")}" para cada importado</label>
+        <div id="csvOut"></div></div></section>
+    </div>`;
+
+  const read = () => {
+    const cn = $$("#cnaeList input:checked", el).map(i => i.value);
+    const extra = ($("#cnaeExtra", el) || { value: "" }).value;
+    const extras = extra.split(/[,;\s]+/).map(s => s.trim()).filter(s => onlyDigits(s).length === 7);
+    const out = { cnaes: cn, extra, allCnaes: [...new Set(cn.concat(extras))], uf: $("#pUf", el).value, cities: $("#pCity", el).value, portes: $$(".pPorte:checked", el).map(i => i.value), semMei: $("#pMei", el).checked, term: $("#pSeg", el).value.trim() };
+    const all = prefs(); all[n.id] = { cnaes: out.cnaes, extra: out.extra, uf: out.uf, cities: out.cities, portes: out.portes, semMei: out.semMei, term: out.term }; savePrefs(all);
+    return out;
+  };
+  const updCmd = () => {
+    const f = read();
+    const cities = f.cities.split(",").map(s => s.trim()).filter(Boolean).map(c => '"' + upperNoAccent(c) + '"');
+    const porteMap = { "01": "ME", "03": "EPP", "05": "DEMAIS" };
+    const parts = ["python3 prospectar_receita.py --pasta PASTA_DOS_ZIPS", "--cnae " + (f.allCnaes.map(c => onlyDigits(c)).join(" ") || "CNAE")];
+    if (f.uf) parts.push("--uf " + f.uf);
+    if (cities.length) parts.push("--municipio " + cities.join(" "));
+    if (f.portes.length) parts.push("--porte " + f.portes.map(x => porteMap[x]).join(" "));
+    if (f.semMei) parts.push("--sem-mei");
+    parts.push("--saida " + n.id + "_" + (f.uf || "BR").toLowerCase() + ".csv");
+    $("#cmdBox", el).textContent = parts.join(" \\\n  ");
+  };
+  if (!n.b2c) {
+    updCmd();
+    $$("input, select", $("#pFilter", el)).forEach(i => { i.addEventListener("change", updCmd); i.addEventListener("input", updCmd); });
+    const fillMun = async () => { const uf = $("#pUf", el).value; if (!uf) return; const list = await loadMunicipios(uf); $("#dlMun", el).innerHTML = list.map(m => `<option value="${esc(m)}">`).join(""); };
+    $("#pUf", el).addEventListener("change", fillMun); fillMun();
+    $("#cmdCopy", el).onclick = () => navigator.clipboard && navigator.clipboard.writeText($("#cmdBox", el).textContent).then(() => toast("Comando copiado."));
+    $$("[data-q]", el).forEach(b => b.onclick = () => {
+      const f = read(); const city = (f.cities.split(",")[0] || "").trim(); const where = [city, f.uf].filter(Boolean).join(" ");
+      const term = f.term || n.entity.plural;
+      const urls = {
+        maps: "https://www.google.com/maps/search/" + encodeURIComponent(term + " " + where),
+        google: "https://www.google.com/search?q=" + encodeURIComponent(term + " " + where + " telefone"),
+        linkedin: "https://www.linkedin.com/search/results/companies/?keywords=" + encodeURIComponent(term + " " + where),
+        decisor: "https://www.linkedin.com/search/results/people/?keywords=" + encodeURIComponent((n.personas[0] || "") + " " + term + " " + where),
+        insta: "https://www.google.com/search?q=" + encodeURIComponent("site:instagram.com " + term + " " + where),
+        cnpja: "https://cnpja.com/search"
+      };
+      openExternal(urls[b.dataset.q]);
+    });
+    $("#cnpjGo", el).onclick = () => runLookup(el, n);
+  }
+  $("#csvFile", el).onchange = async e => { const f = e.target.files[0]; if (f) importCsv(el, n, await f.text(), ctx); e.target.value = ""; };
+  $("#csvModel", el).onclick = () => {
+    const head = n.b2c ? "nome;telefone;email;cidade;uf;data_nascimento;consentimento;origem_consentimento;segmento" : "nome;razao_social;cnpj;cnae;municipio;uf;telefone;email;segmento;contato;cargo";
+    download("modelo-" + n.id + ".csv", "﻿" + head + "\r\n", "text/csv;charset=utf-8");
+  };
+}
+
+async function runLookup(el, n) {
+  const raw = $("#cnpjPaste", el).value;
+  const list = [...new Set(raw.split(/[\n,;]+/).map(normCnpj).filter(c => c.length === 14))];
+  const msg = $("#cnpjMsg", el), out = $("#cnpjOut", el);
+  if (!list.length) { msg.textContent = "Nenhum CNPJ com 14 dígitos encontrado."; return; }
+  if (list.length > 50) { msg.textContent = "Máximo de 50 por vez (limite gentil com a BrasilAPI)."; return; }
+  const existing = new Set(nicheAccounts().map(a => a.cnpj).filter(Boolean));
+  lastLookup = [];
+  $("#cnpjGo", el).disabled = true;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    msg.textContent = "Consultando " + (i + 1) + " de " + list.length + "…";
+    if (!isValidCnpj(c)) lastLookup.push({ cnpj: c, error: "dígito verificador inválido" });
+    else if (existing.has(c)) lastLookup.push({ cnpj: c, error: "já cadastrado neste nicho" });
+    else { const r = await lookupCnpj(c); lastLookup.push(r.ok ? r.data : { cnpj: c, error: r.error }); if (i + 1 < list.length) await new Promise(res => setTimeout(res, 1100)); }
+    drawLookup(out, n);
+  }
+  $("#cnpjGo", el).disabled = false;
+  msg.textContent = "Pronto. Marque e adicione.";
+}
+function drawLookup(out, n) {
+  out.innerHTML = lastLookup.map((d, i) => d.error ? `<div class="li" style="padding:8px 0"><div class="grow"><b class="num">${esc(fmtCnpj(d.cnpj))}</b><div class="s" style="color:var(--bad)">${esc(d.error)}</div></div></div>`
+    : `<label class="li" style="padding:8px 0;cursor:pointer"><input type="checkbox" data-li="${i}" ${/ATIVA/i.test(d.situacao) ? "checked" : ""}><div class="grow" style="min-width:0"><div class="t">${esc(d.nome_fantasia || d.razao_social)}</div><div class="s"><span class="num">${esc(fmtCnpj(d.cnpj))}</span>, ${esc(d.municipio)}/${esc(d.uf)}, CNAE ${esc(d.cnae)}</div></div><span class="tag ${/ATIVA/i.test(d.situacao) ? "ok" : "bad"}">${esc(d.situacao || "Sem situação")}</span></label>`).join("") +
+    (lastLookup.some(d => !d.error) ? `<button class="btn pri" id="liAdd" style="margin-top:8px">Adicionar marcados ao funil</button>` : "");
+  const b = out.querySelector("#liAdd");
+  if (b) b.onclick = () => {
+    let k = 0;
+    $$("[data-li]:checked", out).forEach(c => {
+      const d = lastLookup[Number(c.dataset.li)];
+      const a = upsertAccount({ niche: n.id, name: d.nome_fantasia || d.razao_social, legal_name: d.razao_social, cnpj: d.cnpj, cnae: d.cnae, city: d.municipio, uf: d.uf, address: d.endereco, phone: d.telefone, email: d.email, stage: 1, source: "Prospecção por CNPJ", custom: {} });
+      ensureTask(a.id, n.cadence[0] ? n.cadence[0].title : "Primeiro contato", 0, n.cadence[0] ? n.cadence[0].channel : "WhatsApp"); k++;
+    });
+    toast(k + " adicionados em " + n.stages[0].name + "."); lastLookup = []; out.innerHTML = "";
+  };
+}
+
+const COLS = {
+  name: ["nome", "nome_fantasia", "fantasia", "empresa", "name", "conta", "lead"],
+  legal_name: ["razao_social", "razão social", "razao social", "razao"],
+  cnpj: ["cnpj"], cnae: ["cnae", "cnae_principal", "cnae_fiscal"],
+  city: ["municipio", "município", "cidade", "city"], uf: ["uf", "estado"],
+  phone: ["telefone", "telefone1", "fone", "celular", "whatsapp", "phone"], email: ["email", "e-mail", "correio_eletronico"],
+  address: ["endereco", "endereço", "logradouro"], neighborhood: ["bairro"], segment: ["segmento", "setor", "tipo"],
+  contact_name: ["contato", "responsavel", "responsável", "decisor"], contact_role: ["cargo", "funcao", "função"],
+  birth_date: ["data_nascimento", "nascimento", "birth_date"], consent: ["consentimento", "opt_in", "optin", "aceite"], consent_source: ["origem_consentimento", "origem do consentimento"],
+  porte: ["porte"], notes: ["observacoes", "observações", "notas"]
+};
+function normH(h) { return String(h || "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, "_"); }
+function toIsoDate(v) {
+  const s = String(v || "").trim(); let m;
+  if ((m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s))) return m[3] + "-" + m[2] + "-" + m[1];
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  return "";
+}
+
+function importCsv(el, n, text, ctx) {
+  const rows = parseCsv(text);
+  const out = $("#csvOut", el);
+  if (rows.length < 2) { out.innerHTML = '<div class="notice">Arquivo sem linhas de dados.</div>'; return; }
+  const head = rows[0].map(normH);
+  const idx = {};
+  Object.entries(COLS).forEach(([k, alts]) => { const i = head.findIndex(h => alts.map(normH).includes(h)); if (i >= 0) idx[k] = i; });
+  if (idx.name === undefined && idx.legal_name === undefined) { out.innerHTML = '<div class="notice">Não achei a coluna de nome (nome, nome_fantasia ou razao_social).</div>'; return; }
+  const existing = new Set(nicheAccounts().map(a => a.cnpj).filter(Boolean));
+  const get = (r, k) => idx[k] === undefined ? "" : String(r[idx[k]] || "").trim();
+  let added = 0, dup = 0, invalid = 0, noConsent = 0;
+  const mkTask = $("#csvTask", el).checked;
+  const seen = new Set();
+  rows.slice(1).forEach(r => {
+    const cnpj = normCnpj(get(r, "cnpj"));
+    const name = get(r, "name") || get(r, "legal_name");
+    if (!name) { invalid++; return; }
+    if (cnpj) { if (!isValidCnpj(cnpj)) { invalid++; return; } if (existing.has(cnpj) || seen.has(cnpj)) { dup++; return; } seen.add(cnpj); }
+    const acc = { niche: n.id, name: titleCaseIfUpper(name), legal_name: get(r, "legal_name"), cnpj, cnae: get(r, "cnae"), city: titleCaseIfUpper(get(r, "city")), uf: get(r, "uf").toUpperCase().slice(0, 2),
+      phone: get(r, "phone"), email: get(r, "email").toLowerCase(), address: [get(r, "address"), get(r, "neighborhood")].filter(Boolean).join(" - "), segment: get(r, "segment"),
+      contact_name: get(r, "contact_name"), contact_role: get(r, "contact_role"), notes: [get(r, "notes"), get(r, "porte") ? "Porte: " + get(r, "porte") : ""].filter(Boolean).join("\n"),
+      stage: 1, source: "Importação CSV " + todayIso(), custom: {} };
+    if (n.b2c) {
+      const c = /^(s|sim|1|true|yes|y|x)$/i.test(get(r, "consent"));
+      if (!c) { noConsent++; return; }
+      acc.consent_lgpd = true; acc.consent_at = new Date().toISOString(); acc.consent_source = get(r, "consent_source") || "Importação CSV"; acc.birth_date = toIsoDate(get(r, "birth_date")) || null;
+    }
+    const a = upsertAccount(acc); added++;
+    if (mkTask) ensureTask(a.id, n.cadence[0] ? n.cadence[0].title : "Primeiro contato", 0, n.cadence[0] ? n.cadence[0].channel : "WhatsApp");
+  });
+  out.innerHTML = `<div class="notice ok">${added} importados em "${esc(n.stages[0].name)}". ${dup ? dup + " duplicados ignorados. " : ""}${invalid ? invalid + " linhas sem nome ou com CNPJ inválido. " : ""}${noConsent ? noConsent + " sem consentimento (não importados, LGPD)." : ""}</div>`;
+  if (added) { const b = document.createElement("button"); b.className = "btn sm"; b.textContent = "Ver no Pipeline"; b.style.marginTop = "8px"; b.onclick = () => ctx.switchView("pipeline"); out.appendChild(b); }
+}
+function titleCaseIfUpper(s) { return s && s === s.toUpperCase() && /[A-Z]/.test(s) ? titleCase(s) : s; }
