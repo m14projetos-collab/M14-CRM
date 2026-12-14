@@ -15,6 +15,7 @@ export const state = {
   customNiches: [],     // nichos criados pelo usuário (duplicados ou em branco)
   campaigns: [],        // campanhas de captação (por nicho)
   charges: [],          // cobranças: avulsas e parcelas de mensalidades (series_id)
+  brand: { color: "", logo: "", name: "" },   // marca da empresa (white-label). Vazio = cor do nicho
   billingCfg: { provider: "manual", pixKey: "", pixName: "", pixCity: "", multa: 2, juros: 1, instrucoes: "" },
   // Operação (migrações 04/06): agenda, alunos, produtos e pedidos, financeiro e fiscal
   services: [], appointments: [], availability: [], bookingLinks: [],
@@ -90,7 +91,8 @@ export function load() {
         customNiches: Array.isArray(s.customNiches) ? s.customNiches : [],
         campaigns: Array.isArray(s.campaigns) ? s.campaigns : [],
         charges: Array.isArray(s.charges) ? s.charges : [],
-        billingCfg: Object.assign({}, state.billingCfg, s.billingCfg || {})
+        billingCfg: Object.assign({}, state.billingCfg, s.billingCfg || {}),
+        brand: Object.assign({ color: "", logo: "", name: "" }, s.brand || {})
       });
       Object.keys(COLLECTIONS).forEach(k => { state[k] = Array.isArray(s[k]) ? s[k] : []; });
     }
@@ -316,6 +318,12 @@ export function createSeries(o) {
   }
   return out;
 }
+/** Marca em uso: a da empresa no banco (se houver) ou a salva neste navegador. */
+export function currentBrand() {
+  const t = sync.user && sync.orgTheme ? sync.orgTheme : state.brand;
+  return { color: (t && t.color) || "", logo: (t && t.logo) || "", name: (t && t.name) || (sync.user && sync.orgName) || "" };
+}
+export function setLocalBrand(patch) { state.brand = Object.assign({ color: "", logo: "", name: "" }, state.brand, patch); save(); }
 export function setBillingCfg(patch) { state.billingCfg = Object.assign({}, state.billingCfg, patch); save(); }
 
 // ---------- operação: coleções genéricas ----------
@@ -415,6 +423,7 @@ export const sync = {
     if (/service_role/i.test(c.key) || /^sb_secret_/i.test(c.key)) throw new Error("Use a chave pública (anon/publishable), nunca a service_role/secret.");
     const mod = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
     this.client = mod.createClient(c.url, c.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: "m14-crm-auth" } });
+    this.client.auth.onAuthStateChange(ev => { if (ev === "PASSWORD_RECOVERY") { this.recovery = true; this.emit("recovery"); } });
     return this.client;
   },
   async restore() {
@@ -435,12 +444,49 @@ export const sync = {
   },
   async signUp(email, password) {
     const cl = await this.getClient(); if (!cl) throw new Error("Configure a URL e a chave do Supabase.");
+    if (String(password || "").length < 8) throw new Error("Use uma senha com pelo menos 8 caracteres.");
     const { data, error } = await cl.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } });
     if (error) throw error; return data;
   },
+  /** E-mail com link para criar senha nova. O endereço do app precisa estar em Authentication > URL Configuration > Redirect URLs. */
+  async resetPassword(email) {
+    const cl = await this.getClient(); if (!cl) throw new Error("Configure a URL e a chave do Supabase.");
+    const { error } = await cl.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    if (error) throw error;
+  },
+  async updatePassword(password) {
+    const cl = await this.getClient(); if (!cl) throw new Error("Sem conexão com o banco.");
+    if (String(password || "").length < 8) throw new Error("Use uma senha com pelo menos 8 caracteres.");
+    const { error } = await cl.auth.updateUser({ password });
+    if (error) throw error; this.recovery = false;
+  },
+  /** Chamada genérica a uma função do banco (RPC). Lança erro com a mensagem do banco. */
+  async rpc(name, args) {
+    const cl = await this.getClient(); if (!cl || !this.user) throw new Error("Entre no banco primeiro.");
+    const r = await cl.rpc(name, args || {});
+    if (r.error) throw r.error;
+    return r.data;
+  },
+  async table(fn) {
+    const cl = await this.getClient(); if (!cl || !this.user) throw new Error("Entre no banco primeiro.");
+    const r = await fn(cl);
+    if (r.error) throw r.error;
+    return r.data;
+  },
+  // equipe e convites (migração 08)
+  orgMembers() { return this.rpc("m14_org_members"); },
+  setMemberRole(userId, role) { return this.rpc("m14_set_member_role", { p_user: userId, p_role: role }); },
+  removeMember(userId) { return this.rpc("m14_remove_member", { p_user: userId }); },
+  listInvites() { return this.table(cl => cl.from("m14_invites").select("id,email,role,staff_id,expires_at,accepted_at,created_at").is("accepted_at", null).order("created_at", { ascending: false })); },
+  createInvite(email, role, staffId) { return this.table(cl => cl.from("m14_invites").insert({ email, role, staff_id: staffId || null }).select("id,email,role").single()); },
+  deleteInvite(id) { return this.table(cl => cl.from("m14_invites").delete().eq("id", id)); },
+  setOrgTheme(theme) { return this.rpc("m14_set_org_theme", { p_theme: theme }).then(() => { this.orgTheme = theme; }); },
+  platformCreateOrg(o) { return this.rpc("m14_platform_create_org", { p_name: o.name, p_slug: o.slug, p_niche: o.niche, p_owner_email: o.email, p_theme: o.theme || {}, p_plan: o.plan || "piloto", p_fee: o.fee ?? null }); },
+  platformUpdateOrg(id, patch) { return this.rpc("m14_platform_update_org", { p_org: id, p_patch: patch }); },
+  platformInvite(id, email, role) { return this.rpc("m14_platform_invite", { p_org: id, p_email: email, p_role: role || "owner" }); },
   async signOut() {
     const cl = await this.getClient(); if (cl) await cl.auth.signOut();
-    this.user = null; this.role = ""; this.platformAdmin = false; this.emit("login");
+    this.user = null; this.role = ""; this.platformAdmin = false; this.orgTheme = null; this.orgName = ""; this.emit("login");
   },
   /** Baixa tudo do usuário. Se o banco estiver vazio e houver dados locais, mantém os locais (o usuário pode enviar com pushAll). */
   async pull() {
@@ -493,10 +539,16 @@ export const sync = {
   },
   /** Papel do usuário na empresa (owner/admin/member/professor) e se é administrador da plataforma (Hub M14). */
   async pullRole(cl) {
-    this.role = ""; this.platformAdmin = false;
+    this.role = ""; this.platformAdmin = false; this.orgTheme = null; this.orgName = ""; this.invitesAccepted = 0;
     try {
+      const acc = await cl.rpc("m14_accept_invites");            // convites pendentes para o e-mail confirmado deste login
+      if (!acc.error && acc.data) this.invitesAccepted = Number(acc.data.accepted) || 0;
       const me = await cl.from("m14_members").select("org_id,role").eq("user_id", this.user.id);
       if (!me.error && me.data && me.data.length) { this.role = me.data[0].role; this.orgId = me.data[0].org_id; }
+      if (this.orgId) {
+        const o = await cl.from("m14_orgs").select("name,theme").eq("id", this.orgId).maybeSingle();
+        if (!o.error && o.data) { this.orgTheme = o.data.theme || {}; this.orgName = o.data.name || ""; }
+      }
       const pa = await cl.rpc("m14_is_platform_admin");
       this.platformAdmin = !pa.error && pa.data === true;
     } catch (e) { /* banco antigo sem multiempresa: segue sem papel */ }

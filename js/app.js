@@ -1,7 +1,7 @@
 // M14 CRM — aplicação (telas principais).
 import { state, load, save, saveNow, niche, allNiches, getNiche, nicheAccounts, accountById, accountValue, stageProb,
   upsertAccount, deleteAccount, accountActivities, addActivity, updateActivity, deleteActivity, openTasks, nextTask, ensureTask,
-  moveStage, exportBackup, importBackup, sync, todayIso, nowIso, onlyDigits, normCnpj, isValidCnpj, fmtCnpj, drainCaptureInbox, nicheCharges } from "./store.js";
+  moveStage, exportBackup, importBackup, sync, currentBrand, setLocalBrand, todayIso, nowIso, onlyDigits, normCnpj, isValidCnpj, fmtCnpj, drainCaptureInbox, nicheCharges } from "./store.js";
 import { esc, $, $$, money, moneyShort, fmtDate, fmtDateTime, daysFromToday, relDay, toast, openModal, confirmBox, download, openExternal, safeUrl, csvCell, ic } from "./ui.js";
 import * as agent from "./agent.js";
 import { renderProspeccao, lookupCnpj } from "./prospect.js";
@@ -15,6 +15,8 @@ import { renderFinanceiro } from "./finance.js";
 import { renderEquipe } from "./team.js";
 import { renderPresenca } from "./attendance.js";
 import { renderHub, resetHub } from "./hub.js";
+import { resetAccess } from "./access.js";
+import { applyBrand, brandTokens, readLogo, HEX } from "./theme.js";
 
 let view = "hoje";
 let accSort = { key: "updated_at", dir: -1 };
@@ -29,19 +31,25 @@ const VIEW_LABEL = { hoje: "Hoje", contas: null, pipeline: "Pipeline", agenda: "
 function applyNiche() {
   const n = niche();
   document.documentElement.style.setProperty("--niche", n.color || "#5B6472");
-  $("#nicheMark").textContent = n.mark;
-  $("#nicheName").textContent = n.name;
+  const b = currentBrand();
+  applyBrand(b.color || n.color, document.documentElement.dataset.theme);
+  const mk = $("#nicheMark");
+  if (b.logo) { mk.textContent = ""; mk.classList.add("has-logo"); mk.innerHTML = `<img src="${esc(b.logo)}" alt="">`; }
+  else { mk.classList.remove("has-logo"); mk.textContent = n.mark; }
+  $("#nicheName").textContent = b.name || n.name;
+  $(".ws-sub").textContent = b.name ? n.name : "M14 CRM";
   $$("[data-term=plural]").forEach(e => { e.textContent = n.entity.plural; });
   $$("[data-term=singular]").forEach(e => { e.textContent = n.entity.singular; });
   $$("[data-term=singular-lower]").forEach(e => { e.textContent = n.entity.singular.toLowerCase(); });
   $("#crumb").innerHTML = `<span>${esc(n.name)}</span>${ic("chevron")}<b>${esc(VIEW_LABEL[view] || n.entity.plural)}</b>`;
-  document.title = (VIEW_LABEL[view] || n.entity.plural) + " · M14 CRM";
+  document.title = (VIEW_LABEL[view] || n.entity.plural) + " · " + (b.name || "M14 CRM");
 }
 
 function setTheme(t) {
   document.documentElement.dataset.theme = t;
   try { localStorage.setItem("m14_crm_theme", t); } catch (e) { /* ignore */ }
   const b = $("#btnTheme"); if (b) b.innerHTML = ic(t === "dark" ? "sun" : "moon");
+  applyBrand(currentBrand().color || niche().color, t);
 }
 
 function toggleMenu(open) {
@@ -656,6 +664,7 @@ function renderConfig(el) {
         <div class="field"><label class="f" for="sbKey">Chave pública (anon ou publishable)</label><input class="input" id="sbKey" value="${esc(cfg.key || "")}" placeholder="sb_publishable_ ou eyJ"></div>
         <div><button class="btn" id="sbSaveCfg">Salvar conexão</button></div>
         <div id="sbAuth"></div>`)}
+      ${panel("Marca da empresa", brandHint(), `<div id="brandBox"></div>`)}
       ${panel("Assistente de escrita (Google Gemini)", "Opcional. A chave fica só nesta aba e some ao fechar. Dá para criar uma chave gratuita no Google AI Studio.", `
         <div class="field"><label class="f" for="aiKey">Chave da API</label><input class="input" id="aiKey" type="password" autocomplete="off" placeholder="${agent.hasKey() ? "Chave carregada nesta aba" : "Cole a chave aqui"}"></div>
         <div class="field"><label class="f" for="aiModel">Modelo</label><input class="input" id="aiModel" value="${esc(agent.getModel())}"></div>
@@ -679,6 +688,7 @@ function renderConfig(el) {
     sync.setCfg({ url: $("#sbUrl", el).value, key }); toast("Conexão salva."); await sync.restore(); render();
   };
   renderAuthBox($("#sbAuth", el));
+  renderBrandBox($("#brandBox", el));
   $("#bkExport", el).onclick = () => download("m14-crm-backup-" + todayIso() + ".json", JSON.stringify(exportBackup(), null, 2), "application/json");
   $("#bkImport", el).onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
@@ -699,10 +709,102 @@ function renderAuthBox(box) {
     return;
   }
   box.innerHTML = `<div class="grid g2"><input class="input" id="lgEmail" type="email" placeholder="E-mail" autocomplete="username"><input class="input" id="lgPass" type="password" placeholder="Senha" autocomplete="current-password"></div>
-    <div class="row" style="margin-top:8px"><button class="btn pri" id="lgIn">Entrar</button><button class="btn" id="lgUp">Criar login</button></div><div class="small" id="lgMsg"></div>`;
+    <div class="row" style="margin-top:8px"><button class="btn pri" id="lgIn">Entrar</button><button class="btn" id="lgUp">Criar login</button><button class="btn ghost" id="lgForgot">Esqueci a senha</button></div><div class="small" id="lgMsg"></div>`;
   const msg = $("#lgMsg", box);
   $("#lgIn", box).onclick = async () => { msg.textContent = "Entrando…"; msg.style.color = ""; try { await sync.signIn($("#lgEmail", box).value.trim(), $("#lgPass", box).value); toast("Conectado."); render(); } catch (e) { msg.textContent = "Não foi possível entrar: " + (e.message || e); msg.style.color = "var(--bad)"; } };
+  $("#lgForgot", box).onclick = () => forgotPassword($("#lgEmail", box).value.trim(), msg);
   $("#lgUp", box).onclick = async () => { msg.textContent = "Criando…"; msg.style.color = ""; try { await sync.signUp($("#lgEmail", box).value.trim(), $("#lgPass", box).value); msg.textContent = "Login criado. Se o projeto exigir, confirme pelo e-mail e depois clique em Entrar."; msg.style.color = "var(--ok)"; } catch (e) { msg.textContent = "Não foi possível criar: " + (e.message || e); msg.style.color = "var(--bad)"; } };
+}
+
+// ---------------------------------------------------------------- marca (white-label)
+function brandHint() {
+  if (sync.user && !["owner", "admin"].includes(sync.role)) return "A marca é definida pelo dono ou administrador da empresa.";
+  return sync.user ? "Cor e logo da sua empresa no sistema e nas páginas de captura e agendamento. Vale para toda a equipe." : "Cor e logo da sua empresa no sistema e nas páginas de captura e agendamento. Sem banco, fica só neste navegador.";
+}
+function renderBrandBox(box) {
+  const n = niche();
+  const cur = currentBrand();
+  const canEdit = !sync.user || ["owner", "admin"].includes(sync.role);
+  let draft = { color: cur.color || "", logo: cur.logo || "", name: cur.name || "" };
+  const paint = () => {
+    const t = brandTokens(draft.color || n.color, document.documentElement.dataset.theme);
+    box.innerHTML = `<div class="brand-edit">
+      <div class="grid g2"><div class="field"><label class="f" for="brColor">Cor principal</label><div class="row" style="flex-wrap:nowrap"><input type="color" id="brColorPick" value="${esc(draft.color || n.color)}" aria-label="Escolher cor" ${canEdit ? "" : "disabled"}><input class="input" id="brColor" value="${esc(draft.color)}" placeholder="${esc(n.color)} (cor do nicho)" maxlength="7" ${canEdit ? "" : "disabled"}></div></div>
+        <div class="field"><label class="f" for="brName">Nome exibido</label><input class="input" id="brName" value="${esc(draft.name)}" maxlength="60" placeholder="${esc(state.profile.company || "Sua empresa")}" ${canEdit ? "" : "disabled"}></div></div>
+      <div class="field"><label class="f">Logo (PNG, JPG ou WebP; reduzido para 256 px)</label><div class="row">${draft.logo ? `<img class="brand-logo" src="${esc(draft.logo)}" alt="Logo atual">` : '<span class="faint small">Sem logo: usa as iniciais.</span>'}
+        ${canEdit ? `<label class="btn sm">${ic("upload")}Escolher imagem<input type="file" id="brLogo" accept="image/png,image/jpeg,image/webp" hidden></label>${draft.logo ? '<button class="btn sm ghost" id="brLogoDel">Remover logo</button>' : ""}` : ""}</div></div>
+      <div class="brand-preview" style="--p:${t.brand};--pi:${t.brandInk};--ps:${t.brandSoft};--pt:${t.brandText}"><span class="bp-nav">Item ativo do menu</span><span class="bp-btn">Botão principal</span><span class="bp-link">Texto da marca</span></div>
+      <div class="small ${t.adjusted ? "warn-t" : "muted"}" id="brInfo">Contraste do botão: ${String(t.ratio).replace(".", ",")}:1 ${t.ratio >= 4.5 ? "(passa no nível AA)" : ""}${t.adjusted ? `. A cor escolhida ficaria difícil de ler com texto; o botão usa ${t.brand}.` : ""}</div>
+      ${canEdit ? `<div class="row"><button class="btn pri" id="brSave">Salvar marca</button><button class="btn ghost" id="brReset">Voltar à cor do nicho</button></div>` : ""}</div>`;
+    if (!canEdit) return;
+    const pick = $("#brColorPick", box), hex = $("#brColor", box);
+    pick.oninput = () => { draft.color = pick.value.toUpperCase(); paint(); };
+    hex.onchange = () => { const v = hex.value.trim(); if (v && !HEX.test(v)) { toast("Use o formato #RRGGBB."); hex.value = draft.color; return; } draft.color = v.toUpperCase(); paint(); };
+    $("#brName", box).oninput = e => { draft.name = e.target.value; };
+    const lf = $("#brLogo", box); if (lf) lf.onchange = async e => { try { draft.logo = await readLogo(e.target.files[0]); paint(); } catch (err) { toast(err.message); } };
+    const ld = $("#brLogoDel", box); if (ld) ld.onclick = () => { draft.logo = ""; paint(); };
+    $("#brReset", box).onclick = () => { draft.color = ""; paint(); };
+    $("#brSave", box).onclick = async () => {
+      const theme = {}; if (draft.color) theme.color = draft.color; if (draft.logo) theme.logo = draft.logo; if (draft.name.trim()) theme.name = draft.name.trim().slice(0, 60);
+      try {
+        if (sync.user) await sync.setOrgTheme(theme); else setLocalBrand({ color: theme.color || "", logo: theme.logo || "", name: theme.name || "" });
+        toast("Marca salva."); render();
+      } catch (e) { toast("Não foi possível salvar: " + (e.message || e)); }
+    };
+  };
+  paint();
+}
+
+// ---------------------------------------------------------------- login, senha e convites
+async function forgotPassword(email, msgEl) {
+  const show = (t, c) => { if (msgEl) { msgEl.textContent = t; msgEl.style.color = c || ""; } else toast(t); };
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return show("Digite seu e-mail acima e clique de novo em Esqueci a senha.", "var(--bad)");
+  try { await sync.resetPassword(email); show("Se o e-mail tiver cadastro, chega um link para criar uma senha nova. Abra o link neste aparelho.", "var(--ok)"); }
+  catch (e) { show("Não foi possível enviar: " + (e.message || e), "var(--bad)"); }
+}
+function recoveryModal() {
+  if ($("#rcPass")) return;
+  const m = openModal({ title: "Criar senha nova", size: "sm", body: `<div class="stack"><div class="hint">Você abriu o link de recuperação. Escolha a senha nova (mínimo 8 caracteres).</div>
+    <div class="field"><label class="f" for="rcPass">Senha nova</label><input class="input" id="rcPass" type="password" autocomplete="new-password"></div>
+    <div class="field"><label class="f" for="rcPass2">Repita a senha</label><input class="input" id="rcPass2" type="password" autocomplete="new-password"></div></div>`,
+    footer: `<button class="btn pri" id="rcOk">Salvar senha</button>` });
+  $("#rcOk", m).onclick = async () => {
+    const a = $("#rcPass", m).value, b = $("#rcPass2", m).value;
+    if (a.length < 8) return toast("Use pelo menos 8 caracteres.");
+    if (a !== b) return toast("As senhas não são iguais.");
+    try { await sync.updatePassword(a); m.close(); toast("Senha alterada."); } catch (e) { toast("Não foi possível alterar: " + (e.message || e)); }
+  };
+}
+/** Tela de entrada quando há banco configurado e ninguém logado. */
+function renderGate() {
+  let g = $("#gate");
+  const need = sync.configured() && sync.status === "login" && !sync.user && sessionStorage.getItem("m14_gate_skip") !== "1";
+  if (!need) { if (g) g.remove(); return; }
+  if (g) return;
+  const n = niche(), b = currentBrand();
+  g = document.createElement("div"); g.id = "gate"; g.className = "gate";
+  g.innerHTML = `<div class="gate-card" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+    <div class="gate-brand">${b.logo ? `<img src="${esc(b.logo)}" alt="">` : `<span class="ws-mark">${esc(n.mark)}</span>`}<span>${esc(b.name || "M14 CRM")}</span></div>
+    <h1 id="gateTitle">Entrar</h1>
+    <div class="field"><label class="f" for="gtEmail">E-mail</label><input class="input" id="gtEmail" type="email" autocomplete="username"></div>
+    <div class="field"><label class="f" for="gtPass">Senha</label><input class="input" id="gtPass" type="password" autocomplete="current-password"></div>
+    <button class="btn pri gate-go" id="gtIn">Entrar</button>
+    <div class="row gate-links"><button class="linkish" id="gtForgot">Esqueci a senha</button><button class="linkish" id="gtFirst">Primeiro acesso (recebi convite)</button></div>
+    <div class="small" id="gtMsg" aria-live="polite"></div>
+    <div class="gate-foot"><button class="linkish" id="gtSkip">Continuar sem entrar (dados só neste navegador)</button></div></div>`;
+  document.body.appendChild(g);
+  const msg = $("#gtMsg", g), em = () => $("#gtEmail", g).value.trim(), pw = () => $("#gtPass", g).value;
+  const go = async () => { msg.textContent = "Entrando…"; msg.style.color = ""; try { await sync.signIn(em(), pw()); g.remove(); toast("Bem-vindo."); render(); } catch (e) { msg.textContent = "Não foi possível entrar. Confira e-mail e senha."; msg.style.color = "var(--bad)"; } };
+  $("#gtIn", g).onclick = go;
+  $("#gtPass", g).addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+  $("#gtForgot", g).onclick = () => forgotPassword(em(), msg);
+  $("#gtFirst", g).onclick = async () => {
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em())) { msg.textContent = "Digite o e-mail que recebeu o convite e escolha uma senha (mínimo 8 caracteres)."; msg.style.color = "var(--bad)"; return; }
+    try { await sync.signUp(em(), pw()); msg.textContent = "Conta criada. Confirme pelo link que chegou no seu e-mail e depois entre aqui. O convite é aceito sozinho no primeiro acesso."; msg.style.color = "var(--ok)"; }
+    catch (e) { msg.textContent = "Não foi possível criar: " + (e.message || e); msg.style.color = "var(--bad)"; }
+  };
+  $("#gtSkip", g).onclick = () => { sessionStorage.setItem("m14_gate_skip", "1"); g.remove(); };
+  setTimeout(() => { const x = $("#gtEmail", g); if (x) x.focus(); }, 30);
 }
 
 // ---------------------------------------------------------------- troca de nicho
@@ -739,7 +841,13 @@ function init() {
     if (e.target.closest("input,textarea,select,[contenteditable]") || $(".modal-bg")) return;
     const s = $("#globalSearch"); if (s && s.offsetParent) { e.preventDefault(); s.focus(); }
   });
-  sync.onChange((s, err) => { setSync(s, err); if (s === "login" || s === "online") { resetHub(); render(); } });
+  sync.onChange((s, err) => {
+    if (s === "recovery") { recoveryModal(); return; }
+    setSync(s, err);
+    if (s === "login" || s === "online") { resetHub(); resetAccess(); render(); }
+    renderGate();
+    if (s === "online" && sync.invitesAccepted) { toast("Convite aceito. Você agora faz parte da equipe."); sync.invitesAccepted = 0; }
+  });
   setSync("local");
   const VIEWS = ["hoje", "contas", "pipeline", "agenda", "prospeccao", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
   const h = (location.hash || "").slice(1);

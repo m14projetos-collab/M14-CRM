@@ -2,6 +2,7 @@
 // A configuração vem no próprio link (#base64). Sem banco: o lead fica salvo neste navegador (modo demonstração)
 // e o CRM aberto no mesmo navegador importa. Com banco: chama a função pública m14_capture_lead (Supabase),
 // que valida o token da campanha e grava o lead para o dono da campanha. Nunca usa chave secreta.
+import { HEX, ensureContrast } from "./theme.js";
 const INBOX_KEY = "m14_capture_inbox";
 const root = document.getElementById("cap");
 
@@ -47,8 +48,8 @@ function utm() {
 }
 
 function render(cfg) {
-  const color = /^#[0-9a-f]{6}$/i.test(cfg.color || "") ? cfg.color : "";
-  if (color) document.documentElement.style.setProperty("--accent", color);
+  const color = HEX.test(cfg.color || "") ? cfg.color : "";
+  if (color) document.documentElement.style.setProperty("--accent", ensureContrast(color, "#FFFFFF", "#000000"));
   document.title = str(cfg.title || "Cadastro", 80);
   const org = str(cfg.org, 60);
   const initials = org.replace(/[^A-Za-zÀ-ÿ ]/g, "").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("") || "M";

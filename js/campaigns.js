@@ -26,7 +26,7 @@ export function captureUrl(c, utm) {
   const p = c.page || {};
   const sb = sync.configured() ? sync.cfg() : null;
   const cfg = { v: 1, id: c.id, t: c.token, n: c.niche, org: p.org || state.profile.company || "", title: p.title, sub: p.sub, bullets: p.bullets, cta: p.cta,
-    extra: p.extraLabel ? { label: p.extraLabel, key: p.extraKey || "interesse" } : null, wa: p.wa || "", priv: p.privacy || "", color: p.color || "" };
+    extra: p.extraLabel ? { label: p.extraLabel, key: p.extraKey || "interesse" } : null, wa: p.wa || "", priv: p.privacy || "", color: p.color || (state.brand && state.brand.color) || niche().color || "" };
   if (sb && sb.url && sb.key) cfg.sb = { u: sb.url, k: sb.key };
   const base = location.href.replace(/[#?].*$/, "").replace(/[^/]*$/, "") + "captura.html";
   const q = utm ? "?utm_source=" + encodeURIComponent(utm[0]) + "&utm_medium=" + encodeURIComponent(utm[1]) + "&utm_campaign=" + encodeURIComponent(slug(c.name)) : "";

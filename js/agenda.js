@@ -28,7 +28,7 @@ function dayLabel(d) { return WEEKDAYS[d.getDay()].slice(0, 3) + " " + String(d.
 /** Link público de agendamento (config no #hash; com banco leva a URL e a chave PÚBLICA). */
 export function bookingUrl(b) {
   const sb = sync.configured() ? sync.cfg() : null;
-  const cfg = { v: 1, t: b.token, n: b.niche, org: (b.page && b.page.org) || state.profile.company || "", title: b.title || "", color: niche().color || "" };
+  const cfg = { v: 1, t: b.token, n: b.niche, org: (b.page && b.page.org) || state.profile.company || "", title: b.title || "", color: (state.brand && state.brand.color) || niche().color || "" };
   if (sb && sb.url && sb.key) cfg.sb = { u: sb.url, k: sb.key };
   return location.href.replace(/[#?].*$/, "").replace(/[^/]*$/, "") + "agendar.html#" + b64url(JSON.stringify(cfg));
 }

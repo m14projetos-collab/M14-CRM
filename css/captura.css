@@ -41,3 +41,4 @@ a.wa { display: flex; align-items: center; justify-content: center; gap: 8px; he
 .sec { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-top: 18px; }
 .back { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; margin-bottom: 8px; }
 .sum { background: var(--bg); border-radius: var(--r); padding: 10px 12px; font-size: 14px; margin: 10px 0 2px; }
+.org .mk-logo { width: 28px; height: 28px; border-radius: 7px; object-fit: contain; background: #fff; }

@@ -49,10 +49,12 @@ js/products.js        Produtos e pedidos: catálogo, pedido gera cobrança, entr
 js/finance.js         Financeiro e fiscal: lançamentos, categorias, fluxo 6 meses, resultado, NFS-e registrada, CSV
 js/team.js            Equipe: funcionários (função, vínculo, horas), por nicho no modo local
 js/attendance.js      Turmas e presença (Escola): turmas, chamada, relatório de frequência (75% e Conselho Tutelar)
-js/hub.js             Hub M14: visão do dono da plataforma (RPC m14_platform_overview; demonstração local por nicho)
+js/hub.js             Hub M14: visão do dono da plataforma (RPC m14_platform_overview; demonstração local por nicho); Nova empresa/Editar
+js/theme.js           marca do cliente: contraste WCAG (ensureContrast, brandTokens, applyBrand), leitura e redução do logo
+js/access.js          acessos: convites por papel, membros, mensagem de convite; modais do Hub (newOrgModal, editOrgModal)
 js/ops-ui.js          peças comuns das telas de operação (escolher cliente, wa.me, moeda)
 js/studio.js          Estúdio de nichos · js/agent.js assistente (Gemini, chave só na aba) · js/ui.js utilidades
-supabase/migrations/  FONTE DA VERDADE do banco, em ordem (01 base · 02 campanhas/cobranças · 03 multiempresa · 04 módulos · 05 auditoria · 06 agenda pública · 07 equipe/presença/hub)
+supabase/migrations/  FONTE DA VERDADE do banco, em ordem (01 base · 02 campanhas/cobranças · 03 multiempresa · 04 módulos · 05 auditoria · 06 agenda pública · 07 equipe/presença/hub · 08 marca/convites/onboarding)
 supabase/seed.sql     modelos por nicho (serviços, produtos, categorias), sem preços
 supabase/m14_plataforma_completo.sql  GERADO por scripts/montar_sql.sh (migrations + seed). Não edite à mão
 supabase/schema.sql, supabase/migracao_02_*.sql   LEGADO (banco de um usuário só). Não evoluir; use migrations/
@@ -61,7 +63,7 @@ supabase/functions/.env.example  lista de segredos (sem valores)
 tests/sql/            teste do banco em PostgreSQL local (stub do auth do Supabase)
 tests/functions/      teste das Edge Functions com fetch simulado (Node 22)
 tests/e2e/            teste do app no navegador (Playwright)
-docs/                 plano, pagamentos, passo a passo do Supabase
+docs/                 plano, pagamentos, passo a passo do Supabase, seguranca.md (checklist), benchmark-nichos.md
 ```
 
 ## 4. Modelo de dados (multiempresa)
@@ -72,6 +74,10 @@ docs/                 plano, pagamentos, passo a passo do Supabase
 - `m14_staff` (equipe; sem salário), `m14_classes` (turma com `teacher_id`), `m14_attendance` (única por turma+aluno+dia; o gatilho
   `m14_attendance_check` exige que o aluno esteja na turma). `m14_students` ganhou `class_id`, `guardian_consent_at`, `guardian_consent_by` (LGPD art. 14).
 - Hub: `m14_platform_admins` (ninguém lê pela API) + `m14_is_platform_admin()` + `m14_platform_overview()` (só números agregados por empresa; recusa com 42501 quem não é admin da plataforma).
+- Marca: `m14_orgs.theme` jsonb (só `color` #RRGGBB, `logo` data URL png/jpeg/webp ≤ 200 mil caracteres, `name` ≤ 60; CHECK `m14_valid_theme`). Dono/admin grava por `m14_set_org_theme`. `m14_public_booking_info` devolve `theme` (cor e logo).
+- Convites: `m14_invites` (org_id, email, role, staff_id, expires_at 14 dias). Gatilho `m14_invites_guard` impede, pela API, convite de dono e mexer em aceite.
+  `m14_accept_invites()` roda a cada login (store.js pullRole): só com e-mail confirmado, só da empresa atual do usuário. Membros: `m14_org_members`, `m14_set_member_role`, `m14_remove_member`.
+- Hub/onboarding: `m14_platform_create_org`, `m14_platform_update_org`, `m14_platform_invite` (só admin da plataforma).
 - Toda tabela de negócio tem `org_id`. **O app não envia `org_id`**: o gatilho `m14_fill_org()` preenche
   (pela conta/pedido ligado, pela campanha do lead ou pela empresa padrão do usuário) e **recusa** ligar registros de empresas diferentes.
   Linha nunca muda de empresa. `user_id` = "criado por" (excluir usuário não apaga dados).
@@ -115,12 +121,14 @@ sudo -u postgres psql -d m14plat -f supabase/m14_plataforma_completo.sql   # rod
 sudo -u postgres psql -d m14plat -f tests/sql/10_teste_multiempresa.sql      # deve terminar com "TODOS OS TESTES PASSARAM"
 sudo -u postgres psql -d m14plat -f tests/sql/20_teste_agenda_publica.sql    # depois do 10; "TODOS OS TESTES DA AGENDA PASSARAM"
 sudo -u postgres psql -d m14plat -f tests/sql/30_teste_equipe_presenca_hub.sql # depois do 20 (banco novo; não roda 2x)
+sudo -u postgres psql -d m14plat -f tests/sql/40_teste_marca_convites.sql      # depois do 30 (banco novo; não roda 2x)
 # Edge Functions (Node 22, sem rede)
 node --experimental-strip-types --no-warnings tests/functions/test_functions.mjs "$PWD"
 # app no navegador (Playwright instalado)
 node tests/e2e/campanhas_cobrancas.cjs
 node tests/e2e/operacao.cjs          # agenda + link público, pedidos, financeiro/fiscal, alunos, celular
 node tests/e2e/equipe_presenca_hub.cjs  # equipe, turmas, chamada, relatório 75%/Conselho Tutelar, consentimento, Hub, papel professor
+node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
 ```
 
 ## 7. Estado em 14/12/2026
@@ -133,6 +141,7 @@ node tests/e2e/equipe_presenca_hub.cjs  # equipe, turmas, chamada, relatório 75
 | Telas Atendimentos (agenda + link público), Alunos, Produtos e pedidos, Financeiro e fiscal | Prontas no modo local, testadas no navegador (50 verificações). Sincronização com o banco escrita, **não testada contra Supabase real** |
 | Página agendar.html com banco | Chama as funções m14_public_* (testadas no PostgreSQL local); a chamada HTTP real ao Supabase **não foi testada** |
 | Equipe, Turmas e presença, consentimento do responsável, Hub M14, papel professor (migração 07) | Telas prontas no modo local, testadas no navegador (50 verificações); banco testado no PostgreSQL local (27). **Não testado no Supabase real** |
+| Marca do cliente, tela de entrada, recuperação de senha, convites por papel, Hub Nova empresa/Editar (migração 08) | Banco testado no PostgreSQL local (55); telas testadas no navegador com banco simulado (65). **Não testado no Supabase real; envio de e-mail precisa de SMTP próprio** (ver docs/seguranca.md) |
 | App usa org do usuário sem seletor de empresa | Limitação: um login = uma empresa |
 
 ## 8. Backlog priorizado
@@ -151,7 +160,8 @@ Base: pesquisa de lacunas de 14/12/2026 (Escola, Reparos residenciais, transvers
 5. **Asaas real**: chave do cliente em Secrets, `ASAAS_ORG_ID`, webhook cadastrado, botão "Emitir boleto/Pix" chamando `asaas-cobrar`.
 6. **WhatsApp oficial**: número verificado, templates aprovados, botão "Enviar pela API" chamando `whatsapp-send`; webhook de status.
 7. **Segredos por empresa** no Supabase Vault (`m14_org_integrations`) em vez de um único segredo.
-8. **Seletor de empresa** no app (um login em várias empresas) e convite de equipe por e-mail (hoje: `m14_admin_link_staff` no SQL Editor).
+8. **Seletor de empresa** no app (um login em várias empresas). FEITO: convite de equipe por e-mail e onboarding pelo Hub (migração 08).
+8b. Do benchmark (docs/benchmark-nichos.md): portal do cliente (aprovar orçamento, boletos), pedido de avaliação pós-serviço, Kanban de pedidos para restaurantes, prazos/andamentos para advocacia, comunicados por turma. MFA para o admin da plataforma.
 9. Agenda: lembrete automático na véspera (só WhatsApp oficial + opt-in), captcha na página pública se aparecer abuso. Recorrência (manutenção preventiva).
 10. Produtos: entrega automática do infoproduto quando o webhook confirmar o pagamento.
 11. Fiscal: emissão de NFS-e via provedor (o Asaas emite) e registro em `m14_fiscal_docs`.

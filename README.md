@@ -66,3 +66,11 @@ Sem etapa de build. Para rodar local: `python3 -m http.server` na pasta e abrir 
 - **Consentimento do responsável** no cadastro do aluno (LGPD art. 14): data e nome de quem autorizou.
 - **Papel professor**: com o banco, o professor entra e vê só as turmas dele e a chamada.
 - **Hub M14**: visão do dono da plataforma sobre todas as empresas (mensalidade M14, usuários, clientes, leads, recebido, vencido, último uso e saúde verde/amarelo/vermelho). Sem banco, mostra uma demonstração por nicho.
+
+## Marca do cliente, login e onboarding (dez/2026)
+
+- **Marca por empresa (white-label)**: cor, logo e nome da empresa no app e nas páginas de captura e agendamento. O contraste é checado (WCAG AA, 4,5:1) e o texto é ajustado se precisar. Sem marca própria, usa a cor do nicho.
+- **Tela de entrada** quando o banco está configurado: entrar, esqueci a senha (link por e-mail), primeiro acesso de convidado, ou continuar só neste navegador.
+- **Convites da equipe por papel** (Administrador, Equipe/técnicos, Professor) em Equipe > Acessos ao sistema; trocar papel e remover acesso.
+- **Hub M14**: Nova empresa (nicho, marca, dono, plano, mensalidade) e Editar, sem SQL Editor.
+- Segurança e o que falta configurar no Supabase real: `docs/seguranca.md`. Benchmark por nicho: `docs/benchmark-nichos.md`.

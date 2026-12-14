@@ -35,9 +35,14 @@ Atenção: no Free, o projeto **pausa sozinho após 1 semana sem uso**. Para cli
 
 ## Passo 3. Fechar o cadastro aberto e criar seu login
 
-1. **Authentication > Sign In / Providers**: desligue **Allow new users to sign up**. Assim só entra quem você cadastrar.
-2. **Authentication > URL Configuration**: em **Site URL** coloque `https://m14projetos-collab.github.io/M14-CRM/`.
-3. **Authentication > Users > Add user > Create new user**: coloque seu e-mail e uma senha e marque **Auto Confirm User**.
+1. **Authentication > URL Configuration**: em **Site URL** coloque `https://m14projetos-collab.github.io/M14-CRM/` e adicione o mesmo endereço em **Redirect URLs**.
+   Sem isso, os links de confirmação e de "Esqueci a senha" abrem `localhost`.
+2. **Authentication > Users > Add user > Create new user**: coloque seu e-mail e uma senha e marque **Auto Confirm User**.
+3. **Cadastro e e-mail** (leia `docs/seguranca.md`, itens 4 e 5):
+   - O "Primeiro acesso" dos convidados usa o cadastro aberto (**Allow new users to sign up** ligado) e a confirmação por e-mail.
+     Quem se cadastra sem convite não vê nada.
+   - O e-mail padrão do Supabase só entrega para a equipe do projeto (2 por hora). Para clientes, configure um SMTP próprio
+     ou crie cada login à mão (Add user + Auto Confirm).
 
 ## Passo 4. Criar as empresas (uma por cliente)
 
@@ -72,6 +77,16 @@ select m14_admin_set_contract('redilar', 'piloto', 0, '2027-01-01');
 - Para bloquear um cliente que cancelou: `update m14_orgs set active = false where slug = 'redilar';` (os dados ficam guardados).
 - Nesta fase, **cada login pertence a uma empresa**. Se você precisar entrar na Redilar, use um login separado para isso.
 
+## Passo 4b. Pelo app (depois da migração 08): Hub e convites
+
+Depois de `m14_admin_add_platform_admin('SEU-EMAIL')`, você não precisa mais do SQL Editor para cliente novo:
+
+1. Entre no app com seu login e abra **Hub M14 > Nova empresa**: nome, identificador, nicho, e-mail do dono, plano, mensalidade, cor e logo.
+   O banco cria a empresa já com os modelos do nicho. Se o dono já tem login, entra direto; senão o app mostra a mensagem de convite para mandar por WhatsApp ou e-mail.
+2. O dono entra pelo **Primeiro acesso** com o e-mail convidado, confirma o e-mail e já cai na empresa dele.
+3. O dono convida a equipe em **Equipe > Acessos ao sistema > Convidar pessoa** (Administrador, Equipe, Professor). Professor precisa estar ligado à ficha dele na Equipe.
+4. A marca (cor, logo, nome) fica em **Configurações > Marca da empresa** (dono/admin) ou em **Hub > Editar** (você).
+
 ## Passo 5. Ligar o app ao banco
 
 1. **Project Settings > API Keys**: copie a **Project URL** e a **Publishable key** (`sb_publishable_...`).
@@ -104,6 +119,7 @@ supabase functions deploy whatsapp-send
 
 ## O que foi testado e o que não foi
 
-- **Testado** (PostgreSQL 16 local, com um "auth" simulado): o SQL completo roda duas vezes sem erro; 39 + 27 + 27 verificações (isolamento entre empresas, papéis, professor só nas turmas dele, chamada, Hub, papéis, captura pública, agendamento, financeiro automático e auditoria) passaram; atualizar um banco antigo (um usuário) também funciona.
+- **Testado** (PostgreSQL 16 local, com um "auth" simulado): o SQL completo roda duas vezes sem erro; 39 + 27 + 27 + 55 verificações (a última cobre marca, convites, papéis e cadastro de empresas pelo Hub) (isolamento entre empresas, papéis, professor só nas turmas dele, chamada, Hub, papéis, captura pública, agendamento, financeiro automático e auditoria) passaram; atualizar um banco antigo (um usuário) também funciona.
 - **Testado com simulação** (sem internet): as Edge Functions `lead-webhook` e `whatsapp-send` (13 verificações).
-- **Não testado**: nada disso rodou ainda num Supabase real, nem contra Asaas ou Meta. O primeiro uso real deve ser com dados de teste.
+- **Testado com banco simulado no navegador**: tela de entrada, esqueci a senha, convites, Hub Nova empresa/Editar (65 verificações). O Supabase de verdade não foi chamado.
+- **Não testado**: nada disso rodou ainda num Supabase real (nem envio de e-mail), nem contra Asaas ou Meta. O primeiro uso real deve ser com dados de teste.

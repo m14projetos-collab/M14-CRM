@@ -402,3 +402,33 @@ details.obj p { margin: 8px 0 0 22px; color: var(--ink-2); line-height: 1.55; ma
 .health.red { color: var(--bad); } .health.yellow { color: var(--warn); } .health.green { color: var(--ok); }
 .num-in { width: 110px; height: 30px; text-align: right; }
 @media (max-width: 640px) { .call-row { flex-wrap: wrap; } .call-seg { width: 100%; } .call-seg button { flex: 1; } }
+
+/* ---- Marca do cliente (white-label). As variáveis vêm de js/theme.js (applyBrand), já com contraste AA. ---- */
+:root { --brand: var(--primary); --brand-ink: var(--primary-ink); --brand-hover: var(--primary-hover); --brand-text: var(--ink); --brand-soft: var(--sunken); }
+.btn.pri { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+.btn.pri:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+.nav.on { background: var(--brand-soft); color: var(--brand-text); box-shadow: inset 2px 0 0 var(--brand); }
+.nav.on .ico { color: var(--brand-text); }
+.ws-mark { background: var(--brand); color: var(--brand-ink); }
+.ws-mark.has-logo { background: transparent; overflow: hidden; }
+.ws-mark.has-logo img { width: 100%; height: 100%; object-fit: contain; }
+.brand-edit { display: flex; flex-direction: column; gap: 12px; }
+.brand-edit input[type="color"] { width: 40px; height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); flex: none; }
+.brand-logo { width: 48px; height: 48px; object-fit: contain; border: 1px solid var(--line); border-radius: var(--r-sm); background: #fff; }
+.brand-preview { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px; border: 1px dashed var(--line-strong); border-radius: var(--r); }
+.brand-preview .bp-nav { background: var(--ps); color: var(--pt); padding: 6px 10px; border-radius: var(--r-sm); font-weight: 600; box-shadow: inset 2px 0 0 var(--p); }
+.brand-preview .bp-btn { background: var(--p); color: var(--pi); padding: 6px 12px; border-radius: var(--r-sm); font-weight: 600; }
+.brand-preview .bp-link { color: var(--pt); font-weight: 600; }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--line-strong); vertical-align: -1px; margin-right: 6px; }
+.linkish { background: none; border: 0; padding: 0; color: var(--brand-text); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font-size: 13px; }
+/* Tela de entrada */
+.gate { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: grid; place-items: center; padding: 20px; overflow: auto; }
+.gate-card { width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 28px; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow-pop); }
+.gate-card h1 { margin: 6px 0 0; font-size: 22px; }
+.gate-brand { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.gate-brand img { width: 36px; height: 36px; object-fit: contain; }
+.gate-go { width: 100%; justify-content: center; height: 40px; }
+.gate-links { justify-content: space-between; }
+.gate-foot { border-top: 1px solid var(--line); padding-top: 12px; text-align: center; }
+.role-sel { height: 30px; width: auto; }
+.niche-card .ws-mark { color: #fff; }

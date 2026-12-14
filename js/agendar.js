@@ -3,6 +3,7 @@
 // Com banco: funções públicas m14_public_booking_info / m14_public_slots / m14_public_book (o servidor confere
 // token, horário livre, consentimento e limite de pedidos). Sem banco: demonstração no mesmo navegador do CRM.
 import { WEEKDAYS, isoDay, localDate, freeSlots } from "./booking-core.js";
+import { HEX, ensureContrast, validLogo } from "./theme.js";
 
 const INBOX = "m14_booking_inbox";
 const root = document.getElementById("cap");
@@ -82,14 +83,16 @@ async function start(cfg) {
   const A = api(cfg);
   let info;
   try { info = await A.info(); } catch (e) { return fail("Este link de agendamento não está ativo. Fale diretamente com a empresa."); }
-  const color = /^#[0-9a-f]{6}$/i.test(cfg.color || "") ? cfg.color : "";
-  if (color) document.documentElement.style.setProperty("--accent", color);
+  const th = info.theme || {};
+  const color = HEX.test(th.color || "") ? th.color : (HEX.test(cfg.color || "") ? cfg.color : "");
+  if (color) document.documentElement.style.setProperty("--accent", ensureContrast(color, "#FFFFFF", "#000000"));
+  const logo = validLogo(th.logo || cfg.logo || "") ? (th.logo || cfg.logo || "") : "";
   const org = str(info.org || cfg.org, 60);
   document.title = str(info.title || "Agendamento", 80) + (org ? " · " + org : "");
   const initials = org.replace(/[^A-Za-zÀ-ÿ ]/g, "").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join("") || "M";
   const card = h("div", { class: "cap-card" });
   const body = h("div", { class: "steps", "aria-live": "polite" });
-  card.append(h("div", { class: "org" }, [h("span", { class: "mk", text: initials }), org]), h("h1", { text: str(info.title || "Agende seu atendimento", 120) }), body,
+  card.append(h("div", { class: "org" }, [logo ? h("img", { class: "mk-logo", src: logo, alt: "" }) : h("span", { class: "mk", text: initials }), org]), h("h1", { text: str(info.title || "Agende seu atendimento", 120) }), body,
     A.online ? null : h("div", { class: "demo", text: "Modo demonstração: o pedido fica salvo neste navegador e aparece na Agenda do M14 CRM aberta aqui." }));
   root.replaceChildren(card);
   const services = (info.services || []).slice(0, 30);

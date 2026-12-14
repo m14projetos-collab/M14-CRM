@@ -1,9 +1,10 @@
 // M14 CRM — Equipe: funcionários e colaboradores da empresa (todos os nichos).
 // Cadastro, função, vínculo (CLT, PJ...), carga horária, turmas que dá aula. Sem salário: folha fica com o contador.
 // O acesso ao sistema (login) é ligado no banco pelo dono (m14_admin_link_staff); o papel "professor" só vê as próprias turmas.
-import { state, items, itemById, putItem, delItem, todayIso, onlyDigits } from "./store.js";
+import { state, items, itemById, putItem, delItem, todayIso, onlyDigits, sync } from "./store.js";
 import { esc, $, $$, fmtDate, toast, openModal, confirmBox, ic, download, csvCell } from "./ui.js";
 import { num } from "./ops-ui.js";
+import { renderAccess, inviteModal } from "./access.js";
 
 export const JOBS = {
   professor: "Professor(a)", coordenacao: "Coordenação", secretaria: "Secretaria", administrativo: "Administrativo",
@@ -44,9 +45,10 @@ export function renderEquipe(el, ctx) {
             <td>${esc(JOBS[s.job] || s.job || "—")}</td><td>${esc(CONTRACTS[s.contract] || "—")}</td><td class="num">${s.weekly_hours ? esc(s.weekly_hours) : "—"}</td>
             <td>${s.hired_at ? esc(fmtDate(s.hired_at)) : "—"}${s.active === false && s.left_at ? `<div class="small faint">saiu ${esc(fmtDate(s.left_at))}</div>` : ""}</td>
             <td>${cl.length ? cl.map(c => `<span class="tag">${esc(c.name)}</span>`).join(" ") : '<span class="faint">—</span>'}</td>
-            <td class="r nowrap">${onlyDigits(s.phone) ? `<a class="icon-btn wa" href="https://wa.me/${waNum(s.phone)}" target="_blank" rel="noopener" title="WhatsApp" aria-label="WhatsApp de ${esc(s.name)}">${ic("chat")}</a>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
+            <td class="r nowrap">${sync.user && ["owner", "admin"].includes(sync.role) && s.active !== false ? `<button class="btn sm ghost" data-tacc="${s.id}">Dar acesso</button>` : ""}${onlyDigits(s.phone) ? `<a class="icon-btn wa" href="https://wa.me/${waNum(s.phone)}" target="_blank" rel="noopener" title="WhatsApp" aria-label="WhatsApp de ${esc(s.name)}">${ic("chat")}</a>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
         : `<div class="empty">${all.length ? "Ninguém neste filtro." : "Nenhum funcionário ainda. Cadastre professores, técnicos e equipe administrativa para organizar turmas, agenda e acessos."}</div>`}</div></section>
-    <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Acessos e privacidade</h3></div><div class="panel-b prose small">
+    <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Acessos ao sistema</h3>${sync.user && ["owner", "admin"].includes(sync.role) ? `<button class="btn pri sm" id="tmInvite">${ic("plus")}Convidar pessoa</button>` : ""}</div><div id="tmAccess" class="panel-b flush"></div></section>
+    <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Privacidade</h3></div><div class="panel-b prose small">
       <p>Cada pessoa da equipe pode ter login próprio. Professor vê só as turmas dele, os alunos dessas turmas e a chamada; não vê financeiro, cobranças nem contas. O dono e o administrador veem tudo da empresa.</p>
       <p>Guarde só o necessário (LGPD): nome, função, contato de trabalho e vínculo. Salário, documentos e dados de saúde ficam fora daqui.</p></div></section>`;
   $("#tmNew", el).onclick = () => staffModal(null, ctx);
@@ -54,6 +56,10 @@ export function renderEquipe(el, ctx) {
   $$("[data-tf]", el).forEach(b => b.onclick = () => { flt.status = b.dataset.tf; ctx.render(); });
   $("#tmJob", el).onchange = e => { flt.job = e.target.value; ctx.render(); };
   $$("[data-te]", el).forEach(b => b.onclick = e => { e.preventDefault(); staffModal(b.dataset.te, ctx); });
+  renderAccess($("#tmAccess", el), ctx, all);
+  const iv = $("#tmInvite", el); if (iv) iv.onclick = () => inviteModal(ctx, all);
+  $$("[data-tacc]", el).forEach(b => b.onclick = () => { const st = itemById("staff", b.dataset.tacc) || {};
+    inviteModal(ctx, all, { email: st.email || "", staffId: st.id, role: st.job === "professor" ? "professor" : "member" }); });
 }
 function waNum(p) { let d = onlyDigits(p); if (d.length <= 11) d = "55" + d.replace(/^0+/, ""); return d; }
 
