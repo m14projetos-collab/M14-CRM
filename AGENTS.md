@@ -47,9 +47,12 @@ js/booking-core.js    cálculo de horários livres (mesma regra de m14_public_sl
 js/students.js        Alunos (Escola): família = responsável financeiro, mensalidades por aluno, rematrícula
 js/products.js        Produtos e pedidos: catálogo, pedido gera cobrança, entrega de infoproduto por wa.me
 js/finance.js         Financeiro e fiscal: lançamentos, categorias, fluxo 6 meses, resultado, NFS-e registrada, CSV
+js/team.js            Equipe: funcionários (função, vínculo, horas), por nicho no modo local
+js/attendance.js      Turmas e presença (Escola): turmas, chamada, relatório de frequência (75% e Conselho Tutelar)
+js/hub.js             Hub M14: visão do dono da plataforma (RPC m14_platform_overview; demonstração local por nicho)
 js/ops-ui.js          peças comuns das telas de operação (escolher cliente, wa.me, moeda)
 js/studio.js          Estúdio de nichos · js/agent.js assistente (Gemini, chave só na aba) · js/ui.js utilidades
-supabase/migrations/  FONTE DA VERDADE do banco, em ordem (01 base · 02 campanhas/cobranças · 03 multiempresa · 04 módulos · 05 auditoria · 06 agenda pública)
+supabase/migrations/  FONTE DA VERDADE do banco, em ordem (01 base · 02 campanhas/cobranças · 03 multiempresa · 04 módulos · 05 auditoria · 06 agenda pública · 07 equipe/presença/hub)
 supabase/seed.sql     modelos por nicho (serviços, produtos, categorias), sem preços
 supabase/m14_plataforma_completo.sql  GERADO por scripts/montar_sql.sh (migrations + seed). Não edite à mão
 supabase/schema.sql, supabase/migracao_02_*.sql   LEGADO (banco de um usuário só). Não evoluir; use migrations/
@@ -63,7 +66,12 @@ docs/                 plano, pagamentos, passo a passo do Supabase
 
 ## 4. Modelo de dados (multiempresa)
 
-- `m14_orgs` (empresa cliente: `slug`, `plan`, `active`) e `m14_members` (`org_id`, `user_id`, `role` owner|admin|member).
+- `m14_orgs` (empresa cliente: `slug`, `plan`, `active`, `monthly_fee` e `contract_start` = o que paga ao M14) e `m14_members` (`org_id`, `user_id`, `role` owner|admin|member|professor).
+- Papel `professor`: `m14_is_member` NÃO inclui professor. Ele só passa por `m14_teaches(class_id)` (é o `teacher_id` da turma, ligado por `m14_staff.login_user_id`):
+  lê as turmas dele, os alunos dessas turmas e lança/corrige presença (até amanhã). Não lê contas, cobranças, financeiro. `m14_in_org` = qualquer papel.
+- `m14_staff` (equipe; sem salário), `m14_classes` (turma com `teacher_id`), `m14_attendance` (única por turma+aluno+dia; o gatilho
+  `m14_attendance_check` exige que o aluno esteja na turma). `m14_students` ganhou `class_id`, `guardian_consent_at`, `guardian_consent_by` (LGPD art. 14).
+- Hub: `m14_platform_admins` (ninguém lê pela API) + `m14_is_platform_admin()` + `m14_platform_overview()` (só números agregados por empresa; recusa com 42501 quem não é admin da plataforma).
 - Toda tabela de negócio tem `org_id`. **O app não envia `org_id`**: o gatilho `m14_fill_org()` preenche
   (pela conta/pedido ligado, pela campanha do lead ou pela empresa padrão do usuário) e **recusa** ligar registros de empresas diferentes.
   Linha nunca muda de empresa. `user_id` = "criado por" (excluir usuário não apaga dados).
@@ -80,7 +88,8 @@ docs/                 plano, pagamentos, passo a passo do Supabase
   trava por empresa, consentimento obrigatório, limite 30/10min por empresa e 3 pendentes por telefone, cliente reaproveitado pelo telefone).
 - Cobrança paga (gatilho `m14_charge_to_fin`): cria a receita com **o mesmo id da cobrança** (o app faz igual, então não duplica),
   marca o pedido ligado como pago e, se tiver `nfse_number`, registra em `m14_fiscal_docs` (também com o id da cobrança). Estorno desfaz.
-- Administração (só SQL Editor): `m14_admin_create_org`, `m14_admin_add_member`, `m14_admin_seed_org`.
+- Administração (só SQL Editor): `m14_admin_create_org`, `m14_admin_add_member`, `m14_admin_seed_org`, `m14_admin_link_staff`
+  (liga funcionário ao login pelo e-mail; entra como professor), `m14_admin_add_platform_admin`, `m14_admin_set_contract`.
 
 ## 5. Convenções
 
@@ -105,11 +114,13 @@ sudo -u postgres psql -f tests/sql/00_stub_auth_local.sql
 sudo -u postgres psql -d m14plat -f supabase/m14_plataforma_completo.sql   # rode 2x: tem que passar as duas
 sudo -u postgres psql -d m14plat -f tests/sql/10_teste_multiempresa.sql      # deve terminar com "TODOS OS TESTES PASSARAM"
 sudo -u postgres psql -d m14plat -f tests/sql/20_teste_agenda_publica.sql    # depois do 10; "TODOS OS TESTES DA AGENDA PASSARAM"
+sudo -u postgres psql -d m14plat -f tests/sql/30_teste_equipe_presenca_hub.sql # depois do 20 (banco novo; não roda 2x)
 # Edge Functions (Node 22, sem rede)
 node --experimental-strip-types --no-warnings tests/functions/test_functions.mjs "$PWD"
 # app no navegador (Playwright instalado)
 node tests/e2e/campanhas_cobrancas.cjs
 node tests/e2e/operacao.cjs          # agenda + link público, pedidos, financeiro/fiscal, alunos, celular
+node tests/e2e/equipe_presenca_hub.cjs  # equipe, turmas, chamada, relatório 75%/Conselho Tutelar, consentimento, Hub, papel professor
 ```
 
 ## 7. Estado em 14/12/2026
@@ -121,21 +132,31 @@ node tests/e2e/operacao.cjs          # agenda + link público, pedidos, financei
 | Edge Functions lead-webhook, whatsapp-send, asaas-webhook, asaas-cobrar | Esqueletos testados com simulação (16 verificações). **Não implantados, não testados com Asaas/Meta reais** |
 | Telas Atendimentos (agenda + link público), Alunos, Produtos e pedidos, Financeiro e fiscal | Prontas no modo local, testadas no navegador (50 verificações). Sincronização com o banco escrita, **não testada contra Supabase real** |
 | Página agendar.html com banco | Chama as funções m14_public_* (testadas no PostgreSQL local); a chamada HTTP real ao Supabase **não foi testada** |
+| Equipe, Turmas e presença, consentimento do responsável, Hub M14, papel professor (migração 07) | Telas prontas no modo local, testadas no navegador (50 verificações); banco testado no PostgreSQL local (27). **Não testado no Supabase real** |
 | App usa org do usuário sem seletor de empresa | Limitação: um login = uma empresa |
 
 ## 8. Backlog priorizado
 
-1. **Rodar o banco no Supabase real** (Michel, pelo passo a passo) e testar login + sincronização com dados de teste.
-2. **Piloto Redilar**: importar a base de clientes (CSV → Contas, fase "Concluído", dedupe por telefone), cadastrar serviços com preço.
-3. FEITO: Agenda, autoagendamento, Financeiro, Alunos, Produtos/pedidos (telas). Próximo nelas: agenda por técnico (`assigned_to`),
-   lembrete automático na véspera (só com WhatsApp oficial + opt-in), captcha na página pública se aparecer abuso.
-7. **Asaas real**: chave do cliente em Secrets, `ASAAS_ORG_ID`, webhook cadastrado, botão "Emitir boleto/Pix" chamando `asaas-cobrar`.
-8. **WhatsApp oficial**: número verificado, templates aprovados, botão "Enviar pela API" chamando `whatsapp-send`; webhook de status (entregue/lida).
-9. **Multiempresa de verdade nos segredos**: guardar chaves Asaas/WhatsApp por empresa no Supabase Vault (`m14_org_integrations`) em vez de um único segredo.
-10. **Seletor de empresa** no app (quem atende várias empresas) e tela de equipe (convidar por e-mail via função admin).
-11. Produtos: entrega automática do infoproduto quando o webhook confirmar o pagamento (hoje é 1 clique em "Entregar").
-12. **Fiscal**: emissão de NFS-e via provedor (o Asaas emite NFS-e) e registro em `m14_fiscal_docs`.
-13. Meta Lead Ads em produção (`lead-webhook?src=meta`), com pergunta de consentimento no formulário.
+Base: pesquisa de lacunas de 14/12/2026 (Escola, Reparos residenciais, transversal), documento
+"M14: lacunas por nicho e prioridades" (https://claude.ai/artifact/K7QTcGYkjw4yFVd2CX7Q1x). Valor e esforço são estimativas, não medições.
+
+0. **Rodar o banco no Supabase real** (Michel, pelo passo a passo) e testar login + sincronização com dados de teste. Pré-requisito de tudo que usa banco.
+1. FEITO (fatia 1): Equipe, papel professor, Turmas e presença com relatório (75% e Conselho Tutelar), consentimento do responsável, Hub M14.
+2. **Fatia 2: Reparos (piloto Redilar)**. Orçamento discriminado (mão de obra, materiais, prazo) com validade padrão de 10 dias (CDC art. 40)
+   → aprovação do cliente (link ou WhatsApp) → ordem de serviço (número, endereço, técnico, horário previsto/realizado, diagnóstico,
+   materiais usados, valor, assinatura) → "Concluir e cobrar". Garantia de 90 dias com lembrete (CDC art. 26). Técnico (`m14_staff`) no atendimento e rota do dia.
+   Antes: importar a base de clientes da Redilar (CSV → Contas, dedupe por telefone).
+3. **Fatia 3**: fotos antes/depois na OS (Supabase Storage, bucket privado por `org_id`, URLs assinadas); notas e boletim (Escola).
+4. **Fatia 4**: comunicados por turma pela API oficial do WhatsApp (opt-in, template aprovado); portal do cliente (aprovar orçamento, ver boletos e recibos).
+5. **Asaas real**: chave do cliente em Secrets, `ASAAS_ORG_ID`, webhook cadastrado, botão "Emitir boleto/Pix" chamando `asaas-cobrar`.
+6. **WhatsApp oficial**: número verificado, templates aprovados, botão "Enviar pela API" chamando `whatsapp-send`; webhook de status.
+7. **Segredos por empresa** no Supabase Vault (`m14_org_integrations`) em vez de um único segredo.
+8. **Seletor de empresa** no app (um login em várias empresas) e convite de equipe por e-mail (hoje: `m14_admin_link_staff` no SQL Editor).
+9. Agenda: lembrete automático na véspera (só WhatsApp oficial + opt-in), captcha na página pública se aparecer abuso. Recorrência (manutenção preventiva).
+10. Produtos: entrega automática do infoproduto quando o webhook confirmar o pagamento.
+11. Fiscal: emissão de NFS-e via provedor (o Asaas emite) e registro em `m14_fiscal_docs`.
+12. Meta Lead Ads em produção (`lead-webhook?src=meta`), com pergunta de consentimento no formulário.
+13. Depois: offline completo no celular, folha de pagamento (melhor integrar com o contador do que calcular encargos aqui).
 
 ## 9. Decisões já tomadas (não reabrir sem o Michel)
 

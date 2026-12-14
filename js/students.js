@@ -3,6 +3,7 @@
 import { state, niche, items, itemById, putItem, delItem, accountById, createSeries, chargeStatus, ensureTask, todayIso, upsertAccount } from "./store.js";
 import { esc, $, $$, fmtDate, toast, openModal, confirmBox, ic, moneyShort, download, csvCell } from "./ui.js";
 import { accountPicker, bindAccountPicker, resolveAccount, brl, num, sendWa, firstName, company } from "./ops-ui.js";
+import { nicheClasses } from "./attendance.js";
 
 export const STUDENT_STATUS = {
   interessado: { label: "Interessado", cls: "warn" }, ativo: { label: "Ativo", cls: "ok" }, trancado: { label: "Trancado", cls: "" },
@@ -18,7 +19,7 @@ export function nicheStudents() {
 export function accountStudents(accId) { return items("students").filter(s => s.account_id === accId); }
 function studentCharges(s) { return state.charges.filter(c => c.student_id === s.id); }
 function nextOpen(s) { return studentCharges(s).filter(c => ["aberta", "vencida"].includes(chargeStatus(c))).sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)))[0] || null; }
-function turmaOf(s) { return [s.grade, s.class_name].filter(Boolean).join(" · ") || "Sem turma"; }
+function turmaOf(s) { const c = s.class_id && itemById("classes", s.class_id); return c ? c.name : ([s.grade, s.class_name].filter(Boolean).join(" · ") || "Sem turma"); }
 
 export function renderAlunos(el, ctx) {
   const n = niche();
@@ -49,7 +50,7 @@ export function renderAlunos(el, ctx) {
       <input class="input" id="stQ" placeholder="Buscar aluno ou família" value="${esc(flt.q)}" style="width:190px;height:30px"></div></div>
       <div class="panel-b flush">${list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Aluno</th><th>Turma</th><th>Responsável</th><th>Situação</th><th>Próxima mensalidade</th><th></th></tr></thead><tbody>
         ${list.map(s => { const a = accountById(s.account_id); const no = nextOpen(s); const late = no && chargeStatus(no) === "vencida"; const S = STUDENT_STATUS[s.status] || STUDENT_STATUS.ativo;
-          return `<tr><td><a href="#" data-se="${s.id}">${esc(s.name)}</a>${s.shift ? `<div class="small faint">${esc(SHIFT[s.shift] || s.shift)}</div>` : ""}</td><td>${esc(turmaOf(s))}</td>
+          return `<tr><td><a href="#" data-se="${s.id}">${esc(s.name)}</a>${s.guardian_consent_at ? "" : ' <span class="tag warn" title="Falta registrar o consentimento do responsável (LGPD art. 14)">sem consentimento</span>'}${s.shift ? `<div class="small faint">${esc(SHIFT[s.shift] || s.shift)}</div>` : ""}</td><td>${esc(turmaOf(s))}</td>
             <td>${a ? `<a href="#" data-open="${a.id}">${esc(a.contact_name || a.name)}</a>` : '<span class="faint">Sem responsável</span>'}</td><td><span class="tag ${S.cls}">${S.label}</span></td>
             <td class="num">${no ? `${brl(no.amount)} <span class="small ${late ? "bad-t" : "faint"}">${esc(fmtDate(no.due_date))}</span>` : (s.status === "ativo" ? '<span class="faint">nenhuma em aberto</span>' : "")}</td>
             <td class="r nowrap"><button class="btn sm" data-ser="${s.id}">${ic("calendar")}Mensalidades</button><button class="icon-btn wa" data-swa="${s.id}" title="WhatsApp do responsável" aria-label="WhatsApp do responsável">${ic("chat")}</button></td></tr>`; }).join("")}</tbody></table></div>`
@@ -85,6 +86,10 @@ export function studentModal(id, prefill, ctx) {
     <div class="grid g3"><div class="field"><label class="f" for="stBirth">Nascimento</label><input class="input" id="stBirth" type="date" value="${esc(s.birth_date || "")}"></div>
       <div class="field"><label class="f" for="stEnr">Matrícula em</label><input class="input" id="stEnr" type="date" value="${esc(s.enrolled_at || "")}"></div>
       <div class="field"><label class="f" for="stSt">Situação</label><select class="input" id="stSt">${Object.entries(STUDENT_STATUS).map(([k, v]) => `<option value="${k}" ${s.status === k ? "selected" : ""}>${v.label}</option>`).join("")}</select></div></div>
+    <div class="field"><label class="f" for="stClassId">Turma da chamada</label><select class="input" id="stClassId"><option value="">Sem turma</option>${nicheClasses().filter(c => c.active !== false || c.id === s.class_id).map(c => `<option value="${c.id}" ${s.class_id === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select><div class="hint">Turmas são criadas em Turmas e presença.</div></div>
+    <div class="consent-box"><label class="check-row"><input type="checkbox" id="stConsent" ${s.guardian_consent_at ? "checked" : ""}> <span>O responsável autorizou o uso dos dados do aluno para matrícula, frequência e comunicação da escola.</span></label>
+      <div class="field" style="margin-top:6px"><label class="f" for="stConsentBy">Quem autorizou (pai, mãe ou responsável legal)</label><input class="input" id="stConsentBy" value="${esc(s.guardian_consent_by || "")}"></div>
+      <div class="hint">LGPD art. 14, §1º: dado de criança exige consentimento específico e em destaque de pelo menos um dos pais ou do responsável legal. ${s.guardian_consent_at ? "Registrado em " + esc(fmtDate(String(s.guardian_consent_at).slice(0, 10))) + "." : "Ainda não registrado."}</div></div>
     <div class="field"><label class="f" for="stNotes">Observações (saúde, autorizações de saída, etc.)</label><textarea class="input" id="stNotes" rows="2">${esc(s.notes || "")}</textarea><div class="hint">Dado de criança: guarde só o necessário. Não coloque diagnóstico médico aqui.</div></div>
   </div>`, footer: `${ex ? `<button class="btn danger" id="stDel">Excluir</button><button class="btn" id="stSer">${ic("calendar")}Mensalidades</button><div class="grow"></div>` : ""}<button class="btn pri" id="stOk">Salvar</button>` });
   bindAccountPicker(m, "stAcc");
@@ -95,6 +100,11 @@ export function studentModal(id, prefill, ctx) {
     const d = { account_id: accId, name, grade: $("#stGrade", m).value.trim(), class_name: $("#stClass", m).value.trim(), shift: $("#stShift", m).value || null,
       birth_date: $("#stBirth", m).value || null, enrolled_at: $("#stEnr", m).value || null, status: st, notes: $("#stNotes", m).value.trim() };
     if (["transferido", "concluido", "trancado"].includes(st) && !(ex && ex.left_at)) d.left_at = todayIso();
+    d.class_id = $("#stClassId", m).value || null;
+    const consent = $("#stConsent", m).checked, by = $("#stConsentBy", m).value.trim();
+    if (consent && by.length < 3) return toast("Informe quem autorizou (nome do responsável).");
+    if (consent) { d.guardian_consent_by = by; if (!(ex && ex.guardian_consent_at)) d.guardian_consent_at = new Date().toISOString(); }
+    else { d.guardian_consent_at = null; d.guardian_consent_by = null; }
     const saved = putItem("students", Object.assign(ex ? { id: ex.id } : { custom: {} }, d));
     const fam = accountById(accId);
     if (fam && st === "ativo" && fam.stage > 0 && fam.stage < 6) upsertAccount({ id: fam.id, stage: 6, won_at: new Date().toISOString() });

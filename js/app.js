@@ -12,6 +12,9 @@ import { renderAtendimentos, paneAppointments, drainBookingInbox, nicheAppointme
 import { renderAlunos, paneStudents } from "./students.js";
 import { renderProdutos, paneOrders } from "./products.js";
 import { renderFinanceiro } from "./finance.js";
+import { renderEquipe } from "./team.js";
+import { renderPresenca } from "./attendance.js";
+import { renderHub, resetHub } from "./hub.js";
 
 let view = "hoje";
 let accSort = { key: "updated_at", dir: -1 };
@@ -21,7 +24,7 @@ let accFilter = { q: "", stage: "open", segment: "", city: "", ageMin: "", ageMa
 const ctx = { render, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate };
 
 // ---------------------------------------------------------------- tema, rótulos e navegação
-const VIEW_LABEL = { hoje: "Hoje", contas: null, pipeline: "Pipeline", agenda: "Agenda", prospeccao: "Prospecção", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
+const VIEW_LABEL = { hoje: "Hoje", contas: null, pipeline: "Pipeline", agenda: "Agenda", prospeccao: "Prospecção", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
 
 function applyNiche() {
   const n = niche();
@@ -70,12 +73,24 @@ function render() {
   else if (view === "alunos" && n.students) renderAlunos(el, ctx);
   else if (view === "produtos") renderProdutos(el, ctx);
   else if (view === "financeiro") renderFinanceiro(el, ctx);
+  else if (view === "equipe") renderEquipe(el, ctx);
+  else if (view === "presenca" && n.students) renderPresenca(el, ctx);
+  else if (view === "hub") renderHub(el, ctx);
   else (views[view] || renderHoje)(el, n);
   const late = openTasks().filter(t => (daysFromToday(t.due_date) ?? 1) <= 0).length;
   const b = $("#badgeHoje"); b.textContent = late; b.classList.toggle("hidden", !late);
-  $$('[data-view="alunos"]').forEach(b => b.classList.toggle("hidden", !n.students));
+  $$('[data-view="alunos"],[data-view="presenca"]').forEach(b => b.classList.toggle("hidden", !n.students));
+  applyRole();
   const pend = nicheAppointments().filter(x => x.status === "pendente").length; const ba = $("#badgeAtend"); if (ba) { ba.textContent = pend; ba.classList.toggle("hidden", !pend); }
   const rq = reguaQueue().length; const bc = $("#badgeCob"); bc.textContent = rq; bc.classList.toggle("hidden", !rq);
+}
+
+/** Login de professor: o banco só entrega as turmas dele; a interface mostra só Turmas e presença. */
+function applyRole() {
+  const prof = sync.role === "professor";
+  document.body.classList.toggle("role-professor", prof);
+  if (prof) $$(".nav").forEach(b => b.classList.toggle("hidden", !["presenca", "config"].includes(b.dataset.view)));
+  if (prof && !["presenca", "config"].includes(view)) { view = "presenca"; setTimeout(render, 0); }
 }
 
 /** Cabeçalho padrão das telas. */
@@ -724,9 +739,9 @@ function init() {
     if (e.target.closest("input,textarea,select,[contenteditable]") || $(".modal-bg")) return;
     const s = $("#globalSearch"); if (s && s.offsetParent) { e.preventDefault(); s.focus(); }
   });
-  sync.onChange((s, err) => { setSync(s, err); if (s === "online") render(); });
+  sync.onChange((s, err) => { setSync(s, err); if (s === "login" || s === "online") { resetHub(); render(); } });
   setSync("local");
-  const VIEWS = ["hoje", "contas", "pipeline", "agenda", "prospeccao", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "playbook", "relatorios", "nichos", "config"];
+  const VIEWS = ["hoje", "contas", "pipeline", "agenda", "prospeccao", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
   const h = (location.hash || "").slice(1);
   if (VIEWS.includes(h)) view = h;
   window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== view) switchView(v); });
@@ -740,6 +755,6 @@ function init() {
   window.addEventListener("storage", e => { if (e.key === "m14_booking_inbox" && e.newValue) { const k = drainBookingInbox(); if (k) { render(); toast(k + (k === 1 ? " agendamento novo" : " agendamentos novos") + " para confirmar."); } } });
   sync.restore();
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
-  window.M14 = { state, render, ctx }; // apoio a testes e depuração
+  window.M14 = { state, render, ctx, sync }; // apoio a testes e depuração
 }
 init();

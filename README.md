@@ -58,3 +58,11 @@ Sem etapa de build. Para rodar local: `python3 -m http.server` na pasta e abrir 
 - **Alunos** (nicho Escola): aluno ligado à família, turma, situação, mensalidades por aluno, rematrícula.
 - **Produtos e pedidos:** produto, serviço avulso, infoproduto (link https), mensalidade e assinatura; pedido gera cobrança; entrega envia o link do infoproduto pelo WhatsApp.
 - **Financeiro e fiscal:** contas a pagar e a receber, despesas fixas repetidas, categorias, fluxo de caixa de 6 meses, resultado do mês, notas registradas e CSV para o contador. Cobranças pagas entram sozinhas como receita.
+
+## Equipe, turmas e presença, Hub M14 (dez/2026)
+
+- **Equipe** (todos os nichos): funcionários com função, vínculo (CLT, PJ...), carga horária e turmas. Sem salário: folha fica com o contador.
+- **Turmas e presença** (nicho Escola): turmas com professor, chamada do dia (presente, falta, justificada, atraso), relatório por turma, professor e período, com alerta abaixo de 75% (LDB art. 24, VI) e de aviso ao Conselho Tutelar (LDB art. 12, VIII: faltas acima de 30% do limite de 25%, ou seja 7,5% das aulas). Planilha CSV.
+- **Consentimento do responsável** no cadastro do aluno (LGPD art. 14): data e nome de quem autorizou.
+- **Papel professor**: com o banco, o professor entra e vê só as turmas dele e a chamada.
+- **Hub M14**: visão do dono da plataforma sobre todas as empresas (mensalidade M14, usuários, clientes, leads, recebido, vencido, último uso e saúde verde/amarelo/vermelho). Sem banco, mostra uma demonstração por nicho.

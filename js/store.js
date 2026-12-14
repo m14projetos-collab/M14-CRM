@@ -19,19 +19,24 @@ export const state = {
   // Operação (migrações 04/06): agenda, alunos, produtos e pedidos, financeiro e fiscal
   services: [], appointments: [], availability: [], bookingLinks: [],
   students: [], products: [], orders: [],
-  finCategories: [], finEntries: [], fiscalDocs: []
+  finCategories: [], finEntries: [], fiscalDocs: [],
+  // Equipe, turmas e presença (migração 07)
+  staff: [], classes: [], attendance: []
 };
 /** Coleções de operação: nome no estado → tabela e colunas no Supabase. */
 export const COLLECTIONS = {
   services: { table: "m14_services", cols: ["id", "niche", "name", "description", "duration_min", "price", "bookable", "active", "created_at", "updated_at"] },
   availability: { table: "m14_availability", cols: ["id", "weekday", "start_time", "end_time", "slot_min", "active", "created_at", "updated_at"] },
   bookingLinks: { table: "m14_booking_links", cols: ["id", "niche", "token", "title", "active", "min_notice_h", "days_ahead", "page", "created_at", "updated_at"] },
-  students: { table: "m14_students", cols: ["id", "account_id", "name", "birth_date", "grade", "class_name", "shift", "status", "enrolled_at", "left_at", "notes", "custom", "created_at", "updated_at"] },
+  students: { table: "m14_students", cols: ["id", "account_id", "name", "birth_date", "grade", "class_name", "shift", "status", "enrolled_at", "left_at", "notes", "custom", "class_id", "guardian_consent_at", "guardian_consent_by", "created_at", "updated_at"], v4cols: ["class_id", "guardian_consent_at", "guardian_consent_by"] },
   products: { table: "m14_products", cols: ["id", "niche", "kind", "name", "sku", "description", "price", "cost", "stock", "delivery_url", "active", "created_at", "updated_at"] },
   appointments: { table: "m14_appointments", cols: ["id", "account_id", "service_id", "starts_at", "ends_at", "status", "source", "address", "price", "notes", "created_at", "updated_at"] },
   orders: { table: "m14_orders", cols: ["id", "account_id", "charge_id", "status", "total", "notes", "created_at", "updated_at"] },
   finCategories: { table: "m14_fin_categories", cols: ["id", "kind", "name", "created_at", "updated_at"] },
   finEntries: { table: "m14_fin_entries", cols: ["id", "kind", "category_id", "account_id", "charge_id", "supplier", "description", "amount", "competence", "due_date", "paid_at", "status", "doc_number", "notes", "created_at", "updated_at"] },
+  staff: { v4: true, table: "m14_staff", cols: ["id", "name", "job", "email", "phone", "contract", "weekly_hours", "hired_at", "left_at", "active", "notes", "created_at", "updated_at"] },
+  classes: { v4: true, table: "m14_classes", cols: ["id", "name", "grade", "shift", "school_year", "teacher_id", "active", "created_at", "updated_at"] },
+  attendance: { v4: true, table: "m14_attendance", conflict: "class_id,student_id,day", cols: ["id", "class_id", "student_id", "staff_id", "day", "status", "note", "created_at", "updated_at"] },
   fiscalDocs: { table: "m14_fiscal_docs", cols: ["id", "kind", "status", "account_id", "charge_id", "number", "series", "issued_at", "amount", "provider", "provider_id", "pdf_url", "xml_url", "error", "created_at", "updated_at"] }
 };
 const ITEM_COLS = ["id", "order_id", "product_id", "description", "qty", "unit_price"];
@@ -435,7 +440,7 @@ export const sync = {
   },
   async signOut() {
     const cl = await this.getClient(); if (cl) await cl.auth.signOut();
-    this.user = null; this.emit("login");
+    this.user = null; this.role = ""; this.platformAdmin = false; this.emit("login");
   },
   /** Baixa tudo do usuário. Se o banco estiver vazio e houver dados locais, mantém os locais (o usuário pode enviar com pushAll). */
   async pull() {
@@ -468,21 +473,45 @@ export const sync = {
   },
   /** Tabelas de operação (migrações 04/06). Se não existirem no banco, o app segue só local para elas. */
   async pullOps(cl) {
+    await this.pullRole(cl);
     const names = Object.keys(COLLECTIONS);
     const res = await Promise.all(names.map(k => cl.from(COLLECTIONS[k].table).select("*")));
     const items = await cl.from("m14_order_items").select("*");
-    this.v3 = !res.some(r => missingTable(r.error));
+    this.v3 = !res.some((r, i) => !COLLECTIONS[names[i]].v4 && missingTable(r.error));
+    this.v4 = !res.some((r, i) => COLLECTIONS[names[i]].v4 && missingTable(r.error));
     if (!this.v3) return;
     const any = res.some(r => !r.error && r.data.length);
     if (!any) return;   // banco vazio: mantém os dados locais (Enviar tudo os sobe)
     names.forEach((k, i) => {
       if (res[i].error) return;
-      state[k] = res[i].data.map(r => { delete r.user_id; delete r.org_id; ["price", "cost", "amount", "total", "stock"].forEach(f => { if (r[f] != null) r[f] = Number(r[f]); }); return r; });
+      state[k] = res[i].data.map(r => { delete r.user_id; delete r.org_id; ["price", "cost", "amount", "total", "stock", "weekly_hours"].forEach(f => { if (r[f] != null) r[f] = Number(r[f]); }); return r; });
     });
     if (!items.error) {
       const by = {}; items.data.forEach(it => { (by[it.order_id] = by[it.order_id] || []).push({ id: it.id, product_id: it.product_id, description: it.description, qty: Number(it.qty), unit_price: Number(it.unit_price) }); });
       state.orders.forEach(o => { o.items = by[o.id] || []; });
     }
+  },
+  /** Papel do usuário na empresa (owner/admin/member/professor) e se é administrador da plataforma (Hub M14). */
+  async pullRole(cl) {
+    this.role = ""; this.platformAdmin = false;
+    try {
+      const me = await cl.from("m14_members").select("org_id,role").eq("user_id", this.user.id);
+      if (!me.error && me.data && me.data.length) { this.role = me.data[0].role; this.orgId = me.data[0].org_id; }
+      const pa = await cl.rpc("m14_is_platform_admin");
+      this.platformAdmin = !pa.error && pa.data === true;
+    } catch (e) { /* banco antigo sem multiempresa: segue sem papel */ }
+  },
+  /** Visão consolidada de todas as empresas (só administrador da plataforma; o banco recusa os demais). */
+  async platformOverview() {
+    const cl = await this.getClient(); if (!cl || !this.user) throw new Error("Entre no Supabase primeiro.");
+    const r = await cl.rpc("m14_platform_overview");
+    if (r.error) throw r.error;
+    return r.data || [];
+  },
+  rowFor(name, x) {
+    const C = COLLECTIONS[name]; let cols = C.cols;
+    if (this.v4 === false && C.v4cols) cols = cols.filter(c => !C.v4cols.includes(c));
+    return pick(x, cols);
   },
   async pushAll() {
     const cl = await this.getClient(); if (!cl || !this.user) throw new Error("Entre no Supabase primeiro.");
@@ -495,9 +524,10 @@ export const sync = {
     }
     if (this.v3 !== false) {
       for (const k of Object.keys(COLLECTIONS)) {
-        if (!state[k].length) continue;
-        const r = await cl.from(COLLECTIONS[k].table).upsert(state[k].map(x => pick(x, COLLECTIONS[k].cols)));
-        if (r.error) { if (missingTable(r.error)) { this.v3 = false; break; } this.emit("erro", r.error.message); throw r.error; }
+        const C = COLLECTIONS[k];
+        if (!state[k].length || (C.v4 && this.v4 === false)) continue;
+        const r = await cl.from(C.table).upsert(state[k].map(x => this.rowFor(k, x)), C.conflict ? { onConflict: C.conflict } : undefined);
+        if (r.error) { if (missingTable(r.error)) { if (C.v4) { this.v4 = false; continue; } this.v3 = false; break; } this.emit("erro", r.error.message); throw r.error; }
         if (k === "orders") for (const o of state.orders) await this.pushOrderItems(cl, o);
       }
     }
@@ -543,12 +573,12 @@ export const sync = {
   },
   pushItem(name, x) {
     if (this.v3 === false) return;
-    const C = COLLECTIONS[name]; if (!C) return;
+    const C = COLLECTIONS[name]; if (!C || (C.v4 && this.v4 === false)) return;
     return this.run(async cl => {
-      const r = await cl.from(C.table).upsert(pick(x, C.cols));
+      const r = await cl.from(C.table).upsert(this.rowFor(name, x), C.conflict ? { onConflict: C.conflict } : undefined);
       if (r.error || name !== "orders") return r;
       return this.pushOrderItems(cl, x);
     });
   },
-  deleteItem(name, id) { if (this.v3 === false) return; const C = COLLECTIONS[name]; if (C) return this.run(cl => cl.from(C.table).delete().eq("id", id)); }
+  deleteItem(name, id) { if (this.v3 === false) return; const C = COLLECTIONS[name]; if (C && !(C.v4 && this.v4 === false)) return this.run(cl => cl.from(C.table).delete().eq("id", id)); }
 };

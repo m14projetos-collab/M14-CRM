@@ -38,5 +38,7 @@ jobs:
           grep -q "TODOS OS TESTES PASSARAM" /tmp/sql.log
           psql -q -d m14plat -f tests/sql/20_teste_agenda_publica.sql 2>&1 | tee /tmp/sql20.log
           grep -q "TODOS OS TESTES DA AGENDA PASSARAM" /tmp/sql20.log
+          psql -q -d m14plat -f tests/sql/30_teste_equipe_presenca_hub.sql 2>&1 | tee /tmp/sql30.log
+          grep -q "TODOS OS TESTES DE EQUIPE, PRESENCA E HUB PASSARAM" /tmp/sql30.log
       - name: Edge Functions (simulação, sem rede)
         run: node --experimental-strip-types --no-warnings tests/functions/test_functions.mjs "$PWD"

@@ -52,11 +52,22 @@ select m14_admin_seed_org('m14', 'restaurantes');
 select m14_admin_create_org('Redilar', 'EMAIL-DO-RESPONSAVEL-REDILAR', 'redilar');
 select m14_admin_seed_org('redilar', 'reparos');
 
--- incluir alguém da equipe (papéis: owner, admin, member)
+-- incluir alguém da equipe (papéis: owner, admin, member, professor)
 select m14_admin_add_member('redilar', 'EMAIL-DO-TECNICO', 'member');
+
+-- escola: o professor cria o login dele; a secretaria cadastra o professor em Equipe com o MESMO e-mail;
+-- depois você liga o cadastro ao login (ele entra com papel "professor")
+select m14_admin_link_staff('escola-exemplo', 'EMAIL-DO-PROFESSOR');
+
+-- Hub M14 (só para você): libera a visão de todas as empresas para o seu login
+select m14_admin_add_platform_admin('SEU-EMAIL-AQUI');
+-- plano e mensalidade que cada empresa paga ao M14 (aparecem no Hub)
+select m14_admin_set_contract('redilar', 'piloto', 0, '2027-01-01');
 ```
 
 - `m14_admin_seed_org` cria serviços, produtos e categorias do nicho **sem preço** (cada empresa define o seu).
+- Quem é `professor` vê só as turmas em que é o professor responsável, os alunos dessas turmas e a chamada. Não vê contas, cobranças, financeiro nem telefones das famílias.
+- O Hub M14 mostra só números somados por empresa (clientes, leads, recebido, vencido, último uso). Não mostra nomes nem telefones dos clientes das empresas.
 - Quem é `member` vê e trabalha tudo da empresa, mas não exclui cobranças nem lançamentos financeiros e não vê a auditoria.
 - Para bloquear um cliente que cancelou: `update m14_orgs set active = false where slug = 'redilar';` (os dados ficam guardados).
 - Nesta fase, **cada login pertence a uma empresa**. Se você precisar entrar na Redilar, use um login separado para isso.
@@ -93,6 +104,6 @@ supabase functions deploy whatsapp-send
 
 ## O que foi testado e o que não foi
 
-- **Testado** (PostgreSQL 16 local, com um "auth" simulado): o SQL completo roda duas vezes sem erro; 39 verificações de isolamento entre empresas, papéis, captura pública, financeiro automático e auditoria passaram; atualizar um banco antigo (um usuário) também funciona.
+- **Testado** (PostgreSQL 16 local, com um "auth" simulado): o SQL completo roda duas vezes sem erro; 39 + 27 + 27 verificações (isolamento entre empresas, papéis, professor só nas turmas dele, chamada, Hub, papéis, captura pública, agendamento, financeiro automático e auditoria) passaram; atualizar um banco antigo (um usuário) também funciona.
 - **Testado com simulação** (sem internet): as Edge Functions `lead-webhook` e `whatsapp-send` (13 verificações).
 - **Não testado**: nada disso rodou ainda num Supabase real, nem contra Asaas ou Meta. O primeiro uso real deve ser com dados de teste.
