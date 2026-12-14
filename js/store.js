@@ -15,8 +15,26 @@ export const state = {
   customNiches: [],     // nichos criados pelo usuário (duplicados ou em branco)
   campaigns: [],        // campanhas de captação (por nicho)
   charges: [],          // cobranças: avulsas e parcelas de mensalidades (series_id)
-  billingCfg: { provider: "manual", pixKey: "", pixName: "", pixCity: "", multa: 2, juros: 1, instrucoes: "" }
+  billingCfg: { provider: "manual", pixKey: "", pixName: "", pixCity: "", multa: 2, juros: 1, instrucoes: "" },
+  // Operação (migrações 04/06): agenda, alunos, produtos e pedidos, financeiro e fiscal
+  services: [], appointments: [], availability: [], bookingLinks: [],
+  students: [], products: [], orders: [],
+  finCategories: [], finEntries: [], fiscalDocs: []
 };
+/** Coleções de operação: nome no estado → tabela e colunas no Supabase. */
+export const COLLECTIONS = {
+  services: { table: "m14_services", cols: ["id", "niche", "name", "description", "duration_min", "price", "bookable", "active", "created_at", "updated_at"] },
+  availability: { table: "m14_availability", cols: ["id", "weekday", "start_time", "end_time", "slot_min", "active", "created_at", "updated_at"] },
+  bookingLinks: { table: "m14_booking_links", cols: ["id", "niche", "token", "title", "active", "min_notice_h", "days_ahead", "page", "created_at", "updated_at"] },
+  students: { table: "m14_students", cols: ["id", "account_id", "name", "birth_date", "grade", "class_name", "shift", "status", "enrolled_at", "left_at", "notes", "custom", "created_at", "updated_at"] },
+  products: { table: "m14_products", cols: ["id", "niche", "kind", "name", "sku", "description", "price", "cost", "stock", "delivery_url", "active", "created_at", "updated_at"] },
+  appointments: { table: "m14_appointments", cols: ["id", "account_id", "service_id", "starts_at", "ends_at", "status", "source", "address", "price", "notes", "created_at", "updated_at"] },
+  orders: { table: "m14_orders", cols: ["id", "account_id", "charge_id", "status", "total", "notes", "created_at", "updated_at"] },
+  finCategories: { table: "m14_fin_categories", cols: ["id", "kind", "name", "created_at", "updated_at"] },
+  finEntries: { table: "m14_fin_entries", cols: ["id", "kind", "category_id", "account_id", "charge_id", "supplier", "description", "amount", "competence", "due_date", "paid_at", "status", "doc_number", "notes", "created_at", "updated_at"] },
+  fiscalDocs: { table: "m14_fiscal_docs", cols: ["id", "kind", "status", "account_id", "charge_id", "number", "series", "issued_at", "amount", "provider", "provider_id", "pdf_url", "xml_url", "error", "created_at", "updated_at"] }
+};
+const ITEM_COLS = ["id", "order_id", "product_id", "description", "qty", "unit_price"];
 
 // ---------- utilidades ----------
 export function uid() {
@@ -69,6 +87,7 @@ export function load() {
         charges: Array.isArray(s.charges) ? s.charges : [],
         billingCfg: Object.assign({}, state.billingCfg, s.billingCfg || {})
       });
+      Object.keys(COLLECTIONS).forEach(k => { state[k] = Array.isArray(s[k]) ? s[k] : []; });
     }
   } catch (e) { /* armazenamento corrompido: começa vazio */ }
   if (!getNiche(state.activeNiche)) state.activeNiche = NICHES[0].id;
@@ -146,6 +165,7 @@ export function deleteAccount(id) {
   const acts = state.activities.filter(x => x.account_id === id).map(x => x.id);
   state.activities = state.activities.filter(x => x.account_id !== id);
   state.charges = state.charges.filter(x => x.account_id !== id);
+  ["students", "appointments", "orders"].forEach(k => { state[k] = state[k].filter(x => x.account_id !== id); });
   save(); sync.deleteAccount(id, acts);
 }
 export function accountActivities(id) {
@@ -273,7 +293,9 @@ export function upsertCharge(patch) {
     if (!c.id) c.id = uid();
     state.charges.push(c);
   }
-  save(); sync.pushCharge(c); return c;
+  save(); sync.pushCharge(c);
+  if (["status", "paid_amount", "paid_at", "nfse_number"].some(k => k in patch)) afterChargeChange(c);
+  return c;
 }
 export function deleteCharge(id) { state.charges = state.charges.filter(c => c.id !== id); save(); sync.deleteCharge(id); }
 /** Cria N parcelas mensais (mensalidade). dueDay 1..28; firstMonth "AAAA-MM". */
@@ -285,11 +307,51 @@ export function createSeries(o) {
     const d = new Date(y0, m0 - 1 + i, day);
     const iso = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     out.push(upsertCharge({ niche: o.niche, account_id: o.account_id, series_id: series, installment: i + 1, installments: o.count, description: o.description,
-      amount: Number(o.amount) || 0, due_date: iso, method: o.method || "pix", payment_url: o.payment_url || "" }));
+      amount: Number(o.amount) || 0, due_date: iso, method: o.method || "pix", payment_url: o.payment_url || "", ...(o.student_id ? { student_id: o.student_id } : {}) }));
   }
   return out;
 }
 export function setBillingCfg(patch) { state.billingCfg = Object.assign({}, state.billingCfg, patch); save(); }
+
+// ---------- operação: coleções genéricas ----------
+export function items(name) { return state[name] || []; }
+export function itemById(name, id) { return (state[name] || []).find(x => x.id === id) || null; }
+/** Cria ou atualiza um registro de uma coleção de operação e sincroniza. */
+export function putItem(name, patch, defaults) {
+  let x = patch.id ? itemById(name, patch.id) : null;
+  if (x) Object.assign(x, patch, { updated_at: nowIso() });
+  else {
+    x = Object.assign({ id: uid(), created_at: nowIso(), updated_at: nowIso() }, defaults || {}, patch);
+    if (!x.id) x.id = uid();
+    state[name].push(x);
+  }
+  save(); sync.pushItem(name, x);
+  return x;
+}
+export function delItem(name, id) {
+  state[name] = state[name].filter(x => x.id !== id);
+  save(); sync.deleteItem(name, id);
+}
+
+// ---------- cobrança paga → financeiro, pedido e fiscal (espelha os gatilhos do banco; mesmo id da cobrança) ----------
+/** Chamar depois de mudar status/valor/NFS-e de uma cobrança. Idempotente. */
+export function afterChargeChange(c) {
+  if (!c) return;
+  const fe = itemById("finEntries", c.id);
+  if (c.status === "paga") {
+    const due = String(c.due_date || todayIso());
+    putItem("finEntries", { id: c.id, kind: "receita", charge_id: c.id, account_id: c.account_id, description: String(c.description || "Recebimento").slice(0, 200),
+      amount: Number(c.paid_amount ?? c.amount) || 0, competence: due.slice(0, 7) + "-01", due_date: due, paid_at: String(c.paid_at || todayIso()).slice(0, 10), status: "pago" });
+    state.orders.filter(o => o.charge_id === c.id && o.status === "aberto").forEach(o => putItem("orders", { id: o.id, status: "pago" }));
+  } else if (fe && fe.status !== "cancelado") {
+    putItem("finEntries", { id: fe.id, status: "cancelado" });
+    state.orders.filter(o => o.charge_id === c.id && o.status === "pago").forEach(o => putItem("orders", { id: o.id, status: "aberto" }));
+  }
+  if (c.nfse_number) {
+    putItem("fiscalDocs", { id: c.id, kind: "nfse", status: "emitida", number: c.nfse_number, account_id: c.account_id, charge_id: c.id,
+      amount: Number(c.paid_amount ?? c.amount) || 0, issued_at: (itemById("fiscalDocs", c.id) || {}).issued_at || nowIso(), provider: "manual" });
+  }
+}
 
 // ---------- backup ----------
 const SECRET_RE = /(api_?key|gemini|supabase_?key|anon_?key|service_?role|access_?token|refresh_?token|secret|password|senha)/i;
@@ -308,7 +370,7 @@ export function importBackup(obj, mode) {
     const aids = new Set(state.activities.map(a => a.id));
     (obj.activities || []).forEach(a => { if (!aids.has(a.id)) state.activities.push(a); });
   }
-  ["campaigns", "charges"].forEach(k => {
+  ["campaigns", "charges"].concat(Object.keys(COLLECTIONS)).forEach(k => {
     if (!Array.isArray(obj[k])) return;
     if (mode === "replace") state[k] = obj[k];
     else { const ids = new Set(state[k].map(x => x.id)); obj[k].forEach(x => { if (!ids.has(x.id)) state[k].push(x); }); }
@@ -324,11 +386,11 @@ export function importBackup(obj, mode) {
 // ---------- Supabase (opcional) ----------
 const ACC_COLS = ["id", "niche", "name", "legal_name", "cnpj", "cnae", "segment", "city", "uf", "address", "phone", "email", "website", "instagram",
   "contact_name", "contact_role", "stage", "qty", "unit_value", "competitor", "source", "tags", "notes", "custom", "lost_reason",
-  "consent_lgpd", "consent_at", "consent_source", "birth_date", "won_at", "lost_at", "last_touch_at", "created_at", "updated_at"];
+  "consent_lgpd", "consent_at", "consent_source", "whatsapp_optin", "whatsapp_optin_at", "whatsapp_optin_source", "birth_date", "won_at", "lost_at", "last_touch_at", "created_at", "updated_at"];
 const ACT_COLS = ["id", "account_id", "niche", "kind", "title", "due_date", "done_at", "channel", "notes", "created_at"];
 const CAMP_COLS = ["id", "niche", "name", "channel", "status", "start_date", "end_date", "budget", "token", "page", "created_at", "updated_at"];
 const CHG_COLS = ["id", "niche", "account_id", "series_id", "installment", "installments", "description", "amount", "due_date", "status", "method", "payment_url",
-  "provider", "provider_id", "paid_at", "paid_amount", "nfse_number", "reminders", "notes", "created_at", "updated_at"];
+  "provider", "provider_id", "paid_at", "paid_amount", "nfse_number", "reminders", "notes", "student_id", "created_at", "updated_at"];
 /** Tabelas da migração 02 podem ainda não existir no banco: nesse caso seguimos sem elas. */
 function missingTable(err) { return err && (err.code === "42P01" || err.code === "PGRST205" || /does not exist|Could not find the table/i.test(err.message || "")); }
 function pick(o, cols) {
@@ -396,12 +458,31 @@ export const sync = {
       state.accounts = acc.data.map(r => { delete r.user_id; r.custom = r.custom || {}; return r; });
       state.activities = act.data.map(r => { delete r.user_id; return r; });
     }
+    await this.pullOps(cl);
     (nc.data || []).forEach(r => {
       if (r.is_custom) { const i = state.customNiches.findIndex(n => n.id === r.niche_id); if (i >= 0) state.customNiches[i] = r.config; else state.customNiches.push(r.config); }
       else state.nicheOverrides[r.niche_id] = r.config;
     });
     saveNow();
     this.emit("online");
+  },
+  /** Tabelas de operação (migrações 04/06). Se não existirem no banco, o app segue só local para elas. */
+  async pullOps(cl) {
+    const names = Object.keys(COLLECTIONS);
+    const res = await Promise.all(names.map(k => cl.from(COLLECTIONS[k].table).select("*")));
+    const items = await cl.from("m14_order_items").select("*");
+    this.v3 = !res.some(r => missingTable(r.error));
+    if (!this.v3) return;
+    const any = res.some(r => !r.error && r.data.length);
+    if (!any) return;   // banco vazio: mantém os dados locais (Enviar tudo os sobe)
+    names.forEach((k, i) => {
+      if (res[i].error) return;
+      state[k] = res[i].data.map(r => { delete r.user_id; delete r.org_id; ["price", "cost", "amount", "total", "stock"].forEach(f => { if (r[f] != null) r[f] = Number(r[f]); }); return r; });
+    });
+    if (!items.error) {
+      const by = {}; items.data.forEach(it => { (by[it.order_id] = by[it.order_id] || []).push({ id: it.id, product_id: it.product_id, description: it.description, qty: Number(it.qty), unit_price: Number(it.unit_price) }); });
+      state.orders.forEach(o => { o.items = by[o.id] || []; });
+    }
   },
   async pushAll() {
     const cl = await this.getClient(); if (!cl || !this.user) throw new Error("Entre no Supabase primeiro.");
@@ -411,6 +492,14 @@ export const sync = {
     if (this.v2 !== false) {
       if (state.campaigns.length) { const r = await cl.from("m14_campaigns").upsert(state.campaigns.map(a => pick(a, CAMP_COLS))); if (r.error && !missingTable(r.error)) { this.emit("erro", r.error.message); throw r.error; } }
       if (state.charges.length) { const r = await cl.from("m14_charges").upsert(state.charges.map(a => pick(a, CHG_COLS))); if (r.error && !missingTable(r.error)) { this.emit("erro", r.error.message); throw r.error; } }
+    }
+    if (this.v3 !== false) {
+      for (const k of Object.keys(COLLECTIONS)) {
+        if (!state[k].length) continue;
+        const r = await cl.from(COLLECTIONS[k].table).upsert(state[k].map(x => pick(x, COLLECTIONS[k].cols)));
+        if (r.error) { if (missingTable(r.error)) { this.v3 = false; break; } this.emit("erro", r.error.message); throw r.error; }
+        if (k === "orders") for (const o of state.orders) await this.pushOrderItems(cl, o);
+      }
     }
     for (const id of Object.keys(state.nicheOverrides)) await this.pushNiche(id);
     for (const n of state.customNiches) await this.pushNiche(n.id);
@@ -443,5 +532,23 @@ export const sync = {
   pushCampaign(c) { return this.runV2(cl => cl.from("m14_campaigns").upsert(pick(c, CAMP_COLS))); },
   deleteCampaign(id) { return this.runV2(cl => cl.from("m14_campaigns").delete().eq("id", id)); },
   pushCharge(c) { return this.runV2(cl => cl.from("m14_charges").upsert(pick(c, CHG_COLS))); },
-  deleteCharge(id) { return this.runV2(cl => cl.from("m14_charges").delete().eq("id", id)); }
+  deleteCharge(id) { return this.runV2(cl => cl.from("m14_charges").delete().eq("id", id)); },
+  async pushOrderItems(cl, o) {
+    const list = (o.items || []).map(it => pick(Object.assign({ order_id: o.id }, it), ITEM_COLS));
+    const keep = list.map(x => x.id);
+    let r = await cl.from("m14_order_items").delete().eq("order_id", o.id).not("id", "in", "(" + (keep.length ? keep.join(",") : "00000000-0000-0000-0000-000000000000") + ")");
+    if (r.error) return r;
+    if (list.length) r = await cl.from("m14_order_items").upsert(list);
+    return r;
+  },
+  pushItem(name, x) {
+    if (this.v3 === false) return;
+    const C = COLLECTIONS[name]; if (!C) return;
+    return this.run(async cl => {
+      const r = await cl.from(C.table).upsert(pick(x, C.cols));
+      if (r.error || name !== "orders") return r;
+      return this.pushOrderItems(cl, x);
+    });
+  },
+  deleteItem(name, id) { if (this.v3 === false) return; const C = COLLECTIONS[name]; if (C) return this.run(cl => cl.from(C.table).delete().eq("id", id)); }
 };

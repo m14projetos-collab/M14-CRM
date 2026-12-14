@@ -23,7 +23,7 @@ jobs:
       - name: Montar site
         run: |
           mkdir -p _site
-          cp -r index.html captura.html manifest.webmanifest sw.js css js icons supabase scripts _site/
+          cp -r index.html captura.html agendar.html manifest.webmanifest sw.js css js icons supabase scripts _site/
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

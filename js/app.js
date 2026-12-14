@@ -8,6 +8,10 @@ import { renderProspeccao, lookupCnpj } from "./prospect.js";
 import { renderNichos } from "./studio.js";
 import { renderCampanhas } from "./campaigns.js";
 import { renderCobrancas, paneCharges, reguaQueue, billingSummary } from "./billing.js";
+import { renderAtendimentos, paneAppointments, drainBookingInbox, nicheAppointments, APPT_STATUS } from "./agenda.js";
+import { renderAlunos, paneStudents } from "./students.js";
+import { renderProdutos, paneOrders } from "./products.js";
+import { renderFinanceiro } from "./finance.js";
 
 let view = "hoje";
 let accSort = { key: "updated_at", dir: -1 };
@@ -17,7 +21,7 @@ let accFilter = { q: "", stage: "open", segment: "", city: "", ageMin: "", ageMa
 const ctx = { render, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate };
 
 // ---------------------------------------------------------------- tema, rótulos e navegação
-const VIEW_LABEL = { hoje: "Hoje", contas: null, pipeline: "Pipeline", agenda: "Agenda", prospeccao: "Prospecção", campanhas: "Campanhas", cobrancas: "Cobranças", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
+const VIEW_LABEL = { hoje: "Hoje", contas: null, pipeline: "Pipeline", agenda: "Agenda", prospeccao: "Prospecção", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
 
 function applyNiche() {
   const n = niche();
@@ -62,9 +66,15 @@ function render() {
   else if (view === "nichos") renderNichos(el, ctx);
   else if (view === "campanhas") renderCampanhas(el, ctx);
   else if (view === "cobrancas") renderCobrancas(el, ctx);
+  else if (view === "atendimentos") renderAtendimentos(el, ctx);
+  else if (view === "alunos" && n.students) renderAlunos(el, ctx);
+  else if (view === "produtos") renderProdutos(el, ctx);
+  else if (view === "financeiro") renderFinanceiro(el, ctx);
   else (views[view] || renderHoje)(el, n);
   const late = openTasks().filter(t => (daysFromToday(t.due_date) ?? 1) <= 0).length;
   const b = $("#badgeHoje"); b.textContent = late; b.classList.toggle("hidden", !late);
+  $$('[data-view="alunos"]').forEach(b => b.classList.toggle("hidden", !n.students));
+  const pend = nicheAppointments().filter(x => x.status === "pendente").length; const ba = $("#badgeAtend"); if (ba) { ba.textContent = pend; ba.classList.toggle("hidden", !pend); }
   const rq = reguaQueue().length; const bc = $("#badgeCob"); bc.textContent = rq; bc.classList.toggle("hidden", !rq);
 }
 
@@ -311,7 +321,7 @@ function openAccount(id, prefill) {
   const existing = id ? accountById(id) : null;
   const a = existing || Object.assign({ niche: state.activeNiche, stage: 1, custom: {}, source: "Manual" }, prefill || {});
   const n = getNiche(a.niche) || niche();
-  const tabs = existing ? `<div class="tabs">${[["dados", "Dados"], ["atividades", "Atividades"], ["mensagens", "Mensagens"], ["cobrancas", "Cobranças"], ["ia", "Assistente"]].map(([k, l], i) => `<button class="tab ${i ? "" : "on"}" data-tab="${k}">${l}</button>`).join("")}</div>` : "";
+  const tabs = existing ? `<div class="tabs">${[["dados", "Dados"], ["atividades", "Atividades"], ["mensagens", "Mensagens"], ["cobrancas", "Cobranças"], ["atend", "Agenda"], ...(n.students ? [["alunos", "Alunos"]] : []), ["pedidos", "Pedidos"], ["ia", "Assistente"]].map(([k, l], i) => `<button class="tab ${i ? "" : "on"}" data-tab="${k}">${l}</button>`).join("")}</div>` : "";
   const stageOpts = n.stages.map((s, i) => `<option value="${i + 1}" ${a.stage === i + 1 ? "selected" : ""}>${i + 1}. ${esc(s.name)} (${s.prob}%)</option>`).join("") + `<option value="0" ${a.stage === 0 ? "selected" : ""}>Perdido</option>`;
   const inp = (k, l, type, extra) => `<div class="field"><label class="f" for="a_${k}">${esc(l)}</label><input class="input" id="a_${k}" data-k="${k}" type="${type || "text"}" value="${esc(a[k] ?? "")}" ${extra || ""}></div>`;
   const sec = t => `<div class="form-sec">${t}</div>`;
@@ -353,7 +363,7 @@ function openAccount(id, prefill) {
   const titleHtml = existing
     ? `<div class="acc-head"><span class="ws-mark" style="background:${n.color}">${esc(n.mark)}</span><div style="min-width:0"><div class="t">${esc(a.name)}</div><div class="sub">${stageTag(a, n)}${a.city ? `<span>${esc(a.city)}${a.uf ? "/" + esc(a.uf) : ""}</span>` : ""}${accountValue(a) ? `<span class="num">${money(accountValue(a))}</span>` : ""}</div></div></div>`
     : `Adicionar ${esc(n.entity.singular.toLowerCase())}`;
-  const m = openModal({ title: existing ? a.name : "Adicionar", titleHtml, tabs, body: `<div data-pane="dados">${dados}</div>${existing ? `<div data-pane="atividades" class="hidden"></div><div data-pane="mensagens" class="hidden"></div><div data-pane="cobrancas" class="hidden"></div><div data-pane="ia" class="hidden"></div>` : ""}`,
+  const m = openModal({ title: existing ? a.name : "Adicionar", titleHtml, tabs, body: `<div data-pane="dados">${dados}</div>${existing ? `<div data-pane="atividades" class="hidden"></div><div data-pane="mensagens" class="hidden"></div><div data-pane="cobrancas" class="hidden"></div><div data-pane="atend" class="hidden"></div><div data-pane="alunos" class="hidden"></div><div data-pane="pedidos" class="hidden"></div><div data-pane="ia" class="hidden"></div>` : ""}`,
     footer: `${existing ? `<button class="btn danger" data-del>Excluir</button><div class="grow"></div>` : ""}<button class="btn" data-cancel>Cancelar</button><button class="btn pri" data-save>Salvar</button>` });
 
   const collect = () => {
@@ -428,6 +438,9 @@ function openAccount(id, prefill) {
     if (t.dataset.tab === "mensagens") paneMessages(m, a, n);
     if (t.dataset.tab === "ia") paneAgent(m, a, n);
     if (t.dataset.tab === "cobrancas") paneCharges(m, a, ctx);
+    if (t.dataset.tab === "atend") paneAppointments(m, a, ctx);
+    if (t.dataset.tab === "alunos") paneStudents(m, a, ctx);
+    if (t.dataset.tab === "pedidos") paneOrders(m, a, ctx);
   });
 }
 
@@ -713,15 +726,18 @@ function init() {
   });
   sync.onChange((s, err) => { setSync(s, err); if (s === "online") render(); });
   setSync("local");
-  const VIEWS = ["hoje", "contas", "pipeline", "agenda", "prospeccao", "campanhas", "cobrancas", "playbook", "relatorios", "nichos", "config"];
+  const VIEWS = ["hoje", "contas", "pipeline", "agenda", "prospeccao", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "playbook", "relatorios", "nichos", "config"];
   const h = (location.hash || "").slice(1);
   if (VIEWS.includes(h)) view = h;
   window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== view) switchView(v); });
   const got = drainCaptureInbox();
+  const booked = drainBookingInbox();
   render();
+  if (booked) toast(booked + (booked === 1 ? " agendamento novo" : " agendamentos novos") + " para confirmar.");
   if (got) toast(got + (got === 1 ? " novo lead chegou" : " novos leads chegaram") + " pelas campanhas.");
   // Modo local: a página de captura aberta em outra aba grava no mesmo navegador.
   window.addEventListener("storage", e => { if (e.key === "m14_capture_inbox" && e.newValue) { const k = drainCaptureInbox(); if (k) { render(); toast(k + (k === 1 ? " novo lead" : " novos leads") + " no funil."); } } });
+  window.addEventListener("storage", e => { if (e.key === "m14_booking_inbox" && e.newValue) { const k = drainBookingInbox(); if (k) { render(); toast(k + (k === 1 ? " agendamento novo" : " agendamentos novos") + " para confirmar."); } } });
   sync.restore();
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
   window.M14 = { state, render, ctx }; // apoio a testes e depuração

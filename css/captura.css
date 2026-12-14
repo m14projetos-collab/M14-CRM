@@ -29,3 +29,15 @@ a.wa { display: flex; align-items: center; justify-content: center; gap: 8px; he
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .foot { margin-top: 18px; font-size: 12px; color: var(--muted); text-align: center; }
 .demo { margin-top: 14px; font-size: 12px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 10px; }
+/* agendar.html */
+.steps { display: grid; gap: 4px; margin: 4px 0 6px; }
+.svc { display: flex; justify-content: space-between; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: #fff; font: inherit; color: var(--ink); cursor: pointer; margin-top: 8px; }
+.svc small { display: block; color: var(--muted); font-size: 12.5px; }
+.svc[aria-pressed="true"], .chip[aria-pressed="true"] { border-color: var(--accent); outline: 2px solid color-mix(in srgb, var(--accent) 30%, transparent); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.chip { min-width: 64px; height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r); background: #fff; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink); cursor: pointer; }
+.chip.day { display: grid; place-items: center; height: 52px; line-height: 1.15; font-size: 13px; }
+.chip.day b { font-size: 15px; }
+.sec { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-top: 18px; }
+.back { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; margin-bottom: 8px; }
+.sum { background: var(--bg); border-radius: var(--r); padding: 10px 12px; font-size: 14px; margin: 10px 0 2px; }

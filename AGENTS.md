@@ -33,6 +33,7 @@ Explique tudo em **português do Brasil simples**. Nunca diga que algo foi testa
 ```
 index.html            app (SPA, sem build). Ícones SVG em sprite no próprio HTML
 captura.html          página pública de captação (config da campanha no #hash em base64)
+agendar.html          página pública de autoagendamento (js/agendar.js; funções m14_public_*)
 css/app.css           visual "premium": IBM Plex, sem emojis, ícones de linha, tema claro/escuro
 js/niches.js          SÓ DADOS dos nichos (fases, campos, modelos de mensagem, cadência, objeções, catálogo)
 js/store.js           estado (localStorage m14_crm_v1) + sincronização Supabase (upsert por tabela)
@@ -41,8 +42,14 @@ js/prospect.js        prospecção (Receita/BrasilAPI) e importação CSV (impor
 js/campaigns.js       Campanhas: links UTM, página de captura, métricas (CPL, CAC, conversão)
 js/billing.js         Cobranças: parcelas, régua d-3/d0/d+1/d+5, Pix BR Code, WhatsApp 1 clique, recibo
 js/capture.js         lógica da captura.html (consentimento obrigatório, honeypot)
+js/agenda.js          Atendimentos: serviços, horários, semana, link de agendamento, concluir e cobrar
+js/booking-core.js    cálculo de horários livres (mesma regra de m14_public_slots no banco)
+js/students.js        Alunos (Escola): família = responsável financeiro, mensalidades por aluno, rematrícula
+js/products.js        Produtos e pedidos: catálogo, pedido gera cobrança, entrega de infoproduto por wa.me
+js/finance.js         Financeiro e fiscal: lançamentos, categorias, fluxo 6 meses, resultado, NFS-e registrada, CSV
+js/ops-ui.js          peças comuns das telas de operação (escolher cliente, wa.me, moeda)
 js/studio.js          Estúdio de nichos · js/agent.js assistente (Gemini, chave só na aba) · js/ui.js utilidades
-supabase/migrations/  FONTE DA VERDADE do banco, em ordem (01 base · 02 campanhas/cobranças · 03 multiempresa · 04 módulos · 05 auditoria)
+supabase/migrations/  FONTE DA VERDADE do banco, em ordem (01 base · 02 campanhas/cobranças · 03 multiempresa · 04 módulos · 05 auditoria · 06 agenda pública)
 supabase/seed.sql     modelos por nicho (serviços, produtos, categorias), sem preços
 supabase/m14_plataforma_completo.sql  GERADO por scripts/montar_sql.sh (migrations + seed). Não edite à mão
 supabase/schema.sql, supabase/migracao_02_*.sql   LEGADO (banco de um usuário só). Não evoluir; use migrations/
@@ -68,7 +75,11 @@ docs/                 plano, pagamentos, passo a passo do Supabase
   `m14_students`, `m14_services`, `m14_appointments`, `m14_availability`, `m14_products`, `m14_orders`, `m14_order_items`
   (total recalculado por gatilho), `m14_fin_categories`, `m14_fin_entries` (cobrança paga gera receita automaticamente, uma vez),
   `m14_fiscal_docs` (registro de NFS-e/recibos), `m14_messages` (log do WhatsApp, só servidor grava), `m14_audit_log`, `m14_niche_templates`.
-- Público (anon): só a função `m14_capture_lead(token, lead)`. Valida token, campanha ativa, consentimento, telefone, limite 60/10min.
+- Público (anon): `m14_capture_lead(token, lead)` (captação) e `m14_public_booking_info`, `m14_public_slots`, `m14_public_book`
+  (agendamento por `m14_booking_links.token`: só serviços com `bookable`, horário recalculado no servidor no fuso `m14_orgs.timezone`,
+  trava por empresa, consentimento obrigatório, limite 30/10min por empresa e 3 pendentes por telefone, cliente reaproveitado pelo telefone).
+- Cobrança paga (gatilho `m14_charge_to_fin`): cria a receita com **o mesmo id da cobrança** (o app faz igual, então não duplica),
+  marca o pedido ligado como pago e, se tiver `nfse_number`, registra em `m14_fiscal_docs` (também com o id da cobrança). Estorno desfaz.
 - Administração (só SQL Editor): `m14_admin_create_org`, `m14_admin_add_member`, `m14_admin_seed_org`.
 
 ## 5. Convenções
@@ -93,10 +104,12 @@ bash scripts/montar_sql.sh
 sudo -u postgres psql -f tests/sql/00_stub_auth_local.sql
 sudo -u postgres psql -d m14plat -f supabase/m14_plataforma_completo.sql   # rode 2x: tem que passar as duas
 sudo -u postgres psql -d m14plat -f tests/sql/10_teste_multiempresa.sql      # deve terminar com "TODOS OS TESTES PASSARAM"
+sudo -u postgres psql -d m14plat -f tests/sql/20_teste_agenda_publica.sql    # depois do 10; "TODOS OS TESTES DA AGENDA PASSARAM"
 # Edge Functions (Node 22, sem rede)
 node --experimental-strip-types --no-warnings tests/functions/test_functions.mjs "$PWD"
 # app no navegador (Playwright instalado)
 node tests/e2e/campanhas_cobrancas.cjs
+node tests/e2e/operacao.cjs          # agenda + link público, pedidos, financeiro/fiscal, alunos, celular
 ```
 
 ## 7. Estado em 14/12/2026
@@ -104,25 +117,23 @@ node tests/e2e/campanhas_cobrancas.cjs
 | Item | Estado |
 |---|---|
 | App local: Kanban multinicho, prospecção, campanhas + página de captura, cobranças/mensalidades, régua, Pix, recibo | Pronto, testado no navegador (55 verificações) |
-| Banco multiempresa (migrations 01–05 + seed) | Pronto, testado em PostgreSQL local (39 verificações + atualização de banco antigo). **Não rodado no Supabase real** |
+| Banco multiempresa (migrations 01–06 + seed) | Pronto, testado em PostgreSQL local (39 + 27 verificações + atualização de banco antigo). **Não rodado no Supabase real** |
 | Edge Functions lead-webhook, whatsapp-send, asaas-webhook, asaas-cobrar | Esqueletos testados com simulação (16 verificações). **Não implantados, não testados com Asaas/Meta reais** |
-| Telas de alunos, agenda, produtos/pedidos, financeiro, fiscal | **Não existem ainda**: só as tabelas |
+| Telas Atendimentos (agenda + link público), Alunos, Produtos e pedidos, Financeiro e fiscal | Prontas no modo local, testadas no navegador (50 verificações). Sincronização com o banco escrita, **não testada contra Supabase real** |
+| Página agendar.html com banco | Chama as funções m14_public_* (testadas no PostgreSQL local); a chamada HTTP real ao Supabase **não foi testada** |
 | App usa org do usuário sem seletor de empresa | Limitação: um login = uma empresa |
 
 ## 8. Backlog priorizado
 
 1. **Rodar o banco no Supabase real** (Michel, pelo passo a passo) e testar login + sincronização com dados de teste.
 2. **Piloto Redilar**: importar a base de clientes (CSV → Contas, fase "Concluído", dedupe por telefone), cadastrar serviços com preço.
-3. **Agenda** (tela): `m14_appointments` + `m14_services`; visão dia/semana por técnico; criar a partir da ficha; lembrete wa.me.
-4. **Autoagendamento público**: RPC `m14_public_slots(org_slug, service_id, dia)` e `m14_book(...)` (security definer, consentimento,
-   limite por IP/telefone, sem expor dados de outros clientes) + página `agendar.html`.
-5. **Financeiro** (tela): lançamentos, categorias, fluxo de caixa mensal, contas a pagar/receber; receitas de cobranças já entram sozinhas.
-6. **Alunos** (Escola): lista por turma, ficha do aluno ligada à família, mensalidades por aluno, rematrícula.
+3. FEITO: Agenda, autoagendamento, Financeiro, Alunos, Produtos/pedidos (telas). Próximo nelas: agenda por técnico (`assigned_to`),
+   lembrete automático na véspera (só com WhatsApp oficial + opt-in), captcha na página pública se aparecer abuso.
 7. **Asaas real**: chave do cliente em Secrets, `ASAAS_ORG_ID`, webhook cadastrado, botão "Emitir boleto/Pix" chamando `asaas-cobrar`.
 8. **WhatsApp oficial**: número verificado, templates aprovados, botão "Enviar pela API" chamando `whatsapp-send`; webhook de status (entregue/lida).
 9. **Multiempresa de verdade nos segredos**: guardar chaves Asaas/WhatsApp por empresa no Supabase Vault (`m14_org_integrations`) em vez de um único segredo.
 10. **Seletor de empresa** no app (quem atende várias empresas) e tela de equipe (convidar por e-mail via função admin).
-11. **Produtos/pedidos e infoprodutos**: catálogo, pedido gera cobrança, entrega do link do infoproduto após pagamento.
+11. Produtos: entrega automática do infoproduto quando o webhook confirmar o pagamento (hoje é 1 clique em "Entregar").
 12. **Fiscal**: emissão de NFS-e via provedor (o Asaas emite NFS-e) e registro em `m14_fiscal_docs`.
 13. Meta Lead Ads em produção (`lead-webhook?src=meta`), com pergunta de consentimento no formulário.
 

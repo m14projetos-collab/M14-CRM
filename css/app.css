@@ -344,3 +344,34 @@ details.obj p { margin: 8px 0 0 22px; color: var(--ink-2); line-height: 1.55; ma
 .panel-h.wrap > .row { flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .panel-h.wrap .seg { max-width: 100%; overflow-x: auto; }
 @media (max-width: 640px) { .panel-h.wrap #bgQ { width: 100% !important; } .panel-h.wrap > .row { width: 100%; } }
+
+/* ---- Operação: atendimentos, alunos, pedidos, financeiro ---- */
+.ico.left { transform: rotate(90deg); } .ico.right { transform: rotate(-90deg); }
+.icon-btn.sm { width: 26px; height: 26px; }
+.input.r { text-align: right; }
+.sm-in { width: 96px; height: 32px; padding: 0 8px; }
+.kv { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 13.5px; }
+.kv span { color: var(--ink-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bad-t { color: var(--bad); }
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.wday { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r); padding: 8px; min-height: 140px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.wday.today { border-color: var(--ink); box-shadow: inset 0 2px 0 var(--ink); }
+.wday-h { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); text-transform: capitalize; }
+.wempty { font-size: 12px; color: var(--faint); padding: 4px 2px; }
+.apcard { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; border: 1px solid var(--line); border-left: 3px solid var(--niche, var(--ink)); background: var(--surface); border-radius: 6px; padding: 6px 8px; font: inherit; color: var(--ink); cursor: pointer; min-width: 0; }
+.apcard:hover { background: var(--sunken); }
+.apcard .apt { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.apcard .apn { font-size: 13px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apcard .aps { font-size: 12px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apcard.st-pendente { border-left-color: var(--warn); background: var(--warn-bg); }
+.apcard.st-confirmado { border-left-color: var(--focus); }
+.apcard.st-concluido { border-left-color: var(--ok); opacity: .8; }
+.apcard.st-cancelado, .apcard.st-nao_compareceu { border-left-color: var(--faint); opacity: .6; }
+.apcard.st-cancelado .apn { text-decoration: line-through; }
+@media (max-width: 960px) { .week { grid-template-columns: 1fr; } .wday { min-height: 0; } }
+.cash { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; height: 160px; align-items: end; }
+.cash-m { display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; min-width: 0; }
+.cash-m span { font-size: 12px; color: var(--muted); text-transform: capitalize; }
+.cash-bars { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 4px; border-bottom: 1px solid var(--line); }
+.cash-bars i { display: block; width: 36%; max-width: 22px; min-height: 2px; border-radius: 3px 3px 0 0; }
+.cash-bars i.in { background: var(--ok); } .cash-bars i.out { background: var(--bad); }

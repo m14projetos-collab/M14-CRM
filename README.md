@@ -50,3 +50,11 @@ Sem etapa de build. Para rodar local: `python3 -m http.server` na pasta e abrir 
 - Empresas, equipe e papéis; alunos, serviços e agenda, produtos e pedidos, financeiro, fiscal, mensagens, auditoria.
 - Edge Functions (esqueletos, não implantados): `lead-webhook`, `asaas-cobrar`, `asaas-webhook`, `whatsapp-send`. Segredos: `supabase/functions/.env.example`.
 - Para assistentes de IA que forem continuar o projeto: leia `AGENTS.md`.
+
+## Operação (dez/2026)
+
+- **Atendimentos:** serviços com duração e preço, horários de atendimento, semana com situação de cada visita, confirmação e lembrete pelo WhatsApp em 1 clique, "Concluir e cobrar" (gera a cobrança).
+- **Link de agendamento** (`agendar.html`): o cliente escolhe serviço, dia e horário livre pelo celular, com aceite LGPD e opt-in opcional de WhatsApp. O pedido entra como "A confirmar" com tarefa. Sem banco funciona só como demonstração no mesmo navegador.
+- **Alunos** (nicho Escola): aluno ligado à família, turma, situação, mensalidades por aluno, rematrícula.
+- **Produtos e pedidos:** produto, serviço avulso, infoproduto (link https), mensalidade e assinatura; pedido gera cobrança; entrega envia o link do infoproduto pelo WhatsApp.
+- **Financeiro e fiscal:** contas a pagar e a receber, despesas fixas repetidas, categorias, fluxo de caixa de 6 meses, resultado do mês, notas registradas e CSV para o contador. Cobranças pagas entram sozinhas como receita.

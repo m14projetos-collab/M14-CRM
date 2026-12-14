@@ -354,6 +354,7 @@ export const NICHES = [
   },
   {
     id: "escola",
+    students: true,
     mark: "Es",
     name: "Escola: captação e mensalidades",
     color: "#2563EB",
@@ -535,6 +536,7 @@ export function hydrateNiche(n) {
   out.emailTemplates = Array.isArray(n.emailTemplates) && n.emailTemplates.length ? n.emailTemplates : EMAIL_BASE.map(t => Object.assign({}, t));
   out.cadence = Array.isArray(n.cadence) && n.cadence.length ? n.cadence : CADENCE_BASE.map(c => Object.assign({}, c));
   out.fields = Array.isArray(n.fields) ? n.fields : [];
+  out.students = !!n.students;
   out.cnaes = Array.isArray(n.cnaes) ? n.cnaes : [];
   out.objections = Array.isArray(n.objections) ? n.objections : [];
   out.discovery = Array.isArray(n.discovery) ? n.discovery : [];

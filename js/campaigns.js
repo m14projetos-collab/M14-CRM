@@ -20,7 +20,7 @@ function pageDefaults(n) {
   return PAGE_DEFAULTS[n.id] || { title: n.offer ? n.offer.charAt(0).toUpperCase() + n.offer.slice(1) : "Fale com a gente", sub: "Deixe seu contato e retornamos ainda hoje.", bullets: "", cta: "Quero ser contatado", extraLabel: "Mensagem", extraKey: "interesse" };
 }
 
-function b64url(str) { return btoa(unescape(encodeURIComponent(str))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+export function b64url(str) { return btoa(unescape(encodeURIComponent(str))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
 /** Monta o link público da página de captura. A configuração viaja no próprio link (#), sem servidor. */
 export function captureUrl(c, utm) {
   const p = c.page || {};

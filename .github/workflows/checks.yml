@@ -36,5 +36,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -q -d m14plat -f supabase/m14_plataforma_completo.sql
           psql -q -d m14plat -f tests/sql/10_teste_multiempresa.sql 2>&1 | tee /tmp/sql.log
           grep -q "TODOS OS TESTES PASSARAM" /tmp/sql.log
+          psql -q -d m14plat -f tests/sql/20_teste_agenda_publica.sql 2>&1 | tee /tmp/sql20.log
+          grep -q "TODOS OS TESTES DA AGENDA PASSARAM" /tmp/sql20.log
       - name: Edge Functions (simulação, sem rede)
         run: node --experimental-strip-types --no-warnings tests/functions/test_functions.mjs "$PWD"
