@@ -12,7 +12,10 @@ export const state = {
   accounts: [],
   activities: [],
   nicheOverrides: {},   // { [nicheId]: { ...campos editados no Estúdio de nichos } }
-  customNiches: []      // nichos criados pelo usuário (duplicados ou em branco)
+  customNiches: [],     // nichos criados pelo usuário (duplicados ou em branco)
+  campaigns: [],        // campanhas de captação (por nicho)
+  charges: [],          // cobranças: avulsas e parcelas de mensalidades (series_id)
+  billingCfg: { provider: "manual", pixKey: "", pixName: "", pixCity: "", multa: 2, juros: 1, instrucoes: "" }
 };
 
 // ---------- utilidades ----------
@@ -61,7 +64,10 @@ export function load() {
         accounts: Array.isArray(s.accounts) ? s.accounts : [],
         activities: Array.isArray(s.activities) ? s.activities : [],
         nicheOverrides: s.nicheOverrides && typeof s.nicheOverrides === "object" ? s.nicheOverrides : {},
-        customNiches: Array.isArray(s.customNiches) ? s.customNiches : []
+        customNiches: Array.isArray(s.customNiches) ? s.customNiches : [],
+        campaigns: Array.isArray(s.campaigns) ? s.campaigns : [],
+        charges: Array.isArray(s.charges) ? s.charges : [],
+        billingCfg: Object.assign({}, state.billingCfg, s.billingCfg || {})
       });
     }
   } catch (e) { /* armazenamento corrompido: começa vazio */ }
@@ -139,6 +145,7 @@ export function deleteAccount(id) {
   state.accounts = state.accounts.filter(a => a.id !== id);
   const acts = state.activities.filter(x => x.account_id === id).map(x => x.id);
   state.activities = state.activities.filter(x => x.account_id !== id);
+  state.charges = state.charges.filter(x => x.account_id !== id);
   save(); sync.deleteAccount(id, acts);
 }
 export function accountActivities(id) {
@@ -189,6 +196,101 @@ export function moveStage(accountId, stage, extra) {
   return a;
 }
 
+
+// ---------- campanhas ----------
+export function nicheCampaigns(nid) { const id = nid || state.activeNiche; return state.campaigns.filter(c => c.niche === id); }
+export function campaignById(id) { return state.campaigns.find(c => c.id === id) || null; }
+export function campaignLeads(id) { return state.accounts.filter(a => a.custom && a.custom._campaign === id); }
+function randomToken() {
+  const b = new Uint8Array(18); (window.crypto || {}).getRandomValues ? crypto.getRandomValues(b) : b.forEach((_, i) => { b[i] = Math.random() * 256 | 0; });
+  return Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+}
+export function upsertCampaign(patch) {
+  let c = patch.id ? campaignById(patch.id) : null;
+  if (c) Object.assign(c, patch, { updated_at: nowIso() });
+  else {
+    c = Object.assign({ id: uid(), niche: state.activeNiche, name: "", channel: "Instagram / Meta Ads", status: "ativa", start_date: todayIso(), end_date: "", budget: 0,
+      token: randomToken(), page: {}, created_at: nowIso(), updated_at: nowIso() }, patch);
+    if (!c.id) c.id = uid();
+    state.campaigns.push(c);
+  }
+  save(); sync.pushCampaign(c); return c;
+}
+export function deleteCampaign(id) { state.campaigns = state.campaigns.filter(c => c.id !== id); save(); sync.deleteCampaign(id); }
+
+/**
+ * Lead vindo de uma página de captura. Sempre com consentimento (a página exige o aceite).
+ * Retorna a conta criada ou null se for duplicado (mesmo telefone ou e-mail no nicho).
+ */
+export function ingestLead(lead) {
+  const camp = lead.campaign_id ? campaignById(lead.campaign_id) : null;
+  const nid = camp ? camp.niche : (lead.niche || state.activeNiche);
+  const ph = onlyDigits(lead.phone).slice(-9), em = String(lead.email || "").trim().toLowerCase();
+  const dup = state.accounts.find(a => a.niche === nid && ((ph.length >= 8 && onlyDigits(a.phone).slice(-9) === ph) || (em && String(a.email || "").toLowerCase() === em)));
+  if (dup) {
+    addActivity({ account_id: dup.id, niche: nid, kind: "note", title: "Novo cadastro pela campanha" + (camp ? " " + camp.name : ""), notes: lead.message || "", done_at: nowIso() });
+    return null;
+  }
+  const custom = { _campaign: camp ? camp.id : null };
+  if (lead.extra_key && lead.extra) custom[lead.extra_key] = lead.extra;
+  if (lead.utm) custom._utm = lead.utm;
+  const a = upsertAccount({ niche: nid, name: String(lead.name || "").slice(0, 120) || "Sem nome", phone: String(lead.phone || "").slice(0, 30), email: em.slice(0, 160),
+    city: String(lead.city || "").slice(0, 80), stage: 1, source: "Campanha: " + (camp ? camp.name : "página de captura"), notes: String(lead.message || "").slice(0, 1000),
+    consent_lgpd: true, consent_at: lead.consent_at || nowIso(), consent_source: "Página de captura" + (camp ? " (" + camp.name + ")" : ""), custom, created_at: lead.created_at || nowIso() });
+  const n = getNiche(nid);
+  const c0 = n && n.cadence[0];
+  ensureTask(a.id, c0 ? c0.title : "Primeiro contato", 0, c0 ? c0.channel : "WhatsApp");
+  return a;
+}
+const INBOX_KEY = "m14_capture_inbox";
+/** Modo local: a página de captura aberta neste mesmo navegador grava aqui. Importa e limpa. */
+export function drainCaptureInbox() {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(INBOX_KEY) || "[]"); } catch (e) { list = []; }
+  if (!Array.isArray(list) || !list.length) return 0;
+  let k = 0;
+  list.forEach(l => { if (l && l.consent && ingestLead(l)) k++; });
+  try { localStorage.removeItem(INBOX_KEY); } catch (e) { /* ignore */ }
+  return k;
+}
+
+// ---------- cobranças ----------
+export function chargeById(id) { return state.charges.find(c => c.id === id) || null; }
+export function nicheCharges(nid) { const id = nid || state.activeNiche; return state.charges.filter(c => c.niche === id); }
+export function accountCharges(accountId) { return state.charges.filter(c => c.account_id === accountId).sort((a, b) => String(a.due_date).localeCompare(String(b.due_date))); }
+/** Situação calculada: paga, cancelada, vencida (aberta e com vencimento passado) ou aberta. */
+export function chargeStatus(c) {
+  if (c.status === "paga" || c.status === "cancelada") return c.status;
+  return String(c.due_date || "9") < todayIso() ? "vencida" : "aberta";
+}
+export function upsertCharge(patch) {
+  let c = patch.id ? chargeById(patch.id) : null;
+  if (c) Object.assign(c, patch, { updated_at: nowIso() });
+  else {
+    c = Object.assign({ id: uid(), niche: state.activeNiche, account_id: null, series_id: null, installment: null, installments: null, description: "", amount: 0,
+      due_date: todayIso(), status: "aberta", method: "pix", payment_url: "", provider: "manual", provider_id: "", paid_at: null, paid_amount: null,
+      nfse_number: "", reminders: [], notes: "", created_at: nowIso(), updated_at: nowIso() }, patch);
+    if (!c.id) c.id = uid();
+    state.charges.push(c);
+  }
+  save(); sync.pushCharge(c); return c;
+}
+export function deleteCharge(id) { state.charges = state.charges.filter(c => c.id !== id); save(); sync.deleteCharge(id); }
+/** Cria N parcelas mensais (mensalidade). dueDay 1..28; firstMonth "AAAA-MM". */
+export function createSeries(o) {
+  const series = uid(); const out = [];
+  const [y0, m0] = String(o.firstMonth).split("-").map(Number);
+  const day = Math.min(28, Math.max(1, Number(o.dueDay) || 10));
+  for (let i = 0; i < o.count; i++) {
+    const d = new Date(y0, m0 - 1 + i, day);
+    const iso = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    out.push(upsertCharge({ niche: o.niche, account_id: o.account_id, series_id: series, installment: i + 1, installments: o.count, description: o.description,
+      amount: Number(o.amount) || 0, due_date: iso, method: o.method || "pix", payment_url: o.payment_url || "" }));
+  }
+  return out;
+}
+export function setBillingCfg(patch) { state.billingCfg = Object.assign({}, state.billingCfg, patch); save(); }
+
 // ---------- backup ----------
 const SECRET_RE = /(api_?key|gemini|supabase_?key|anon_?key|service_?role|access_?token|refresh_?token|secret|password|senha)/i;
 export function exportBackup() {
@@ -206,6 +308,11 @@ export function importBackup(obj, mode) {
     const aids = new Set(state.activities.map(a => a.id));
     (obj.activities || []).forEach(a => { if (!aids.has(a.id)) state.activities.push(a); });
   }
+  ["campaigns", "charges"].forEach(k => {
+    if (!Array.isArray(obj[k])) return;
+    if (mode === "replace") state[k] = obj[k];
+    else { const ids = new Set(state[k].map(x => x.id)); obj[k].forEach(x => { if (!ids.has(x.id)) state[k].push(x); }); }
+  });
   if (obj.nicheOverrides) state.nicheOverrides = Object.assign({}, state.nicheOverrides, obj.nicheOverrides);
   if (Array.isArray(obj.customNiches)) {
     const ids = new Set(state.customNiches.map(n => n.id));
@@ -219,6 +326,11 @@ const ACC_COLS = ["id", "niche", "name", "legal_name", "cnpj", "cnae", "segment"
   "contact_name", "contact_role", "stage", "qty", "unit_value", "competitor", "source", "tags", "notes", "custom", "lost_reason",
   "consent_lgpd", "consent_at", "consent_source", "birth_date", "won_at", "lost_at", "last_touch_at", "created_at", "updated_at"];
 const ACT_COLS = ["id", "account_id", "niche", "kind", "title", "due_date", "done_at", "channel", "notes", "created_at"];
+const CAMP_COLS = ["id", "niche", "name", "channel", "status", "start_date", "end_date", "budget", "token", "page", "created_at", "updated_at"];
+const CHG_COLS = ["id", "niche", "account_id", "series_id", "installment", "installments", "description", "amount", "due_date", "status", "method", "payment_url",
+  "provider", "provider_id", "paid_at", "paid_amount", "nfse_number", "reminders", "notes", "created_at", "updated_at"];
+/** Tabelas da migração 02 podem ainda não existir no banco: nesse caso seguimos sem elas. */
+function missingTable(err) { return err && (err.code === "42P01" || err.code === "PGRST205" || /does not exist|Could not find the table/i.test(err.message || "")); }
 function pick(o, cols) {
   const r = {}; cols.forEach(c => { if (o[c] !== undefined) r[c] = o[c] === "" && /(_at|_date)$/.test(c) ? null : o[c]; }); return r;
 }
@@ -274,6 +386,12 @@ export const sync = {
     ]);
     const err = acc.error || act.error || nc.error;
     if (err) { this.emit("erro", err.message); return; }
+    const [cp, ch] = await Promise.all([cl.from("m14_campaigns").select("*"), cl.from("m14_charges").select("*")]);
+    this.v2 = !missingTable(cp.error) && !missingTable(ch.error);
+    if (this.v2 && !cp.error && !ch.error && (cp.data.length || ch.data.length)) {
+      state.campaigns = cp.data.map(r => { delete r.user_id; r.page = r.page || {}; return r; });
+      state.charges = ch.data.map(r => { delete r.user_id; r.reminders = r.reminders || []; r.amount = Number(r.amount) || 0; return r; });
+    }
     if (acc.data.length || act.data.length) {
       state.accounts = acc.data.map(r => { delete r.user_id; r.custom = r.custom || {}; return r; });
       state.activities = act.data.map(r => { delete r.user_id; return r; });
@@ -290,6 +408,10 @@ export const sync = {
     this.emit("sincronizando");
     if (state.accounts.length) { const r = await cl.from("m14_accounts").upsert(state.accounts.map(a => pick(a, ACC_COLS))); if (r.error) { this.emit("erro", r.error.message); throw r.error; } }
     if (state.activities.length) { const r = await cl.from("m14_activities").upsert(state.activities.map(a => pick(a, ACT_COLS))); if (r.error) { this.emit("erro", r.error.message); throw r.error; } }
+    if (this.v2 !== false) {
+      if (state.campaigns.length) { const r = await cl.from("m14_campaigns").upsert(state.campaigns.map(a => pick(a, CAMP_COLS))); if (r.error && !missingTable(r.error)) { this.emit("erro", r.error.message); throw r.error; } }
+      if (state.charges.length) { const r = await cl.from("m14_charges").upsert(state.charges.map(a => pick(a, CHG_COLS))); if (r.error && !missingTable(r.error)) { this.emit("erro", r.error.message); throw r.error; } }
+    }
     for (const id of Object.keys(state.nicheOverrides)) await this.pushNiche(id);
     for (const n of state.customNiches) await this.pushNiche(n.id);
     this.emit("online");
@@ -309,5 +431,10 @@ export const sync = {
     if (!config) return this.run(cl => cl.from("m14_niche_configs").delete().eq("niche_id", id));
     return this.run(cl => cl.from("m14_niche_configs").upsert({ niche_id: id, is_custom: !!custom, config }, { onConflict: "user_id,niche_id" }));
   },
-  deleteNiche(id) { return this.run(cl => cl.from("m14_niche_configs").delete().eq("niche_id", id)); }
+  deleteNiche(id) { return this.run(cl => cl.from("m14_niche_configs").delete().eq("niche_id", id)); },
+  runV2(fn) { if (this.v2 === false) return; return this.run(fn); },
+  pushCampaign(c) { return this.runV2(cl => cl.from("m14_campaigns").upsert(pick(c, CAMP_COLS))); },
+  deleteCampaign(id) { return this.runV2(cl => cl.from("m14_campaigns").delete().eq("id", id)); },
+  pushCharge(c) { return this.runV2(cl => cl.from("m14_charges").upsert(pick(c, CHG_COLS))); },
+  deleteCharge(id) { return this.runV2(cl => cl.from("m14_charges").delete().eq("id", id)); }
 };

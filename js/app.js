@@ -1,11 +1,13 @@
 // M14 CRM — aplicação (telas principais).
 import { state, load, save, saveNow, niche, allNiches, getNiche, nicheAccounts, accountById, accountValue, stageProb,
   upsertAccount, deleteAccount, accountActivities, addActivity, updateActivity, deleteActivity, openTasks, nextTask, ensureTask,
-  moveStage, exportBackup, importBackup, sync, todayIso, nowIso, onlyDigits, normCnpj, isValidCnpj, fmtCnpj } from "./store.js";
+  moveStage, exportBackup, importBackup, sync, todayIso, nowIso, onlyDigits, normCnpj, isValidCnpj, fmtCnpj, drainCaptureInbox, nicheCharges } from "./store.js";
 import { esc, $, $$, money, moneyShort, fmtDate, fmtDateTime, daysFromToday, relDay, toast, openModal, confirmBox, download, openExternal, safeUrl, csvCell, ic } from "./ui.js";
 import * as agent from "./agent.js";
 import { renderProspeccao, lookupCnpj } from "./prospect.js";
 import { renderNichos } from "./studio.js";
+import { renderCampanhas } from "./campaigns.js";
+import { renderCobrancas, paneCharges, reguaQueue, billingSummary } from "./billing.js";
 
 let view = "hoje";
 let accSort = { key: "updated_at", dir: -1 };
@@ -15,7 +17,7 @@ let accFilter = { q: "", stage: "open", segment: "", city: "", ageMin: "", ageMa
 const ctx = { render, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate };
 
 // ---------------------------------------------------------------- tema, rótulos e navegação
-const VIEW_LABEL = { hoje: "Hoje", contas: null, pipeline: "Pipeline", agenda: "Agenda", prospeccao: "Prospecção", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
+const VIEW_LABEL = { hoje: "Hoje", contas: null, pipeline: "Pipeline", agenda: "Agenda", prospeccao: "Prospecção", campanhas: "Campanhas", cobrancas: "Cobranças", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
 
 function applyNiche() {
   const n = niche();
@@ -58,9 +60,12 @@ function render() {
   const views = { hoje: renderHoje, contas: renderContas, pipeline: renderPipeline, agenda: renderAgenda, playbook: renderPlaybook, relatorios: renderRelatorios, config: renderConfig };
   if (view === "prospeccao") renderProspeccao(el, ctx);
   else if (view === "nichos") renderNichos(el, ctx);
+  else if (view === "campanhas") renderCampanhas(el, ctx);
+  else if (view === "cobrancas") renderCobrancas(el, ctx);
   else (views[view] || renderHoje)(el, n);
   const late = openTasks().filter(t => (daysFromToday(t.due_date) ?? 1) <= 0).length;
   const b = $("#badgeHoje"); b.textContent = late; b.classList.toggle("hidden", !late);
+  const rq = reguaQueue().length; const bc = $("#badgeCob"); bc.textContent = rq; bc.classList.toggle("hidden", !rq);
 }
 
 /** Cabeçalho padrão das telas. */
@@ -149,6 +154,8 @@ function renderHoje(el, n) {
       <div class="metric"><div class="l">Ganhos no mês</div><div class="v">${wonMonth.length}</div><div class="s">${moneyShort(wonMonth.reduce((s, a) => s + accountValue(a), 0))}</div></div>
       <div class="metric"><div class="l">Tarefas vencidas</div><div class="v ${due.length ? "bad" : ""}">${due.length}</div><div class="s">${tasks.length} abertas</div></div>
     </div>
+    ${nicheCharges().length ? (() => { const bs = billingSummary(); const rq = reguaQueue().length; return `<section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Financeiro</h3><button class="btn ghost sm" data-go="cobrancas">Abrir cobranças</button></div>
+      <div class="panel-b"><div class="fin-row"><span>A receber no mês <b class="num">${money(bs.aReceberMes)}</b></span><span>Recebido <b class="num">${money(bs.recebidoMes)}</b></span><span class="${bs.vencidoQtd ? "bad-t" : ""}">Em atraso <b class="num">${money(bs.vencidoValor)}</b> (${bs.vencidoQtd})</span><span>${rq ? `<b>${rq}</b> ${rq === 1 ? "lembrete" : "lembretes"} para enviar hoje` : "Nenhum lembrete hoje"}</span></div></div></section>`; })() : ""}
     <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Funil em aberto</h3><button class="btn ghost sm" data-go="pipeline">Abrir pipeline</button></div><div class="panel-b">${railHtml(n, accs)}</div></section>
     <div class="grid g2" style="margin-top:16px">
       <section class="panel"><div class="panel-h"><h3>Para fazer agora</h3><span class="meta">${due.length}</span></div>
@@ -304,7 +311,7 @@ function openAccount(id, prefill) {
   const existing = id ? accountById(id) : null;
   const a = existing || Object.assign({ niche: state.activeNiche, stage: 1, custom: {}, source: "Manual" }, prefill || {});
   const n = getNiche(a.niche) || niche();
-  const tabs = existing ? `<div class="tabs">${[["dados", "Dados"], ["atividades", "Atividades"], ["mensagens", "Mensagens"], ["ia", "Assistente"]].map(([k, l], i) => `<button class="tab ${i ? "" : "on"}" data-tab="${k}">${l}</button>`).join("")}</div>` : "";
+  const tabs = existing ? `<div class="tabs">${[["dados", "Dados"], ["atividades", "Atividades"], ["mensagens", "Mensagens"], ["cobrancas", "Cobranças"], ["ia", "Assistente"]].map(([k, l], i) => `<button class="tab ${i ? "" : "on"}" data-tab="${k}">${l}</button>`).join("")}</div>` : "";
   const stageOpts = n.stages.map((s, i) => `<option value="${i + 1}" ${a.stage === i + 1 ? "selected" : ""}>${i + 1}. ${esc(s.name)} (${s.prob}%)</option>`).join("") + `<option value="0" ${a.stage === 0 ? "selected" : ""}>Perdido</option>`;
   const inp = (k, l, type, extra) => `<div class="field"><label class="f" for="a_${k}">${esc(l)}</label><input class="input" id="a_${k}" data-k="${k}" type="${type || "text"}" value="${esc(a[k] ?? "")}" ${extra || ""}></div>`;
   const sec = t => `<div class="form-sec">${t}</div>`;
@@ -316,7 +323,7 @@ function openAccount(id, prefill) {
       ${inp("name", "Nome", "text", "required")}
       <div class="field"><label class="f" for="a_stage">Fase do funil</label><select class="input" id="a_stage" data-k="stage" data-type="int">${stageOpts}</select></div>
     </div>
-    ${n.b2c ? "" : `${sec("Empresa")}<div class="grid g3">
+    ${n.pf ? "" : `${sec("Empresa")}<div class="grid g3">
       <div class="field"><label class="f" for="a_cnpj">CNPJ</label><div class="row" style="flex-wrap:nowrap;gap:6px"><input class="input" id="a_cnpj" data-k="cnpj" value="${esc(a.cnpj ? fmtCnpj(a.cnpj) : "")}" autocapitalize="characters"><button class="btn" id="btnLookup" type="button" title="Consultar na Receita (BrasilAPI)">${ic("search")}Consultar</button></div><div class="hint" id="lookupMsg"></div></div>
       ${inp("legal_name", "Razão social")}${inp("cnae", "CNAE")}</div>`}
     <div class="grid g3" style="margin-top:12px">
@@ -336,9 +343,9 @@ function openAccount(id, prefill) {
       <div class="field"><label class="f" for="a_competitor">${esc(n.competitorLabel)}</label><input class="input" id="a_competitor" data-k="competitor" list="dlComp" value="${esc(a.competitor || "")}"><datalist id="dlComp">${n.competitors.map(s => `<option value="${esc(s)}">`).join("")}</datalist></div>
       ${inp("source", "Origem do lead")}</div>
     ${n.fields.length ? `${sec("Específico de " + esc(n.name))}<div class="grid g3">${n.fields.map(f => fieldHtml(f, (a.custom || {})[f.key])).join("")}</div>` : ""}
-    ${n.b2c ? `${sec("Consentimento (LGPD)")}<div class="notice">Pessoa física: só cadastre quem pediu contato. Registre a origem e a data do consentimento.</div>
-      <div class="grid g3" style="margin-top:12px">${inp("birth_date", "Data de nascimento", "date")}${inp("consent_source", "Origem do consentimento")}
-      <div class="field"><label class="f">Consentimento</label><label class="check" style="height:36px"><input type="checkbox" id="a_consent" ${a.consent_lgpd ? "checked" : ""}> Autorizou contato${a.consent_at ? " em " + esc(fmtDate(a.consent_at)) : ""}</label></div></div>` : ""}
+    ${n.pf ? `${sec("Consentimento (LGPD)")}<div class="notice">${n.consentRequired ? "Pessoa física: só cadastre quem pediu contato. Registre a origem e a data do consentimento." : "Mensagens sobre o serviço contratado podem ser enviadas a clientes (LGPD, art. 7º, V). Campanhas e promoções, só com a autorização abaixo marcada."}</div>
+      <div class="grid g3" style="margin-top:12px">${n.b2c ? inp("birth_date", "Data de nascimento", "date") : ""}${inp("consent_source", "Origem do consentimento")}
+      <div class="field"><label class="f">Consentimento</label><label class="check" style="height:36px"><input type="checkbox" id="a_consent" ${a.consent_lgpd ? "checked" : ""}> ${n.consentRequired ? "Autorizou contato" : "Autorizou receber campanhas"}${a.consent_at ? " em " + esc(fmtDate(a.consent_at)) : ""}</label></div></div>` : ""}
     <div class="field" id="lostWrap" style="margin-top:12px;${a.stage === 0 ? "" : "display:none"}"><label class="f" for="a_lost_reason">Motivo da perda</label><select class="input" id="a_lost_reason" data-k="lost_reason">${["", ...n.lostReasons].map(r => `<option ${a.lost_reason === r ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></div>
     ${sec("Observações")}
     <div class="field"><label class="f hidden" for="a_notes">Observações</label><textarea class="input" id="a_notes" data-k="notes" placeholder="Contexto, combinados, próximos passos">${esc(a.notes || "")}</textarea></div>
@@ -346,7 +353,7 @@ function openAccount(id, prefill) {
   const titleHtml = existing
     ? `<div class="acc-head"><span class="ws-mark" style="background:${n.color}">${esc(n.mark)}</span><div style="min-width:0"><div class="t">${esc(a.name)}</div><div class="sub">${stageTag(a, n)}${a.city ? `<span>${esc(a.city)}${a.uf ? "/" + esc(a.uf) : ""}</span>` : ""}${accountValue(a) ? `<span class="num">${money(accountValue(a))}</span>` : ""}</div></div></div>`
     : `Adicionar ${esc(n.entity.singular.toLowerCase())}`;
-  const m = openModal({ title: existing ? a.name : "Adicionar", titleHtml, tabs, body: `<div data-pane="dados">${dados}</div>${existing ? `<div data-pane="atividades" class="hidden"></div><div data-pane="mensagens" class="hidden"></div><div data-pane="ia" class="hidden"></div>` : ""}`,
+  const m = openModal({ title: existing ? a.name : "Adicionar", titleHtml, tabs, body: `<div data-pane="dados">${dados}</div>${existing ? `<div data-pane="atividades" class="hidden"></div><div data-pane="mensagens" class="hidden"></div><div data-pane="cobrancas" class="hidden"></div><div data-pane="ia" class="hidden"></div>` : ""}`,
     footer: `${existing ? `<button class="btn danger" data-del>Excluir</button><div class="grow"></div>` : ""}<button class="btn" data-cancel>Cancelar</button><button class="btn pri" data-save>Salvar</button>` });
 
   const collect = () => {
@@ -365,7 +372,7 @@ function openAccount(id, prefill) {
       else if (i.dataset.type === "number") v = v === "" ? null : Number(v);
       out.custom[i.dataset.custom] = v;
     });
-    if (n.b2c) {
+    if (n.pf) {
       const c = $("#a_consent", m).checked;
       out.consent_lgpd = c; out.consent_at = c ? (a.consent_at || nowIso()) : null;
     }
@@ -391,7 +398,7 @@ function openAccount(id, prefill) {
     if (!d.name) { toast("Informe o nome."); $("#a_name", m).focus(); return null; }
     if (d.cnpj && !isValidCnpj(d.cnpj)) { toast("CNPJ inválido. Corrija ou deixe em branco."); return null; }
     if (d.cnpj) { const dup = state.accounts.find(x => x.niche === d.niche && x.cnpj === d.cnpj && x.id !== d.id); if (dup) { toast("Já existe neste nicho: " + dup.name); return null; } }
-    if (n.b2c && !d.consent_lgpd) { toast("Sem consentimento registrado não dá para cadastrar pessoa física."); return null; }
+    if (n.consentRequired && !d.consent_lgpd) { toast("Sem consentimento registrado não dá para cadastrar pessoa física."); return null; }
     if (d.stage === 0 && !d.lost_reason) { toast("Informe o motivo da perda."); return null; }
     const prevStage = existing ? existing.stage : null;
     const stage = d.stage; delete d.stage;
@@ -420,6 +427,7 @@ function openAccount(id, prefill) {
     if (t.dataset.tab === "atividades") paneActivities(m, a);
     if (t.dataset.tab === "mensagens") paneMessages(m, a, n);
     if (t.dataset.tab === "ia") paneAgent(m, a, n);
+    if (t.dataset.tab === "cobrancas") paneCharges(m, a, ctx);
   });
 }
 
@@ -705,11 +713,15 @@ function init() {
   });
   sync.onChange((s, err) => { setSync(s, err); if (s === "online") render(); });
   setSync("local");
-  const VIEWS = ["hoje", "contas", "pipeline", "agenda", "prospeccao", "playbook", "relatorios", "nichos", "config"];
+  const VIEWS = ["hoje", "contas", "pipeline", "agenda", "prospeccao", "campanhas", "cobrancas", "playbook", "relatorios", "nichos", "config"];
   const h = (location.hash || "").slice(1);
   if (VIEWS.includes(h)) view = h;
   window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== view) switchView(v); });
+  const got = drainCaptureInbox();
   render();
+  if (got) toast(got + (got === 1 ? " novo lead chegou" : " novos leads chegaram") + " pelas campanhas.");
+  // Modo local: a página de captura aberta em outra aba grava no mesmo navegador.
+  window.addEventListener("storage", e => { if (e.key === "m14_capture_inbox" && e.newValue) { const k = drainCaptureInbox(); if (k) { render(); toast(k + (k === 1 ? " novo lead" : " novos leads") + " no funil."); } } });
   sync.restore();
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
   window.M14 = { state, render, ctx }; // apoio a testes e depuração

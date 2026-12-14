@@ -353,6 +353,154 @@ export const NICHES = [
     agentPrompt: "Você apoia um vendedor que atende consumidores finais que se cadastraram voluntariamente. Seja cordial, breve e respeite LGPD: só contato com consentimento e opção de descadastro."
   },
   {
+    id: "escola",
+    mark: "Es",
+    name: "Escola: captação e mensalidades",
+    color: "#2563EB",
+    tagline: "Para a escola usar: interessados, visitas, matrículas, alunos e mensalidades.",
+    offer: "ensino com acompanhamento próximo das famílias",
+    entity: { singular: "Família", plural: "Famílias" },
+    pf: true,
+    consentRequired: false,
+    modules: ["campanhas", "cobrancas"],
+    personas: ["Responsável financeiro", "Responsável pedagógico", "Mãe", "Pai", "Outro responsável"],
+    segments: ["Educação infantil", "Ensino fundamental I", "Ensino fundamental II", "Ensino médio", "Curso livre", "Reforço / contraturno"],
+    value: { qtyLabel: "Nº de alunos (filhos)", unitLabel: "Mensalidade por aluno (R$)", resultLabel: "Mensalidade total" },
+    competitorLabel: "Escola atual",
+    competitors: ["Primeira escola", "Escola particular", "Escola pública", "Outra"],
+    fields: [
+      { key: "aluno", label: "Nome do aluno", type: "text" },
+      { key: "serie", label: "Série / turma pretendida", type: "text", placeholder: "Ex.: 1º ano EF" },
+      { key: "turno", label: "Turno", type: "select", options: ["Não informado", "Manhã", "Tarde", "Integral"] },
+      { key: "ano_letivo", label: "Ano letivo", type: "text", placeholder: "2027" },
+      { key: "status_aluno", label: "Situação do aluno", type: "select", options: ["Interessado", "Matriculado", "Rematriculado", "Transferido", "Concluiu"] },
+      { key: "pagador_doc", label: "CPF do responsável financeiro (só para emitir boleto)", type: "text" }
+    ],
+    stages: [
+      { name: "Novo interessado", prob: 10, color: "#3B6FD8" },
+      { name: "Contato feito", prob: 20, color: "#0E8FA8" },
+      { name: "Visita agendada", prob: 40, color: "#7352C7" },
+      { name: "Proposta enviada", prob: 60, color: "#D23F3F" },
+      { name: "Matrícula em andamento", prob: 80, color: "#B8459B" },
+      { name: "Matriculado", prob: 100, color: "#22955A" }
+    ],
+    cnaes: [],
+    waTemplates: [
+      { id: "wa-abertura", name: "Resposta ao interessado", text: "Olá, {contato}! Aqui é {vendedor}, da {empresa_vendedor}. Recebemos seu interesse e vamos adorar apresentar a escola. Qual a série do seu filho(a) para 2027? Posso já sugerir dois horários de visita?" },
+      { id: "wa-followup", name: "Convite para visita", text: "Oi, {contato}! Temos horários de visita nesta semana, com tour pela escola e conversa com a coordenação. Fica melhor terça às 9h ou quinta às 15h?" },
+      { id: "wa-confirma", name: "Confirmação da visita (D-1)", text: "Oi, {contato}! Passando para confirmar sua visita amanhã na {empresa_vendedor}. Se precisar remarcar, é só responder aqui." },
+      { id: "wa-pos-visita", name: "Pós-visita", text: "{contato}, obrigado pela visita! Ficou alguma dúvida sobre a proposta pedagógica, horários ou valores? Posso te enviar a ficha de matrícula por aqui." },
+      { id: "wa-rematricula", name: "Rematrícula", text: "Olá, {contato}! O período de rematrícula para o próximo ano começou. Quer que eu já reserve a vaga e te envie o contrato?" }
+    ],
+    cadence: [
+      { day: 0, channel: "WhatsApp", title: "Responder o interessado em até 1 hora" },
+      { day: 1, channel: "Ligação", title: "Ligar e oferecer horário de visita" },
+      { day: 3, channel: "WhatsApp", title: "Reforçar convite para visita" },
+      { day: 7, channel: "WhatsApp", title: "Último toque antes de pausar" }
+    ],
+    discovery: [
+      "Para qual série e turno vocês procuram vaga?",
+      "O que é mais importante para vocês na escolha da escola?",
+      "Quando pretendem decidir a matrícula?",
+      "Quem participa da decisão e quem cuida da parte financeira?",
+      "Como o seu filho(a) está na escola atual?"
+    ],
+    objections: [
+      { q: "A mensalidade está acima do que planejamos.", a: "Entendo. Posso mostrar o que está incluso e as condições de pagamento disponíveis? Às vezes a comparação muda quando a gente coloca material, horário estendido e atividades lado a lado." },
+      { q: "Vamos visitar outras escolas antes.", a: "Faz todo sentido. Para comparar com calma, quer que eu envie um resumo da nossa proposta e reserve um segundo horário para tirarem dúvidas?" },
+      ...OBJ_BASE
+    ],
+    lostReasons: ["Valor", "Distância", "Escolheu outra escola", "Sem vaga na série/turno", "Sem resposta", "Adiou a decisão", "Outro"],
+    notes: [
+      "Lei 9.870/1999, art. 6º: a escola não pode suspender provas, reter documentos ou aplicar penalidade pedagógica por inadimplência. Cobrança é assunto só com o responsável financeiro.",
+      "Os dados de crianças exigem cuidado redobrado (LGPD, art. 14): colete o mínimo e só com o responsável.",
+      "Captação: responda o interessado no mesmo dia. A visita é a etapa que mais pesa na decisão."
+    ],
+    catalog: [
+      { name: "Mensalidade", price: 0 },
+      { name: "Taxa de matrícula", price: 0 },
+      { name: "Material didático", price: 0 },
+      { name: "Uniforme", price: 0 },
+      { name: "Atividade extracurricular", price: 0 }
+    ],
+    agentPrompt: "Você apoia a equipe de uma escola particular na captação de alunos e na relação com as famílias. Seja acolhedor, claro e nunca pressione. Respeite a LGPD (dados de crianças) e a Lei 9.870/1999 em temas de cobrança."
+  },
+  {
+    id: "reparos",
+    mark: "Rp",
+    name: "Reparos e manutenção residencial",
+    color: "#0F766E",
+    tagline: "Para a empresa de serviços usar: pedidos, orçamentos, agenda de visitas, cobranças e produtos.",
+    offer: "reparos e manutenção residencial com hora marcada",
+    entity: { singular: "Cliente", plural: "Clientes" },
+    pf: true,
+    consentRequired: false,
+    modules: ["campanhas", "cobrancas"],
+    personas: ["Morador(a)", "Proprietário(a)", "Síndico(a)", "Administradora", "Inquilino(a)"],
+    segments: ["Elétrica", "Hidráulica", "Pintura", "Montagem de móveis", "Instalações", "Pequenas reformas", "Manutenção preventiva", "Ar-condicionado"],
+    value: { qtyLabel: "Nº de serviços", unitLabel: "Valor por serviço (R$)", resultLabel: "Valor dos serviços" },
+    competitorLabel: "Como resolvia antes",
+    competitors: ["Primeira vez", "Profissional autônomo", "App de serviços", "Outra empresa", "Outro"],
+    fields: [
+      { key: "bairro", label: "Bairro", type: "text" },
+      { key: "tipo_imovel", label: "Tipo de imóvel", type: "select", options: ["Não informado", "Apartamento", "Casa", "Comercial", "Condomínio (área comum)"] },
+      { key: "servico", label: "Serviço pedido", type: "text", placeholder: "Ex.: trocar resistência do chuveiro" },
+      { key: "data_servico", label: "Data do serviço", type: "date" },
+      { key: "periodo", label: "Período", type: "select", options: ["A combinar", "Manhã", "Tarde", "Noite"] },
+      { key: "garantia_ate", label: "Garantia até", type: "date" },
+      { key: "proxima_preventiva", label: "Próxima manutenção preventiva", type: "date" },
+      { key: "pagador_doc", label: "CPF/CNPJ do pagador (só para emitir boleto)", type: "text" }
+    ],
+    stages: [
+      { name: "Novo pedido", prob: 10, color: "#3B6FD8" },
+      { name: "Contato feito", prob: 25, color: "#0E8FA8" },
+      { name: "Visita agendada", prob: 40, color: "#7352C7" },
+      { name: "Orçamento enviado", prob: 60, color: "#D23F3F" },
+      { name: "Serviço agendado", prob: 85, color: "#B8459B" },
+      { name: "Concluído", prob: 100, color: "#22955A" }
+    ],
+    cnaes: [],
+    waTemplates: [
+      { id: "wa-abertura", name: "Resposta ao pedido", text: "Olá, {contato}! Aqui é {vendedor}, da {empresa_vendedor}. Recebemos seu pedido. Pode me mandar uma foto do que precisa ser feito e o seu bairro? Assim já te passo uma estimativa e um horário." },
+      { id: "wa-followup", name: "Retomar orçamento", text: "Oi, {contato}! Conseguiu ver o orçamento? Tenho horário disponível nesta semana. Quer que eu reserve?" },
+      { id: "wa-confirma", name: "Confirmação do serviço (D-1)", text: "Oi, {contato}! Confirmando o serviço amanhã. O técnico chega no período combinado e avisa por aqui quando estiver a caminho." },
+      { id: "wa-pos", name: "Pós-serviço e avaliação", text: "{contato}, o serviço ficou como você esperava? Se puder, deixe sua avaliação. Isso ajuda muito a nossa empresa. Qualquer ajuste dentro da garantia é só chamar." },
+      { id: "wa-preventiva", name: "Lembrete de manutenção preventiva", text: "Olá, {contato}! Está chegando a época da manutenção preventiva que combinamos. Quer agendar um horário?" }
+    ],
+    cadence: [
+      { day: 0, channel: "WhatsApp", title: "Responder o pedido e pedir fotos" },
+      { day: 1, channel: "WhatsApp", title: "Enviar orçamento ou agendar visita" },
+      { day: 3, channel: "Ligação", title: "Retomar orçamento" },
+      { day: 30, channel: "WhatsApp", title: "Pós-serviço: avaliação e próxima necessidade" }
+    ],
+    discovery: [
+      "O que precisa ser feito? Pode mandar uma foto ou vídeo?",
+      "Em qual bairro fica o imóvel?",
+      "Para quando você precisa?",
+      "Já tem o material ou prefere que a gente leve?",
+      "Tem mais alguma coisa na casa que você gostaria de resolver na mesma visita?"
+    ],
+    objections: [
+      { q: "Achei caro.", a: "Entendo. O valor inclui garantia do serviço e o técnico com hora marcada. Se quiser, aproveitamos a visita para resolver outro item e diluir o deslocamento." },
+      { q: "Vou ver com outro profissional.", a: "Fique à vontade. Se ajudar na comparação, te mando por escrito o que está incluso e o prazo de garantia." },
+      ...OBJ_BASE
+    ],
+    lostReasons: ["Preço", "Fechou com outro", "Sem resposta", "Resolveu sozinho", "Fora da área de atendimento", "Adiou", "Outro"],
+    notes: [
+      "Clientes da sua carteira podem receber mensagens sobre o serviço contratado (LGPD, art. 7º, V). Promoções e campanhas, só para quem autorizou.",
+      "Cliente atendido vira recorrência: agende a próxima preventiva e peça avaliação logo após o serviço.",
+      "Peça fotos antes da visita: o orçamento sai mais rápido e evita deslocamento perdido."
+    ],
+    catalog: [
+      { name: "Visita técnica / orçamento", price: 0 },
+      { name: "Hora técnica", price: 0 },
+      { name: "Instalação", price: 0 },
+      { name: "Material / produto", price: 0 },
+      { name: "Manutenção preventiva", price: 0 }
+    ],
+    agentPrompt: "Você apoia uma empresa de reparos e manutenção residencial. Seja objetivo, cordial e transmita confiança: hora marcada, garantia e transparência no orçamento. Nunca invente preços ou prazos."
+  },
+  {
     id: "personalizado",
     mark: "Np",
     name: "Nicho personalizado",
@@ -391,6 +539,9 @@ export function hydrateNiche(n) {
   out.objections = Array.isArray(n.objections) ? n.objections : [];
   out.discovery = Array.isArray(n.discovery) ? n.discovery : [];
   out.notes = Array.isArray(n.notes) ? n.notes : [];
+  out.pf = !!(n.pf || n.b2c);                       // pessoa física: sem bloco de CNPJ
+  out.consentRequired = n.consentRequired === undefined ? !!n.b2c : !!n.consentRequired; // base de marketing exige opt-in
+  out.catalog = Array.isArray(n.catalog) ? n.catalog : [];
   out.lostReasons = Array.isArray(n.lostReasons) && n.lostReasons.length ? n.lostReasons : ["Preço", "Ficou com o concorrente", "Sem orçamento", "Sem resposta", "Timing", "Não era o perfil", "Outro"];
   return out;
 }

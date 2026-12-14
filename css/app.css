@@ -330,3 +330,17 @@ details.obj p { margin: 8px 0 0 22px; color: var(--ink-2); line-height: 1.55; ma
 .li a.t:hover { text-decoration: underline; }
 .li input[type=checkbox] { flex: none; }
 @media (max-width: 600px) { .crumb > span, .crumb > .ico { display: none; } }
+
+/* ---------- campanhas e cobranças ---------- */
+.nowrap { white-space: nowrap; }
+.bad-t { color: var(--bad); }
+.panel .tbl-wrap { border: 0; border-radius: 0; background: transparent; }
+.tbl td .icon-btn + .icon-btn, .tbl td .icon-btn + .btn, .tbl td .btn + .icon-btn, .tbl td .btn + .btn { margin-left: 4px; }
+.tbl td.nowrap { vertical-align: middle; }
+.fin-row { display: flex; flex-wrap: wrap; gap: 10px 28px; font-size: 13.5px; color: var(--ink-2); }
+.fin-row b { color: var(--ink); font-weight: 600; }
+.fin-row .bad-t b { color: var(--bad); }
+.panel-h.wrap { flex-wrap: wrap; gap: 8px; }
+.panel-h.wrap > .row { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.panel-h.wrap .seg { max-width: 100%; overflow-x: auto; }
+@media (max-width: 640px) { .panel-h.wrap #bgQ { width: 100% !important; } .panel-h.wrap > .row { width: 100%; } }

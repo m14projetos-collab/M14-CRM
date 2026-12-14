@@ -35,3 +35,11 @@ scripts/prospectar_receita.py  lista grátis da Receita
 ```
 
 Sem etapa de build. Para rodar local: `python3 -m http.server` na pasta e abrir http://localhost:8000.
+
+## Campanhas e cobranças (dez/2026)
+
+- **Campanhas:** página de captura pública (`captura.html`) com aceite LGPD, links com UTM por canal, importação de leads do Meta Lead Ads/Google Forms e CPL/CAC por campanha. Os leads entram na 1ª fase do Kanban com a cadência criada.
+- **Cobranças:** mensalidades (parcelas), cobranças avulsas, Pix copia e cola com valor, link de pagamento, régua de lembretes pelo WhatsApp em 1 clique, baixa manual com NFS-e.
+- **Nichos novos:** Escola (captação e mensalidades) e Reparos residenciais.
+- Banco: rode `supabase/migracao_02_campanhas_cobrancas.sql` depois do `schema.sql`.
+- Plano completo e decisões: `docs/plano-m14-plataforma.md`. Pagamentos automáticos (Asaas): `docs/pagamentos.md`.
