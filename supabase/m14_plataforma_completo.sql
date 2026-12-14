@@ -1,0 +1,1148 @@
+-- M14 Plataforma — SQL COMPLETO (gerado por scripts/montar_sql.sh; não edite à mão).
+set client_min_messages = warning;
+-- Cole tudo no SQL Editor de um projeto Supabase NOVO e clique em Run. Pode rodar de novo sem estragar nada.
+
+-- >>>>> supabase/migrations/20261214000100_base.sql
+-- =============================================================================
+-- M14 CRM — schema do Supabase (PostgreSQL). Idempotente: pode rodar mais de uma vez.
+-- Segurança desde o início: cada usuário logado só lê e escreve as próprias linhas (RLS).
+-- Tabelas com prefixo m14_ para conviver com outros sistemas no mesmo projeto sem conflito.
+-- Cole no SQL Editor do Supabase e clique em Run.
+-- =============================================================================
+
+create extension if not exists "pgcrypto";
+
+-- 1. CONTAS / LEADS (uma linha por empresa ou lead, de qualquer nicho)
+create table if not exists public.m14_accounts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  niche text not null,
+  name text not null,
+  legal_name text,
+  cnpj text,
+  cnae text,
+  segment text,
+  city text,
+  uf text,
+  address text,
+  phone text,
+  email text,
+  website text,
+  instagram text,
+  contact_name text,
+  contact_role text,
+  stage integer not null default 1 check (stage between 0 and 6),   -- 0 = perdido, 1..6 = fases do funil do nicho
+  qty numeric(14,2) not null default 0,
+  unit_value numeric(14,2) not null default 0,
+  competitor text,
+  source text,
+  tags text,
+  notes text,
+  custom jsonb not null default '{}'::jsonb,                          -- campos próprios do nicho
+  lost_reason text,
+  -- Só para leads pessoa física (nicho "base própria"): consentimento LGPD
+  consent_lgpd boolean,
+  consent_at timestamptz,
+  consent_source text,
+  birth_date date,
+  won_at timestamptz,
+  lost_at timestamptz,
+  last_touch_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists m14_accounts_user_niche_idx on public.m14_accounts(user_id, niche);
+create unique index if not exists m14_accounts_user_niche_cnpj_uq on public.m14_accounts(user_id, niche, cnpj) where cnpj is not null and cnpj <> '';
+
+-- 2. ATIVIDADES (tarefas, notas, ligações, mensagens, mudanças de fase)
+create table if not exists public.m14_activities (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  account_id uuid not null references public.m14_accounts(id) on delete cascade,
+  niche text,
+  kind text not null default 'task' check (kind in ('task','note','call','whatsapp','email','meeting','stage')),
+  title text not null,
+  due_date date,
+  done_at timestamptz,
+  channel text,
+  notes text,
+  created_at timestamptz not null default now()
+);
+create index if not exists m14_activities_account_idx on public.m14_activities(account_id);
+create index if not exists m14_activities_open_idx on public.m14_activities(user_id, due_date) where kind = 'task' and done_at is null;
+
+-- 3. CONFIGURAÇÃO DE NICHOS (edições do Estúdio de nichos e nichos personalizados)
+create table if not exists public.m14_niche_configs (
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  niche_id text not null,
+  is_custom boolean not null default false,
+  config jsonb not null,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, niche_id)
+);
+
+-- 4. updated_at automático
+create or replace function public.m14_set_updated_at()
+returns trigger language plpgsql set search_path = '' as $$
+begin new.updated_at = now(); return new; end; $$;
+
+drop trigger if exists m14_accounts_updated on public.m14_accounts;
+create trigger m14_accounts_updated before update on public.m14_accounts
+  for each row execute function public.m14_set_updated_at();
+drop trigger if exists m14_niche_configs_updated on public.m14_niche_configs;
+create trigger m14_niche_configs_updated before update on public.m14_niche_configs
+  for each row execute function public.m14_set_updated_at();
+
+-- 5. RLS: dono da linha, e só usuário logado (nada para anon)
+alter table public.m14_accounts enable row level security;
+alter table public.m14_activities enable row level security;
+alter table public.m14_niche_configs enable row level security;
+
+drop policy if exists "m14 owner accounts" on public.m14_accounts;
+create policy "m14 owner accounts" on public.m14_accounts for all to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+drop policy if exists "m14 owner activities" on public.m14_activities;
+create policy "m14 owner activities" on public.m14_activities for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (
+    user_id = (select auth.uid())
+    and exists (select 1 from public.m14_accounts a where a.id = account_id and a.user_id = (select auth.uid()))
+  );
+
+drop policy if exists "m14 owner niche configs" on public.m14_niche_configs;
+create policy "m14 owner niche configs" on public.m14_niche_configs for all to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+revoke all on public.m14_accounts, public.m14_activities, public.m14_niche_configs from anon;
+grant select, insert, update, delete on public.m14_accounts, public.m14_activities, public.m14_niche_configs to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- >>>>> supabase/migrations/20261214000200_campanhas_cobrancas.sql
+-- =============================================================================
+-- M14 CRM — Migração 02: campanhas de captação, cobranças e captura pública de leads.
+-- Rode DEPOIS do schema.sql. Idempotente: pode rodar mais de uma vez.
+-- Cria só objetos com prefixo m14_ (não toca em outras tabelas do projeto).
+-- Segurança:
+--   * m14_campaigns e m14_charges: cada usuário só vê e altera as próprias linhas (RLS).
+--   * m14_capture_lead: única porta pública (anon). Só grava se o token da campanha for válido,
+--     a campanha estiver ativa e o lead tiver aceitado o contato (LGPD). Limite de volume por campanha.
+--   * m14_payment_events: só o servidor (Edge Function com service role) escreve. Ninguém lê pelo app.
+-- =============================================================================
+
+-- 1. CAMPANHAS
+create table if not exists public.m14_campaigns (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  niche text not null,
+  name text not null check (length(name) between 1 and 160),
+  channel text,
+  status text not null default 'ativa' check (status in ('ativa','pausada')),
+  start_date date,
+  end_date date,
+  budget numeric(14,2) not null default 0 check (budget >= 0),
+  token text not null unique check (length(token) >= 24),
+  page jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists m14_campaigns_user_idx on public.m14_campaigns(user_id, niche);
+
+-- 2. COBRANÇAS (avulsas e parcelas de mensalidade: series_id agrupa as parcelas)
+create table if not exists public.m14_charges (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  account_id uuid not null references public.m14_accounts(id) on delete cascade,
+  niche text,
+  series_id uuid,
+  installment integer,
+  installments integer,
+  description text not null check (length(description) between 1 and 200),
+  amount numeric(14,2) not null check (amount > 0),
+  due_date date not null,
+  status text not null default 'aberta' check (status in ('aberta','paga','cancelada')),
+  method text,
+  payment_url text check (payment_url is null or payment_url = '' or payment_url ~* '^https://'),
+  provider text not null default 'manual',
+  provider_id text,
+  paid_at timestamptz,
+  paid_amount numeric(14,2),
+  nfse_number text,
+  reminders jsonb not null default '[]'::jsonb,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists m14_charges_user_due_idx on public.m14_charges(user_id, due_date);
+create index if not exists m14_charges_account_idx on public.m14_charges(account_id);
+create unique index if not exists m14_charges_provider_uq on public.m14_charges(provider, provider_id) where provider_id is not null and provider_id <> '';
+
+-- 3. EVENTOS DE PAGAMENTO (idempotência do webhook do provedor)
+create table if not exists public.m14_payment_events (
+  id text primary key,                -- id do evento enviado pelo provedor
+  provider text not null,
+  event text,
+  payload jsonb not null,
+  received_at timestamptz not null default now()
+);
+
+-- 4. updated_at automático
+drop trigger if exists m14_campaigns_updated on public.m14_campaigns;
+create trigger m14_campaigns_updated before update on public.m14_campaigns for each row execute function public.m14_set_updated_at();
+drop trigger if exists m14_charges_updated on public.m14_charges;
+create trigger m14_charges_updated before update on public.m14_charges for each row execute function public.m14_set_updated_at();
+
+-- 5. RLS
+alter table public.m14_campaigns enable row level security;
+alter table public.m14_charges enable row level security;
+alter table public.m14_payment_events enable row level security;   -- sem políticas: só service role
+
+drop policy if exists "m14 owner campaigns" on public.m14_campaigns;
+create policy "m14 owner campaigns" on public.m14_campaigns for all to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+drop policy if exists "m14 owner charges" on public.m14_charges;
+create policy "m14 owner charges" on public.m14_charges for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (
+    user_id = (select auth.uid())
+    and exists (select 1 from public.m14_accounts a where a.id = account_id and a.user_id = (select auth.uid()))
+  );
+
+revoke all on public.m14_campaigns, public.m14_charges, public.m14_payment_events from anon;
+revoke all on public.m14_payment_events from authenticated;
+grant select, insert, update, delete on public.m14_campaigns, public.m14_charges to authenticated;
+
+-- 6. CAPTURA PÚBLICA DE LEADS (chamada pela página captura.html com a chave pública)
+create or replace function public.m14_capture_lead(p_token text, p_lead jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c public.m14_campaigns%rowtype;
+  v_name text := btrim(coalesce(p_lead->>'name', ''));
+  v_phone text := left(btrim(coalesce(p_lead->>'phone', '')), 20);
+  v_digits text := regexp_replace(coalesce(p_lead->>'phone', ''), '\D', '', 'g');
+  v_email text := lower(left(btrim(coalesce(p_lead->>'email', '')), 160));
+  v_extra text := left(btrim(coalesce(p_lead->>'extra', '')), 500);
+  v_key text := coalesce(p_lead->>'extra_key', '');
+  v_custom jsonb;
+  v_dup uuid;
+  v_acc uuid;
+begin
+  if p_token is null or length(p_token) < 24 then
+    raise exception 'campanha invalida' using errcode = '22023';
+  end if;
+  select * into c from public.m14_campaigns
+   where token = p_token and status = 'ativa' and (end_date is null or end_date >= current_date);
+  if not found then
+    raise exception 'campanha invalida ou encerrada' using errcode = '22023';
+  end if;
+  if coalesce((p_lead->>'consent')::boolean, false) is not true then
+    raise exception 'consentimento obrigatorio' using errcode = '22023';
+  end if;
+  if length(v_name) < 2 or length(v_name) > 120 then
+    raise exception 'nome invalido' using errcode = '22023';
+  end if;
+  if length(v_digits) < 10 or length(v_digits) > 13 then
+    raise exception 'telefone invalido' using errcode = '22023';
+  end if;
+  if v_email <> '' and v_email !~ '^[^\s@]+@[^\s@]+\.[^\s@]{2,}$' then
+    v_email := '';
+  end if;
+  -- limite simples contra abuso: até 60 cadastros por campanha a cada 10 minutos
+  if (select count(*) from public.m14_accounts a
+       where a.user_id = c.user_id and a.custom->>'_campaign' = c.id::text and a.created_at > now() - interval '10 minutes') >= 60 then
+    raise exception 'muitos cadastros, tente mais tarde' using errcode = '54000';
+  end if;
+
+  -- duplicado (mesmo telefone no nicho do dono): registra nota e não cria outro card
+  select a.id into v_dup from public.m14_accounts a
+   where a.user_id = c.user_id and a.niche = c.niche
+     and right(regexp_replace(coalesce(a.phone, ''), '\D', '', 'g'), 9) = right(v_digits, 9)
+   limit 1;
+  if v_dup is not null then
+    insert into public.m14_activities (user_id, account_id, niche, kind, title, notes, done_at)
+    values (c.user_id, v_dup, c.niche, 'note', left('Novo cadastro pela campanha ' || c.name, 200), nullif(v_extra, ''), now());
+    return jsonb_build_object('status', 'duplicado');
+  end if;
+
+  v_custom := jsonb_build_object('_campaign', c.id::text);
+  if v_extra <> '' and v_key ~ '^[a-z][a-z0-9_]{0,39}$' then
+    v_custom := v_custom || jsonb_build_object(v_key, v_extra);
+  end if;
+  if jsonb_typeof(p_lead->'utm') = 'object' then
+    v_custom := v_custom || jsonb_build_object('_utm', (
+      select coalesce(jsonb_object_agg(k, left(v, 80)), '{}'::jsonb)
+        from jsonb_each_text(p_lead->'utm') as t(k, v)
+       where k in ('utm_source','utm_medium','utm_campaign','utm_content','utm_term')));
+  end if;
+
+  insert into public.m14_accounts (user_id, niche, name, phone, email, stage, source, notes, custom, consent_lgpd, consent_at, consent_source)
+  values (c.user_id, c.niche, v_name, v_phone, nullif(v_email, ''), 1, left('Campanha: ' || c.name, 200),
+          case when v_key !~ '^[a-z][a-z0-9_]{0,39}$' or v_key = 'interesse' then nullif(v_extra, '') else null end,
+          v_custom, true, now(), left('Página de captura (' || c.name || ')', 200))
+  returning id into v_acc;
+
+  insert into public.m14_activities (user_id, account_id, niche, kind, title, due_date, channel)
+  values (c.user_id, v_acc, c.niche, 'task', 'Responder o lead da campanha', current_date, 'WhatsApp');
+
+  return jsonb_build_object('status', 'ok');
+end;
+$$;
+
+revoke all on function public.m14_capture_lead(text, jsonb) from public;
+grant execute on function public.m14_capture_lead(text, jsonb) to anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- >>>>> supabase/migrations/20261214000300_multiempresa.sql
+-- =============================================================================
+-- M14 Plataforma — Migração 03: MULTIEMPRESA (um banco, várias empresas clientes).
+-- Ordem no projeto novo: 1) schema.sql  2) migracao_02_campanhas_cobrancas.sql  3) este arquivo.
+-- Idempotente: pode rodar mais de uma vez.
+--
+-- O que muda:
+--   * m14_orgs (empresas clientes) e m14_members (quem é de qual empresa, com papel).
+--   * Todas as tabelas m14_ ganham org_id. A RLS deixa de ser "dono da linha" e passa a ser
+--     "membro da empresa": quem é da Redilar vê só a Redilar; quem é da escola vê só a escola.
+--   * O app não precisa mandar org_id: um gatilho preenche com a empresa do usuário
+--     (ou a da conta, para atividades e cobranças; ou a da campanha, para leads capturados).
+--   * Empresa com active = false fica bloqueada (ex.: cliente que cancelou o contrato).
+--   * Excluir um usuário NÃO apaga mais os dados da empresa (user_id vira "criado por").
+--   * Empresas e membros são criados por você no SQL Editor (funções no fim do arquivo).
+--     O app não cria empresa sozinho: usuário sem empresa não grava nada.
+-- =============================================================================
+
+-- 1. EMPRESAS E MEMBROS
+create table if not exists public.m14_orgs (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (length(name) between 2 and 120),
+  slug text unique check (slug is null or slug ~ '^[a-z0-9][a-z0-9-]{1,40}$'),
+  plan text not null default 'piloto',
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.m14_members (
+  org_id uuid not null references public.m14_orgs(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  role text not null default 'member' check (role in ('owner','admin','member')),
+  created_at timestamptz not null default now(),
+  primary key (org_id, user_id)
+);
+create index if not exists m14_members_user_idx on public.m14_members(user_id);
+
+drop trigger if exists m14_orgs_updated on public.m14_orgs;
+create trigger m14_orgs_updated before update on public.m14_orgs for each row execute function public.m14_set_updated_at();
+
+-- 2. FUNÇÕES DE APOIO (security definer: leem membros sem depender da RLS; search_path vazio)
+create or replace function public.m14_is_member(p_org uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.m14_members m join public.m14_orgs o on o.id = m.org_id
+     where m.org_id = p_org and m.user_id = (select auth.uid()) and o.active);
+$$;
+
+create or replace function public.m14_is_admin(p_org uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.m14_members m join public.m14_orgs o on o.id = m.org_id
+     where m.org_id = p_org and m.user_id = (select auth.uid()) and o.active and m.role in ('owner','admin'));
+$$;
+
+-- empresa padrão de um usuário: a mais antiga em que ele é membro (uma empresa por login nesta fase)
+create or replace function public.m14_default_org(p_user uuid)
+returns uuid language sql stable security definer set search_path = '' as $$
+  select m.org_id from public.m14_members m join public.m14_orgs o on o.id = m.org_id
+   where m.user_id = p_user and o.active
+   order by m.created_at, m.org_id limit 1;
+$$;
+
+revoke all on function public.m14_is_member(uuid), public.m14_is_admin(uuid), public.m14_default_org(uuid) from public, anon;
+grant execute on function public.m14_is_member(uuid), public.m14_is_admin(uuid), public.m14_default_org(uuid) to authenticated;
+
+-- 3. org_id EM TODAS AS TABELAS + user_id vira "criado por" (sem apagar dados ao excluir usuário)
+alter table public.m14_accounts      add column if not exists org_id uuid references public.m14_orgs(id) on delete cascade;
+alter table public.m14_activities    add column if not exists org_id uuid references public.m14_orgs(id) on delete cascade;
+alter table public.m14_niche_configs add column if not exists org_id uuid references public.m14_orgs(id) on delete cascade;
+alter table public.m14_campaigns     add column if not exists org_id uuid references public.m14_orgs(id) on delete cascade;
+alter table public.m14_charges       add column if not exists org_id uuid references public.m14_orgs(id) on delete cascade;
+alter table public.m14_payment_events add column if not exists org_id uuid references public.m14_orgs(id) on delete set null;
+
+do $$
+declare r record;
+begin
+  -- troca "on delete cascade" do user_id por "on delete set null"
+  for r in
+    select c.conrelid::regclass as tbl, c.conname
+      from pg_constraint c
+      join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
+     where c.contype = 'f' and c.confrelid = 'auth.users'::regclass and a.attname = 'user_id'
+       and c.conrelid::regclass::text in ('m14_accounts','m14_activities','m14_niche_configs','m14_campaigns','m14_charges',
+                                          'public.m14_accounts','public.m14_activities','public.m14_niche_configs','public.m14_campaigns','public.m14_charges')
+       and c.confdeltype = 'c'
+  loop
+    execute format('alter table %s drop constraint %I', r.tbl, r.conname);
+    execute format('alter table %s add constraint %I foreign key (user_id) references auth.users(id) on delete set null', r.tbl, r.conname);
+  end loop;
+end $$;
+
+-- 4. DADOS QUE JÁ EXISTEM (projeto novo: nada a fazer). Cada usuário antigo vira dono de uma empresa própria.
+do $$
+declare u record; v_org uuid;
+begin
+  for u in
+    select distinct x.user_id from (
+      select user_id from public.m14_accounts where org_id is null union
+      select user_id from public.m14_activities where org_id is null union
+      select user_id from public.m14_niche_configs where org_id is null union
+      select user_id from public.m14_campaigns where org_id is null union
+      select user_id from public.m14_charges where org_id is null) x
+     where x.user_id is not null
+  loop
+    v_org := public.m14_default_org(u.user_id);
+    if v_org is null then
+      insert into public.m14_orgs (name)
+      values (left('Empresa de ' || coalesce((select email from auth.users where id = u.user_id), u.user_id::text), 120))
+      returning id into v_org;
+      insert into public.m14_members (org_id, user_id, role) values (v_org, u.user_id, 'owner') on conflict do nothing;
+    end if;
+    update public.m14_accounts      set org_id = v_org where user_id = u.user_id and org_id is null;
+    update public.m14_niche_configs set org_id = v_org where user_id = u.user_id and org_id is null;
+    update public.m14_campaigns     set org_id = v_org where user_id = u.user_id and org_id is null;
+  end loop;
+  update public.m14_activities t set org_id = a.org_id from public.m14_accounts a where t.account_id = a.id and t.org_id is null;
+  update public.m14_charges t    set org_id = a.org_id from public.m14_accounts a where t.account_id = a.id and t.org_id is null;
+end $$;
+
+alter table public.m14_accounts      alter column org_id set not null;
+alter table public.m14_activities    alter column org_id set not null;
+alter table public.m14_niche_configs alter column org_id set not null;
+alter table public.m14_campaigns     alter column org_id set not null;
+alter table public.m14_charges       alter column org_id set not null;
+
+-- configuração de nicho passa a ser da empresa (todos da equipe veem o mesmo funil)
+do $$
+begin
+  if exists (select 1 from pg_constraint where conrelid = 'public.m14_niche_configs'::regclass and contype = 'p'
+              and conname = 'm14_niche_configs_pkey'
+              and (select array_agg(attname::text order by attname) from pg_attribute
+                    where attrelid = conrelid and attnum = any (conkey)) = array['niche_id','user_id']) then
+    alter table public.m14_niche_configs drop constraint m14_niche_configs_pkey;
+    alter table public.m14_niche_configs add constraint m14_niche_configs_pkey primary key (org_id, niche_id);
+  end if;
+end $$;
+alter table public.m14_niche_configs alter column user_id drop not null;
+alter table public.m14_accounts      alter column user_id drop not null;
+alter table public.m14_activities    alter column user_id drop not null;
+alter table public.m14_campaigns     alter column user_id drop not null;
+alter table public.m14_charges       alter column user_id drop not null;
+
+-- CNPJ único por empresa (antes era por usuário)
+drop index if exists public.m14_accounts_user_niche_cnpj_uq;
+create unique index if not exists m14_accounts_org_niche_cnpj_uq on public.m14_accounts(org_id, niche, cnpj) where cnpj is not null and cnpj <> '';
+create index if not exists m14_accounts_org_niche_idx on public.m14_accounts(org_id, niche);
+create index if not exists m14_activities_org_idx on public.m14_activities(org_id);
+create index if not exists m14_campaigns_org_idx on public.m14_campaigns(org_id, niche);
+create index if not exists m14_charges_org_due_idx on public.m14_charges(org_id, due_date);
+
+-- 5. GATILHO QUE PREENCHE org_id (o app continua igual) e impede trocar de empresa
+create or replace function public.m14_fill_org()
+returns trigger language plpgsql security definer set search_path = '' as $$
+-- Genérico: serve para todas as tabelas m14_ que têm org_id (inclusive as da migração 04).
+-- 1) Na criação, descobre a empresa: pela conta/pedido ligado, pela campanha (lead capturado)
+--    ou pela empresa padrão do usuário logado.
+-- 2) Na alteração, a linha nunca muda de empresa.
+-- 3) Sempre confere que conta, serviço, produto, pedido, cobrança, categoria e aluno ligados
+--    são da MESMA empresa (impede misturar dados de clientes diferentes).
+declare
+  j jsonb := to_jsonb(new);
+  v_org uuid;
+  r record;
+begin
+  if tg_op = 'UPDATE' then
+    new.org_id := old.org_id;
+  end if;
+  if new.org_id is null and coalesce(j->>'account_id', '') <> '' then
+    select a.org_id into new.org_id from public.m14_accounts a where a.id = (j->>'account_id')::uuid;
+  end if;
+  if new.org_id is null and coalesce(j->>'order_id', '') <> '' then
+    execute 'select org_id from public.m14_orders where id = $1' into new.org_id using (j->>'order_id')::uuid;
+  end if;
+  if new.org_id is null and tg_table_name = 'm14_accounts' and coalesce(j#>>'{custom,_campaign}', '') ~ '^[0-9a-f-]{36}$' then
+    select c.org_id into new.org_id from public.m14_campaigns c where c.id = (j#>>'{custom,_campaign}')::uuid;
+  end if;
+  if new.org_id is null then
+    new.org_id := public.m14_default_org(coalesce((select auth.uid()), (j->>'user_id')::uuid));
+  end if;
+  if new.org_id is null then
+    raise exception 'Usuário sem empresa no M14. Peça ao administrador para incluir seu e-mail.' using errcode = '42501';
+  end if;
+  for r in
+    select * from (values ('account_id','m14_accounts'), ('service_id','m14_services'), ('product_id','m14_products'),
+                          ('order_id','m14_orders'), ('charge_id','m14_charges'), ('category_id','m14_fin_categories'),
+                          ('student_id','m14_students')) as m(k, t)
+  loop
+    if coalesce(j->>r.k, '') <> '' then
+      v_org := null;
+      execute format('select org_id from public.%I where id = $1', r.t) into v_org using (j->>r.k)::uuid;
+      if v_org is distinct from new.org_id then
+        raise exception 'Registro ligado (%) não pertence a esta empresa.', r.k using errcode = '42501';
+      end if;
+    end if;
+  end loop;
+  return new;
+end; $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['m14_accounts','m14_activities','m14_niche_configs','m14_campaigns','m14_charges'] loop
+    execute format('drop trigger if exists %I on public.%I', t || '_org', t);
+    execute format('create trigger %I before insert or update on public.%I for each row execute function public.m14_fill_org()', t || '_org', t);
+  end loop;
+end $$;
+
+-- 6. RLS POR EMPRESA (substitui as políticas "dono da linha")
+alter table public.m14_orgs enable row level security;
+alter table public.m14_members enable row level security;
+
+drop policy if exists "m14 owner accounts" on public.m14_accounts;
+drop policy if exists "m14 owner activities" on public.m14_activities;
+drop policy if exists "m14 owner niche configs" on public.m14_niche_configs;
+drop policy if exists "m14 owner campaigns" on public.m14_campaigns;
+drop policy if exists "m14 owner charges" on public.m14_charges;
+
+drop policy if exists "m14 org accounts" on public.m14_accounts;
+create policy "m14 org accounts" on public.m14_accounts for all to authenticated
+  using ((select public.m14_is_member(org_id))) with check ((select public.m14_is_member(org_id)));
+
+drop policy if exists "m14 org activities" on public.m14_activities;
+create policy "m14 org activities" on public.m14_activities for all to authenticated
+  using ((select public.m14_is_member(org_id)))
+  with check ((select public.m14_is_member(org_id))
+              and exists (select 1 from public.m14_accounts a where a.id = account_id and a.org_id = m14_activities.org_id));
+
+drop policy if exists "m14 org niche configs" on public.m14_niche_configs;
+create policy "m14 org niche configs" on public.m14_niche_configs for all to authenticated
+  using ((select public.m14_is_member(org_id))) with check ((select public.m14_is_member(org_id)));
+
+drop policy if exists "m14 org campaigns" on public.m14_campaigns;
+create policy "m14 org campaigns" on public.m14_campaigns for all to authenticated
+  using ((select public.m14_is_member(org_id))) with check ((select public.m14_is_member(org_id)));
+
+-- cobranças: equipe lê, cria e atualiza; só dono/admin exclui
+drop policy if exists "m14 org charges read" on public.m14_charges;
+drop policy if exists "m14 org charges insert" on public.m14_charges;
+drop policy if exists "m14 org charges update" on public.m14_charges;
+drop policy if exists "m14 org charges delete" on public.m14_charges;
+create policy "m14 org charges read" on public.m14_charges for select to authenticated
+  using ((select public.m14_is_member(org_id)));
+create policy "m14 org charges insert" on public.m14_charges for insert to authenticated
+  with check ((select public.m14_is_member(org_id))
+              and exists (select 1 from public.m14_accounts a where a.id = account_id and a.org_id = m14_charges.org_id));
+create policy "m14 org charges update" on public.m14_charges for update to authenticated
+  using ((select public.m14_is_member(org_id)))
+  with check ((select public.m14_is_member(org_id))
+              and exists (select 1 from public.m14_accounts a where a.id = account_id and a.org_id = m14_charges.org_id));
+create policy "m14 org charges delete" on public.m14_charges for delete to authenticated
+  using ((select public.m14_is_admin(org_id)));
+
+-- empresas e membros: só leitura pelo app (gestão pelas funções abaixo)
+drop policy if exists "m14 orgs read" on public.m14_orgs;
+create policy "m14 orgs read" on public.m14_orgs for select to authenticated
+  using ((select public.m14_is_member(id)));
+drop policy if exists "m14 members read" on public.m14_members;
+create policy "m14 members read" on public.m14_members for select to authenticated
+  using ((select public.m14_is_member(org_id)));
+
+revoke all on public.m14_orgs, public.m14_members from anon, authenticated;
+grant select on public.m14_orgs, public.m14_members to authenticated;
+revoke all on public.m14_accounts, public.m14_activities, public.m14_niche_configs, public.m14_campaigns, public.m14_charges from anon;
+
+-- 7. CAPTURA PÚBLICA: agora por empresa (duplicado e limite contam a empresa inteira)
+create or replace function public.m14_capture_lead(p_token text, p_lead jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c public.m14_campaigns%rowtype;
+  v_name text := btrim(coalesce(p_lead->>'name', ''));
+  v_phone text := left(btrim(coalesce(p_lead->>'phone', '')), 20);
+  v_digits text := regexp_replace(coalesce(p_lead->>'phone', ''), '\D', '', 'g');
+  v_email text := lower(left(btrim(coalesce(p_lead->>'email', '')), 160));
+  v_extra text := left(btrim(coalesce(p_lead->>'extra', '')), 500);
+  v_key text := coalesce(p_lead->>'extra_key', '');
+  v_custom jsonb;
+  v_dup uuid;
+  v_acc uuid;
+begin
+  if p_token is null or length(p_token) < 24 then
+    raise exception 'campanha invalida' using errcode = '22023';
+  end if;
+  select cp.* into c from public.m14_campaigns cp join public.m14_orgs o on o.id = cp.org_id
+   where cp.token = p_token and cp.status = 'ativa' and o.active
+     and (cp.end_date is null or cp.end_date >= current_date);
+  if not found then
+    raise exception 'campanha invalida ou encerrada' using errcode = '22023';
+  end if;
+  if coalesce((p_lead->>'consent')::boolean, false) is not true then
+    raise exception 'consentimento obrigatorio' using errcode = '22023';
+  end if;
+  if length(v_name) < 2 or length(v_name) > 120 then
+    raise exception 'nome invalido' using errcode = '22023';
+  end if;
+  if length(v_digits) < 10 or length(v_digits) > 13 then
+    raise exception 'telefone invalido' using errcode = '22023';
+  end if;
+  if v_email <> '' and v_email !~ '^[^\s@]+@[^\s@]+\.[^\s@]{2,}$' then
+    v_email := '';
+  end if;
+  if (select count(*) from public.m14_accounts a
+       where a.org_id = c.org_id and a.custom->>'_campaign' = c.id::text and a.created_at > now() - interval '10 minutes') >= 60 then
+    raise exception 'muitos cadastros, tente mais tarde' using errcode = '54000';
+  end if;
+
+  select a.id into v_dup from public.m14_accounts a
+   where a.org_id = c.org_id and a.niche = c.niche
+     and right(regexp_replace(coalesce(a.phone, ''), '\D', '', 'g'), 9) = right(v_digits, 9)
+   limit 1;
+  if v_dup is not null then
+    insert into public.m14_activities (org_id, user_id, account_id, niche, kind, title, notes, done_at)
+    values (c.org_id, c.user_id, v_dup, c.niche, 'note', left('Novo cadastro pela campanha ' || c.name, 200), nullif(v_extra, ''), now());
+    return jsonb_build_object('status', 'duplicado');
+  end if;
+
+  v_custom := jsonb_build_object('_campaign', c.id::text);
+  if v_extra <> '' and v_key ~ '^[a-z][a-z0-9_]{0,39}$' then
+    v_custom := v_custom || jsonb_build_object(v_key, v_extra);
+  end if;
+  if jsonb_typeof(p_lead->'utm') = 'object' then
+    v_custom := v_custom || jsonb_build_object('_utm', (
+      select coalesce(jsonb_object_agg(k, left(v, 80)), '{}'::jsonb)
+        from jsonb_each_text(p_lead->'utm') as t(k, v)
+       where k in ('utm_source','utm_medium','utm_campaign','utm_content','utm_term')));
+  end if;
+
+  insert into public.m14_accounts (org_id, user_id, niche, name, phone, email, stage, source, notes, custom, consent_lgpd, consent_at, consent_source)
+  values (c.org_id, c.user_id, c.niche, v_name, v_phone, nullif(v_email, ''), 1, left('Campanha: ' || c.name, 200),
+          case when v_key !~ '^[a-z][a-z0-9_]{0,39}$' or v_key = 'interesse' then nullif(v_extra, '') else null end,
+          v_custom, true, now(), left('Página de captura (' || c.name || ')', 200))
+  returning id into v_acc;
+
+  insert into public.m14_activities (org_id, user_id, account_id, niche, kind, title, due_date, channel)
+  values (c.org_id, c.user_id, v_acc, c.niche, 'task', 'Responder o lead da campanha', current_date, 'WhatsApp');
+
+  return jsonb_build_object('status', 'ok');
+end;
+$$;
+revoke all on function public.m14_capture_lead(text, jsonb) from public;
+grant execute on function public.m14_capture_lead(text, jsonb) to anon, authenticated;
+
+-- 8. GESTÃO DE EMPRESAS (rode no SQL Editor; não ficam expostas ao app)
+-- Cria a empresa e coloca o dono. O dono precisa já ter login (Authentication > Users).
+create or replace function public.m14_admin_create_org(p_name text, p_owner_email text, p_slug text default null)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare v_user uuid; v_org uuid;
+begin
+  select id into v_user from auth.users where lower(email) = lower(btrim(p_owner_email));
+  if v_user is null then
+    raise exception 'Usuário % não encontrado. Crie o login em Authentication > Users primeiro.', p_owner_email;
+  end if;
+  insert into public.m14_orgs (name, slug) values (btrim(p_name), nullif(lower(btrim(coalesce(p_slug, ''))), ''))
+  on conflict (slug) do update set name = excluded.name
+  returning id into v_org;
+  insert into public.m14_members (org_id, user_id, role) values (v_org, v_user, 'owner')
+  on conflict (org_id, user_id) do update set role = 'owner';
+  return v_org;
+end; $$;
+
+-- Inclui (ou muda o papel de) alguém da equipe de uma empresa.
+create or replace function public.m14_admin_add_member(p_org_slug text, p_email text, p_role text default 'member')
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_user uuid; v_org uuid;
+begin
+  if p_role not in ('owner','admin','member') then raise exception 'Papel inválido: %', p_role; end if;
+  select id into v_org from public.m14_orgs where slug = lower(btrim(p_org_slug));
+  if v_org is null then raise exception 'Empresa % não encontrada', p_org_slug; end if;
+  select id into v_user from auth.users where lower(email) = lower(btrim(p_email));
+  if v_user is null then raise exception 'Usuário % não encontrado', p_email; end if;
+  insert into public.m14_members (org_id, user_id, role) values (v_org, v_user, p_role)
+  on conflict (org_id, user_id) do update set role = excluded.role;
+end; $$;
+
+-- Só o SQL Editor (postgres/service role) executa estas duas.
+revoke all on function public.m14_admin_create_org(text, text, text) from public, anon, authenticated;
+revoke all on function public.m14_admin_add_member(text, text, text) from public, anon, authenticated;
+revoke all on function public.m14_fill_org() from public, anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- >>>>> supabase/migrations/20261214000400_modulos.sql
+-- =============================================================================
+-- M14 Plataforma — Migração 04: módulos de operação por empresa.
+--   Alunos (Escola) · Serviços e agenda (Reparos/Clínicas) · Produtos e pedidos (inclui infoprodutos)
+--   Financeiro (contas a pagar/receber) · Fiscal (registro de NFS-e/recibos) · Mensagens (WhatsApp)
+--   Opt-in de WhatsApp nas contas · Modelos por nicho (seed) e função para aplicar na empresa.
+-- Rode depois da 03. Idempotente. Todas as tabelas: org_id + RLS "membro da empresa" + gatilho m14_fill_org.
+-- O app (front) ainda NÃO usa estas tabelas: elas estão prontas para as próximas telas (ver AGENTS.md).
+-- =============================================================================
+
+-- 0. OPT-IN DE WHATSAPP (obrigatório para mensagens automáticas pela API oficial)
+alter table public.m14_accounts add column if not exists whatsapp_optin boolean not null default false;
+alter table public.m14_accounts add column if not exists whatsapp_optin_at timestamptz;
+alter table public.m14_accounts add column if not exists whatsapp_optin_source text;
+
+-- 1. ALUNOS (a conta = família/responsável financeiro; um responsável pode ter vários alunos)
+create table if not exists public.m14_students (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null references public.m14_orgs(id) on delete cascade,
+  user_id uuid default auth.uid() references auth.users(id) on delete set null,
+  account_id uuid not null references public.m14_accounts(id) on delete cascade,
+  name text not null check (length(name) between 2 and 120),
+  birth_date date,
+  grade text,                 -- série / ano
+  class_name text,            -- turma
+  shift text check (shift is null or shift in ('manha','tarde','integral','noite')),
+  status text not null default 'ativo' check (status in ('interessado','ativo','trancado','transferido','concluido')),
+  enrolled_at date,
+  left_at date,
+  notes text,
+  custom jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists m14_students_org_idx on public.m14_students(org_id, status);
+create index if not exists m14_students_account_idx on public.m14_students(account_id);
+
+-- 2. SERVIÇOS (catálogo) E AGENDA
+create table if not exists public.m14_services (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null references public.m14_orgs(id) on delete cascade,
+  user_id uuid default auth.uid() references auth.users(id) on delete set null,
+  niche text,
+  name text not null check (length(name) between 2 and 120),
+  description text,
+  duration_min integer not null default 60 check (duration_min between 5 and 1440),
+  price numeric(14,2) check (price is null or price >= 0),   -- null = "sob orçamento"
+  bookable boolean not null default false,                   -- aparece no autoagendamento
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists m14_services_org_idx on public.m14_services(org_id, active);
+
+create table if not exists public.m14_appointments (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null references public.m14_orgs(id) on delete cascade,
+  user_id uuid default auth.uid() references auth.users(id) on delete set null,
+  account_id uuid not null references public.m14_accounts(id) on delete cascade,
+  service_id uuid references public.m14_services(id) on delete set null,
+  assigned_to uuid references auth.users(id) on delete set null,   -- técnico / professor / profissional
+  starts_at timestamptz not null,
+  ends_at timestamptz not null,
+  status text not null default 'pendente' check (status in ('pendente','confirmado','em_andamento','concluido','cancelado','nao_compareceu')),
+  source text not null default 'crm' check (source in ('crm','autoagendamento','whatsapp','importacao')),
+  address text,
+  price numeric(14,2) check (price is null or price >= 0),
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (ends_at > starts_at)
+);
+create index if not exists m14_appointments_org_time_idx on public.m14_appointments(org_id, starts_at);
+create index if not exists m14_appointments_account_idx on public.m14_appointments(account_id);
+
+-- horários que a empresa abre para o cliente marcar sozinho (autoagendamento: próxima fase)
+create table if not exists public.m14_availability (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null references public.m14_orgs(id) on delete cascade,
+  user_id uuid default auth.uid() references auth.users(id) on delete set null,
+  assigned_to uuid references auth.users(id) on delete cascade,
+  weekday smallint not null check (weekday between 0 and 6),   -- 0 = domingo
+  start_time time not null,
+  end_time time not null,
+  slot_min integer not null default 60 check (slot_min between 15 and 480),
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (end_time > start_time)
+);
+create index if not exists m14_availability_org_idx on public.m14_availability(org_id, weekday);
+
+-- 3. PRODUTOS E PEDIDOS (produto físico, serviço avulso, infoproduto, mensalidade)
+create table if not exists public.m14_products (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null references public.m14_orgs(id) on delete cascade,
+  user_id uuid default auth.uid() references auth.users(id) on delete set null,
+  niche text,
+  kind text not null default 'produto' check (kind in ('produto','servico','infoproduto','mensalidade','assinatura')),
+  name text not null check (length(name) between 2 and 160),
+  sku text,
+  description text,
+  price numeric(14,2) check (price is null or price >= 0),
+  cost numeric(14,2) check (cost is null or cost >= 0),
+  stock numeric(14,3),                                         -- null = não controla estoque
+  delivery_url text check (delivery_url is null or delivery_url = '' or delivery_url ~* '^https://'),  -- infoproduto
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists m14_products_org_idx on public.m14_products(org_id, active);
+create unique index if not exists m14_products_org_sku_uq on public.m14_products(org_id, sku) where sku is not null and sku <> '';
+
+create table if not exists public.m14_orders (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null references public.m14_orgs(id) on delete cascade,
+  user_id uuid default auth.uid() references auth.users(id) on delete set null,
+  account_id uuid not null references public.m14_accounts(id) on delete cascade,
+  charge_id uuid references public.m14_charges(id) on delete set null,
+  status text not null default 'aberto' check (status in ('aberto','pago','entregue','cancelado')),
+  total numeric(14,2) not null default 0 check (total >= 0),
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists m14_orders_org_idx on public.m14_orders(org_id, status);
+
+create table if not exists public.m14_order_items (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null references public.m14_orgs(id) on delete cascade,
+  order_id uuid not null references public.m14_orders(id) on delete cascade,
+  product_id uuid references public.m14_products(id) on delete set null,
+  description text not null,
+  qty numeric(14,3) not null default 1 check (qty > 0),
+  unit_price numeric(14,2) not null check (unit_price >= 0),
+  created_at timestamptz not null default now()
+);
+create index if not exists m14_order_items_order_idx on public.m14_order_items(order_id);
+
+-- total do pedido sempre igual à soma dos itens
+create or replace function public.m14_order_total()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare v_order uuid := coalesce(new.order_id, old.order_id);
+begin
+  update public.m14_orders o
+     set total = coalesce((select sum(round(i.qty * i.unit_price, 2)) from public.m14_order_items i where i.order_id = v_order), 0)
+   where o.id = v_order;
+  return null;
+end; $$;
+drop trigger if exists m14_order_items_total on public.m14_order_items;
+create trigger m14_order_items_total after insert or update or delete on public.m14_order_items
+  for each row execute function public.m14_order_total();
+
+-- 4. FINANCEIRO (receitas e despesas; cobranças pagas podem virar lançamento de receita)
+create table if not exists public.m14_fin_categories (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null references public.m14_orgs(id) on delete cascade,
+  user_id uuid default auth.uid() references auth.users(id) on delete set null,
+  kind text not null check (kind in ('receita','despesa')),
+  name text not null check (length(name) between 2 and 80),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists m14_fin_categories_uq on public.m14_fin_categories(org_id, kind, lower(name));
+
+create table if not exists public.m14_fin_entries (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null references public.m14_orgs(id) on delete cascade,
+  user_id uuid default auth.uid() references auth.users(id) on delete set null,
+  kind text not null check (kind in ('receita','despesa')),
+  category_id uuid references public.m14_fin_categories(id) on delete set null,
+  account_id uuid references public.m14_accounts(id) on delete set null,   -- cliente (receita)
+  charge_id uuid references public.m14_charges(id) on delete set null,
+  supplier text,                                                          -- fornecedor (despesa)
+  description text not null check (length(description) between 1 and 200),
+  amount numeric(14,2) not null check (amount > 0),
+  competence date not null default date_trunc('month', current_date)::date,   -- mês de competência
+  due_date date,
+  paid_at date,
+  status text not null default 'previsto' check (status in ('previsto','pago','cancelado')),
+  doc_number text,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists m14_fin_entries_org_idx on public.m14_fin_entries(org_id, competence);
+create unique index if not exists m14_fin_entries_charge_uq on public.m14_fin_entries(charge_id) where charge_id is not null;
+
+-- cobrança marcada como paga gera (uma única vez) a receita no financeiro
+create or replace function public.m14_charge_to_fin()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if new.status = 'paga' and (tg_op = 'INSERT' or old.status is distinct from 'paga') then
+    insert into public.m14_fin_entries (org_id, user_id, kind, account_id, charge_id, description, amount, competence, due_date, paid_at, status)
+    values (new.org_id, new.user_id, 'receita', new.account_id, new.id, left(new.description, 200),
+            coalesce(new.paid_amount, new.amount), date_trunc('month', new.due_date)::date, new.due_date,
+            coalesce(new.paid_at::date, current_date), 'pago')
+    on conflict (charge_id) where charge_id is not null do update
+      set amount = excluded.amount, paid_at = excluded.paid_at, status = 'pago';
+  elsif tg_op = 'UPDATE' and old.status = 'paga' and new.status <> 'paga' then
+    update public.m14_fin_entries set status = 'cancelado' where charge_id = new.id;
+  end if;
+  return null;
+end; $$;
+drop trigger if exists m14_charges_fin on public.m14_charges;
+create trigger m14_charges_fin after insert or update of status, paid_amount, paid_at on public.m14_charges
+  for each row execute function public.m14_charge_to_fin();
+
+-- 5. FISCAL (registro das notas e recibos emitidos; a emissão em si é pelo provedor — ver docs)
+create table if not exists public.m14_fiscal_docs (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null references public.m14_orgs(id) on delete cascade,
+  user_id uuid default auth.uid() references auth.users(id) on delete set null,
+  kind text not null check (kind in ('nfse','nfe','nfce','recibo')),
+  status text not null default 'pendente' check (status in ('pendente','emitida','cancelada','erro')),
+  account_id uuid references public.m14_accounts(id) on delete set null,
+  charge_id uuid references public.m14_charges(id) on delete set null,
+  number text,
+  series text,
+  issued_at timestamptz,
+  amount numeric(14,2) check (amount is null or amount >= 0),
+  provider text not null default 'manual',
+  provider_id text,
+  pdf_url text check (pdf_url is null or pdf_url = '' or pdf_url ~* '^https://'),
+  xml_url text check (xml_url is null or xml_url = '' or xml_url ~* '^https://'),
+  error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists m14_fiscal_docs_org_idx on public.m14_fiscal_docs(org_id, issued_at);
+
+-- 6. MENSAGENS (registro de envios pela API oficial do WhatsApp; só o servidor grava status)
+create table if not exists public.m14_messages (
+  id uuid primary key default gen_random_uuid(),
+  org_id uuid not null references public.m14_orgs(id) on delete cascade,
+  user_id uuid default auth.uid() references auth.users(id) on delete set null,
+  account_id uuid references public.m14_accounts(id) on delete set null,
+  charge_id uuid references public.m14_charges(id) on delete set null,
+  channel text not null default 'whatsapp' check (channel in ('whatsapp','email','sms')),
+  direction text not null default 'out' check (direction in ('out','in')),
+  template text,
+  body text,
+  status text not null default 'fila' check (status in ('fila','enviada','entregue','lida','falhou')),
+  provider_id text,
+  error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists m14_messages_org_idx on public.m14_messages(org_id, created_at);
+create unique index if not exists m14_messages_provider_uq on public.m14_messages(provider_id) where provider_id is not null;
+
+-- 7. GATILHOS (updated_at + empresa) E RLS EM TODAS AS NOVAS TABELAS
+do $$
+declare t text;
+begin
+  foreach t in array array['m14_students','m14_services','m14_appointments','m14_availability','m14_products',
+                           'm14_orders','m14_order_items','m14_fin_categories','m14_fin_entries','m14_fiscal_docs','m14_messages'] loop
+    execute format('drop trigger if exists %I on public.%I', t || '_org', t);
+    execute format('create trigger %I before insert or update on public.%I for each row execute function public.m14_fill_org()', t || '_org', t);
+    if t <> 'm14_order_items' then
+      execute format('drop trigger if exists %I on public.%I', t || '_updated', t);
+      execute format('create trigger %I before update on public.%I for each row execute function public.m14_set_updated_at()', t || '_updated', t);
+    end if;
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from anon', t);
+    execute format('drop policy if exists %I on public.%I', 'm14 org read', t);
+    execute format('drop policy if exists %I on public.%I', 'm14 org insert', t);
+    execute format('drop policy if exists %I on public.%I', 'm14 org update', t);
+    execute format('drop policy if exists %I on public.%I', 'm14 org delete', t);
+    execute format('create policy %I on public.%I for select to authenticated using ((select public.m14_is_member(org_id)))', 'm14 org read', t);
+    if t = 'm14_messages' then
+      -- mensagens: a equipe só lê; quem grava é a Edge Function (service role)
+      execute format('revoke insert, update, delete on public.%I from authenticated', t);
+      execute format('grant select on public.%I to authenticated', t);
+      continue;
+    end if;
+    execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+    execute format('create policy %I on public.%I for insert to authenticated with check ((select public.m14_is_member(org_id)))', 'm14 org insert', t);
+    execute format('create policy %I on public.%I for update to authenticated using ((select public.m14_is_member(org_id))) with check ((select public.m14_is_member(org_id)))', 'm14 org update', t);
+    if t in ('m14_fin_entries','m14_fin_categories','m14_fiscal_docs') then
+      -- financeiro e fiscal: só dono/admin exclui
+      execute format('create policy %I on public.%I for delete to authenticated using ((select public.m14_is_admin(org_id)))', 'm14 org delete', t);
+    else
+      execute format('create policy %I on public.%I for delete to authenticated using ((select public.m14_is_member(org_id)))', 'm14 org delete', t);
+    end if;
+  end loop;
+end $$;
+
+-- 8. MODELOS POR NICHO (catálogo global, só leitura; preenchido pelo seed.sql)
+create table if not exists public.m14_niche_templates (
+  niche text not null,
+  kind text not null check (kind in ('servico','produto','categoria_receita','categoria_despesa')),
+  name text not null,
+  data jsonb not null default '{}'::jsonb,   -- ex.: {"duration_min":90,"bookable":true,"product_kind":"infoproduto"}
+  primary key (niche, kind, name)
+);
+alter table public.m14_niche_templates enable row level security;
+drop policy if exists "m14 templates read" on public.m14_niche_templates;
+create policy "m14 templates read" on public.m14_niche_templates for select to authenticated using (true);
+revoke all on public.m14_niche_templates from anon, authenticated;
+grant select on public.m14_niche_templates to authenticated;
+
+-- Aplica o modelo do nicho a uma empresa (serviços, produtos e categorias). Preços ficam em branco:
+-- cada empresa define os seus. Rode no SQL Editor: select m14_admin_seed_org('redilar', 'reparos');
+create or replace function public.m14_admin_seed_org(p_org_slug text, p_niche text)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare v_org uuid; n_serv int := 0; n_prod int := 0; n_cat int := 0;
+begin
+  select id into v_org from public.m14_orgs where slug = lower(btrim(p_org_slug));
+  if v_org is null then raise exception 'Empresa % não encontrada', p_org_slug; end if;
+
+  insert into public.m14_services (org_id, user_id, niche, name, duration_min, bookable)
+  select v_org, null, t.niche, t.name, coalesce((t.data->>'duration_min')::int, 60), coalesce((t.data->>'bookable')::boolean, false)
+    from public.m14_niche_templates t
+   where t.niche = p_niche and t.kind = 'servico'
+     and not exists (select 1 from public.m14_services s where s.org_id = v_org and lower(s.name) = lower(t.name));
+  get diagnostics n_serv = row_count;
+
+  insert into public.m14_products (org_id, user_id, niche, kind, name)
+  select v_org, null, t.niche, coalesce(t.data->>'product_kind', 'produto'), t.name
+    from public.m14_niche_templates t
+   where t.niche = p_niche and t.kind = 'produto'
+     and not exists (select 1 from public.m14_products p where p.org_id = v_org and lower(p.name) = lower(t.name));
+  get diagnostics n_prod = row_count;
+
+  insert into public.m14_fin_categories (org_id, user_id, kind, name)
+  select v_org, null, case t.kind when 'categoria_receita' then 'receita' else 'despesa' end, t.name
+    from public.m14_niche_templates t
+   where t.niche in (p_niche, '_todos') and t.kind in ('categoria_receita','categoria_despesa')
+  on conflict do nothing;
+  get diagnostics n_cat = row_count;
+
+  return jsonb_build_object('servicos', n_serv, 'produtos', n_prod, 'categorias', n_cat);
+end; $$;
+revoke all on function public.m14_admin_seed_org(text, text) from public, anon, authenticated;
+revoke all on function public.m14_order_total(), public.m14_charge_to_fin() from public, anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- >>>>> supabase/migrations/20261214000500_auditoria.sql
+-- =============================================================================
+-- M14 Plataforma — Migração 05: AUDITORIA (quem mudou o quê, quando).
+-- Registra criação, alteração e exclusão nas tabelas sensíveis. Só dono/admin da empresa lê.
+-- Ninguém altera ou apaga o log pelo app. Rode depois da 04. Idempotente.
+-- =============================================================================
+
+create table if not exists public.m14_audit_log (
+  id bigint generated always as identity primary key,
+  org_id uuid,                      -- sem FK de propósito: o log sobrevive à exclusão da empresa
+  user_id uuid,                     -- quem fez (null = sistema / webhook / SQL Editor)
+  table_name text not null,
+  row_id text,
+  action text not null check (action in ('INSERT','UPDATE','DELETE')),
+  changed jsonb,                    -- UPDATE: só os campos que mudaram {campo: [antes, depois]}
+  snapshot jsonb,                   -- INSERT: linha nova · DELETE: linha apagada
+  at timestamptz not null default now()
+);
+create index if not exists m14_audit_org_at_idx on public.m14_audit_log(org_id, at desc);
+
+create or replace function public.m14_audit()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  o jsonb := case when tg_op in ('UPDATE','DELETE') then to_jsonb(old) end;
+  n jsonb := case when tg_op in ('INSERT','UPDATE') then to_jsonb(new) end;
+  d jsonb;
+  v_org uuid;
+begin
+  v_org := coalesce((n->>'org_id')::uuid, (o->>'org_id')::uuid);
+  if tg_table_name = 'm14_orgs' then v_org := coalesce((n->>'id')::uuid, (o->>'id')::uuid); end if;
+  if tg_op = 'UPDATE' then
+    select jsonb_object_agg(k, jsonb_build_array(o->k, n->k)) into d
+      from jsonb_object_keys(n) k
+     where k not in ('updated_at') and (o->k) is distinct from (n->k);
+    if d is null then return null; end if;   -- nada mudou de verdade
+  end if;
+  insert into public.m14_audit_log (org_id, user_id, table_name, row_id, action, changed, snapshot)
+  values (v_org,
+          (select auth.uid()), tg_table_name,
+          coalesce(n->>'id', o->>'id', n->>'user_id', o->>'user_id'), tg_op, d,
+          case when tg_op = 'INSERT' then n when tg_op = 'DELETE' then o end);
+  return null;
+end; $$;
+revoke all on function public.m14_audit() from public, anon, authenticated;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['m14_orgs','m14_members','m14_accounts','m14_charges','m14_students','m14_appointments',
+                           'm14_orders','m14_fin_entries','m14_fiscal_docs','m14_campaigns','m14_products'] loop
+    execute format('drop trigger if exists %I on public.%I', t || '_audit', t);
+    execute format('create trigger %I after insert or update or delete on public.%I for each row execute function public.m14_audit()', t || '_audit', t);
+  end loop;
+end $$;
+
+alter table public.m14_audit_log enable row level security;
+drop policy if exists "m14 audit admin read" on public.m14_audit_log;
+create policy "m14 audit admin read" on public.m14_audit_log for select to authenticated
+  using (org_id is not null and (select public.m14_is_admin(org_id)));
+revoke all on public.m14_audit_log from anon, authenticated;
+grant select on public.m14_audit_log to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- >>>>> supabase/seed.sql
+-- =============================================================================
+-- M14 Plataforma — SEED: modelos por nicho (serviços, produtos e categorias financeiras).
+-- Rode depois das migrações. Idempotente. NÃO cria empresas nem dados de clientes.
+-- Preços ficam em branco de propósito: cada empresa define os seus.
+-- Para aplicar numa empresa: select m14_admin_seed_org('<slug-da-empresa>', '<nicho>');
+-- =============================================================================
+insert into public.m14_niche_templates (niche, kind, name, data) values
+  -- Reparos e manutenção residencial
+  ('reparos','servico','Visita técnica e orçamento','{"duration_min":60,"bookable":true}'),
+  ('reparos','servico','Reparo hidráulico','{"duration_min":120,"bookable":true}'),
+  ('reparos','servico','Reparo elétrico','{"duration_min":120,"bookable":true}'),
+  ('reparos','servico','Instalação (chuveiro, torneira, luminária)','{"duration_min":60,"bookable":true}'),
+  ('reparos','servico','Montagem de móveis','{"duration_min":120,"bookable":true}'),
+  ('reparos','servico','Pintura','{"duration_min":480,"bookable":false}'),
+  ('reparos','servico','Manutenção preventiva','{"duration_min":180,"bookable":true}'),
+  ('reparos','produto','Plano de manutenção preventiva','{"product_kind":"assinatura"}'),
+  ('reparos','produto','Guia digital de cuidados com a casa','{"product_kind":"infoproduto"}'),
+  ('reparos','categoria_despesa','Peças e materiais','{}'),
+  ('reparos','categoria_despesa','Ferramentas e equipamentos','{}'),
+  -- Escola
+  ('escola','servico','Visita à escola','{"duration_min":60,"bookable":true}'),
+  ('escola','servico','Entrevista de matrícula','{"duration_min":45,"bookable":true}'),
+  ('escola','servico','Aula experimental','{"duration_min":60,"bookable":true}'),
+  ('escola','produto','Mensalidade','{"product_kind":"mensalidade"}'),
+  ('escola','produto','Taxa de matrícula','{"product_kind":"servico"}'),
+  ('escola','produto','Material didático','{"product_kind":"produto"}'),
+  ('escola','produto','Uniforme','{"product_kind":"produto"}'),
+  ('escola','produto','Atividade extracurricular','{"product_kind":"assinatura"}'),
+  ('escola','categoria_receita','Mensalidades','{}'),
+  ('escola','categoria_receita','Matrículas','{}'),
+  ('escola','categoria_despesa','Material pedagógico','{}'),
+  -- Restaurantes
+  ('restaurantes','servico','Reunião de apresentação','{"duration_min":30,"bookable":true}'),
+  ('restaurantes','servico','Degustação','{"duration_min":60,"bookable":true}'),
+  -- Advocacia
+  ('advocacia','servico','Consulta inicial','{"duration_min":60,"bookable":true}'),
+  ('advocacia','servico','Análise de contrato','{"duration_min":120,"bookable":false}'),
+  ('advocacia','categoria_receita','Honorários','{}'),
+  -- Clínicas
+  ('clinicas','servico','Consulta','{"duration_min":50,"bookable":true}'),
+  ('clinicas','servico','Retorno','{"duration_min":30,"bookable":true}'),
+  -- Contabilidade
+  ('contabilidade','servico','Reunião de diagnóstico','{"duration_min":60,"bookable":true}'),
+  ('contabilidade','produto','Honorário mensal','{"product_kind":"mensalidade"}'),
+  -- Categorias comuns a todos os nichos
+  ('_todos','categoria_receita','Venda de serviços','{}'),
+  ('_todos','categoria_receita','Venda de produtos','{}'),
+  ('_todos','categoria_receita','Infoprodutos','{}'),
+  ('_todos','categoria_receita','Mensalidades e assinaturas','{}'),
+  ('_todos','categoria_despesa','Aluguel','{}'),
+  ('_todos','categoria_despesa','Folha de pagamento','{}'),
+  ('_todos','categoria_despesa','Impostos','{}'),
+  ('_todos','categoria_despesa','Marketing e anúncios','{}'),
+  ('_todos','categoria_despesa','Tarifas bancárias e de cobrança','{}'),
+  ('_todos','categoria_despesa','Software e sistemas','{}'),
+  ('_todos','categoria_despesa','Transporte e combustível','{}')
+on conflict (niche, kind, name) do update set data = excluded.data;

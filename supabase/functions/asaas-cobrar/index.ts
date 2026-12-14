@@ -7,7 +7,10 @@ const URL_ = Deno.env.get("SUPABASE_URL") ?? "";
 const ANON = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const KEY = Deno.env.get("ASAAS_API_KEY") ?? "";
 const BASE = Deno.env.get("ASAAS_BASE") ?? "https://api-sandbox.asaas.com/v3";
-const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
+// Multiempresa: a chave Asaas acima é de UMA empresa cliente. ASAAS_ORG_ID diz qual (id em m14_orgs).
+// Sem isso, um membro de outra empresa poderia emitir cobrança na conta Asaas errada.
+const ORG = Deno.env.get("ASAAS_ORG_ID") ?? "";
+const CORS = { "Access-Control-Allow-Origin": Deno.env.get("APP_ORIGIN") || "null", "Access-Control-Allow-Headers": "authorization, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
 async function asUser(auth: string, path: string, init: RequestInit = {}) {
@@ -23,7 +26,7 @@ async function asaas(path: string, body: unknown) {
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
-  if (!KEY) return json({ error: "Asaas não configurado neste projeto." }, 503);
+  if (!KEY || !ORG) return json({ error: "Asaas não configurado neste projeto (ASAAS_API_KEY e ASAAS_ORG_ID)." }, 503);
   const auth = req.headers.get("Authorization") ?? "";
   if (!auth.startsWith("Bearer ")) return json({ error: "login necessário" }, 401);
   const { charge_id } = await req.json().catch(() => ({}));
@@ -32,6 +35,7 @@ Deno.serve(async (req: Request) => {
     const cr = await asUser(auth, "m14_charges?select=*&id=eq." + charge_id);
     const [ch] = await cr.json();
     if (!ch) return json({ error: "cobrança não encontrada" }, 404);
+    if (ch.org_id !== ORG) return json({ error: "Asaas não está ligado à sua empresa." }, 403);
     if (ch.provider === "asaas" && ch.provider_id) return json({ ok: true, payment_url: ch.payment_url });
     const ar = await asUser(auth, "m14_accounts?select=id,name,email,phone,custom&id=eq." + ch.account_id);
     const [acc] = await ar.json();

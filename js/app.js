@@ -634,8 +634,8 @@ function renderConfig(el) {
         <div class="row"><button class="btn pri" id="aiSave">Salvar</button><button class="btn" id="aiTest">Testar</button><button class="btn ghost" id="aiClear">Remover chave</button></div><div class="small" id="aiStatus"></div>`)}
       ${panel("Backup e SQL", "O backup leva contas, atividades e nichos. Chaves e senhas nunca vão no arquivo.", `
         <div class="row"><button class="btn" id="bkExport">${ic("download")}Baixar backup</button><label class="btn">${ic("upload")}Restaurar backup<input type="file" id="bkImport" accept=".json,application/json" hidden></label></div>
-        <div class="form-sec">SQL do banco</div><div class="hint">Cria as tabelas m14_ com acesso restrito a cada usuário (RLS). Pode rodar mais de uma vez.</div>
-        <div class="row"><a class="btn" href="supabase/schema.sql" target="_blank" rel="noopener">${ic("external")}Abrir SQL</a><button class="btn" id="sqlCopy">${ic("copy")}Copiar SQL</button></div>`)}
+        <div class="form-sec">SQL do banco</div><div class="hint">Banco M14 Plataforma (multiempresa): cria empresas, equipe e todas as tabelas m14_ com acesso restrito por empresa (RLS). Use num projeto Supabase novo; pode rodar mais de uma vez. Passo a passo em docs/supabase-passo-a-passo.md.</div>
+        <div class="row"><a class="btn" href="supabase/m14_plataforma_completo.sql" target="_blank" rel="noopener">${ic("external")}Abrir SQL</a><button class="btn" id="sqlCopy">${ic("copy")}Copiar SQL</button></div>`)}
     </div>
     <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Uso responsável dos dados (LGPD)</h3></div><div class="panel-b"><ul class="prose" style="margin:0;padding-left:18px">
       <li>A prospecção B2B usa dados públicos de empresas (CNPJ). Ofereça sempre a opção de não receber mais contatos.</li>
@@ -657,7 +657,7 @@ function renderConfig(el) {
     try { const obj = JSON.parse(await f.text()); const replace = await confirmBox("Substituir tudo pelo backup? Cancelar junta só o que falta.", "Substituir", true); importBackup(obj, replace ? "replace" : "merge"); toast("Backup restaurado."); render(); }
     catch (err) { toast("Arquivo inválido: " + err.message); }
   };
-  $("#sqlCopy", el).onclick = async () => { try { const t = await (await fetch("supabase/schema.sql")).text(); await navigator.clipboard.writeText(t); toast("SQL copiado."); } catch (e) { toast("Não foi possível copiar. Use Abrir SQL."); } };
+  $("#sqlCopy", el).onclick = async () => { try { const t = await (await fetch("supabase/m14_plataforma_completo.sql")).text(); await navigator.clipboard.writeText(t); toast("SQL copiado."); } catch (e) { toast("Não foi possível copiar. Use Abrir SQL."); } };
 }
 function atobSafe(s) { try { return atob(String(s || "").replace(/-/g, "+").replace(/_/g, "/")); } catch (e) { return ""; } }
 

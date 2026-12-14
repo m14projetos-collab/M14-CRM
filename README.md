@@ -7,7 +7,7 @@ Nichos que já vêm prontos: Restaurantes & Food Service, Bebidas (PDVs e distri
 ## Como funciona
 
 - **Local primeiro:** sem configurar nada, tudo fica salvo no navegador (localStorage).
-- **Supabase (opcional):** rode `supabase/schema.sql` no SQL Editor, coloque a URL e a chave pública em Configurações e entre com e-mail e senha. Tabelas com prefixo `m14_` e RLS por usuário (cada login só vê as próprias linhas).
+- **Supabase (opcional):** banco **M14 Plataforma** (multiempresa). Siga `docs/supabase-passo-a-passo.md`: rode `supabase/m14_plataforma_completo.sql` num projeto novo, crie as empresas e cole a URL e a chave pública em Configurações. Cada empresa só vê os próprios dados (RLS por empresa).
 - **Prospecção:** filtro por CNAE, UF, município e porte.
   - Lista completa e gratuita: `scripts/prospectar_receita.py` sobre os Dados Abertos do CNPJ da Receita Federal; o CSV gerado é importado em Prospecção.
   - Por CNPJ: consulta na BrasilAPI (um por vez).
@@ -43,3 +43,10 @@ Sem etapa de build. Para rodar local: `python3 -m http.server` na pasta e abrir 
 - **Nichos novos:** Escola (captação e mensalidades) e Reparos residenciais.
 - Banco: rode `supabase/migracao_02_campanhas_cobrancas.sql` depois do `schema.sql`.
 - Plano completo e decisões: `docs/plano-m14-plataforma.md`. Pagamentos automáticos (Asaas): `docs/pagamentos.md`.
+
+## M14 Plataforma: banco multiempresa (dez/2026)
+
+- Banco versionado em `supabase/migrations/` (+ `supabase/seed.sql`); arquivo único para o SQL Editor gerado por `scripts/montar_sql.sh`.
+- Empresas, equipe e papéis; alunos, serviços e agenda, produtos e pedidos, financeiro, fiscal, mensagens, auditoria.
+- Edge Functions (esqueletos, não implantados): `lead-webhook`, `asaas-cobrar`, `asaas-webhook`, `whatsapp-send`. Segredos: `supabase/functions/.env.example`.
+- Para assistentes de IA que forem continuar o projeto: leia `AGENTS.md`.

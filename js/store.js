@@ -429,7 +429,14 @@ export const sync = {
     const custom = state.customNiches.find(n => n.id === id);
     const config = custom || state.nicheOverrides[id];
     if (!config) return this.run(cl => cl.from("m14_niche_configs").delete().eq("niche_id", id));
-    return this.run(cl => cl.from("m14_niche_configs").upsert({ niche_id: id, is_custom: !!custom, config }, { onConflict: "user_id,niche_id" }));
+    // Banco M14 Plataforma (multiempresa): config única por empresa (org_id,niche_id; org_id vem do gatilho).
+    // Banco antigo (um usuário): (user_id,niche_id). Tenta o novo e cai no antigo se a restrição não existir (42P10).
+    const row = { niche_id: id, is_custom: !!custom, config };
+    return this.run(async cl => {
+      const r = await cl.from("m14_niche_configs").upsert(row, { onConflict: "org_id,niche_id" });
+      if (r.error && (r.error.code === "42P10" || /org_id/.test(r.error.message || ""))) return cl.from("m14_niche_configs").upsert(row, { onConflict: "user_id,niche_id" });
+      return r;
+    });
   },
   deleteNiche(id) { return this.run(cl => cl.from("m14_niche_configs").delete().eq("niche_id", id)); },
   runV2(fn) { if (this.v2 === false) return; return this.run(fn); },

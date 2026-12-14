@@ -5,6 +5,7 @@
 const URL_ = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const TOKEN = Deno.env.get("ASAAS_WEBHOOK_TOKEN") ?? "";
+const ORG = Deno.env.get("ASAAS_ORG_ID") ?? "";   // multiempresa: só dá baixa em cobranças da empresa dona desta conta Asaas
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function safeEqual(a: string, b: string): boolean {
@@ -22,6 +23,7 @@ async function rest(path: string, init: RequestInit = {}): Promise<Response> {
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
+  if (!ORG) return new Response("not configured", { status: 503 });
   if (!TOKEN || !safeEqual(req.headers.get("asaas-access-token") ?? "", TOKEN)) return new Response("unauthorized", { status: 401 });
   let body: any;
   try { body = await req.json(); } catch { return new Response("bad json", { status: 400 }); }
@@ -52,7 +54,7 @@ Deno.serve(async (req: Request) => {
 
   const ref = String(p.externalReference ?? "");
   const filter = UUID.test(ref) ? "id=eq." + ref : "provider=eq.asaas&provider_id=eq." + encodeURIComponent(String(p.id ?? ""));
-  const up = await rest("m14_charges?" + filter, { method: "PATCH", body: JSON.stringify(patch) });
+  const up = await rest("m14_charges?org_id=eq." + ORG + "&" + filter, { method: "PATCH", body: JSON.stringify(patch) });
   if (!up.ok) return new Response("update failed", { status: 500 });
   return new Response("ok", { status: 200 });
 });

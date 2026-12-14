@@ -1,0 +1,40 @@
+name: Checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Sintaxe do JavaScript
+        run: for f in js/*.js sw.js; do node --check "$f" || exit 1; done
+      - name: SQL completo está atualizado
+        run: bash scripts/montar_sql.sh && git diff --exit-code supabase/m14_plataforma_completo.sql
+      - name: Banco multiempresa (PostgreSQL 16)
+        run: |
+          psql -v ON_ERROR_STOP=1 -q -f tests/sql/00_stub_auth_local.sql
+          psql -v ON_ERROR_STOP=1 -q -d m14plat -f supabase/m14_plataforma_completo.sql
+          psql -v ON_ERROR_STOP=1 -q -d m14plat -f supabase/m14_plataforma_completo.sql
+          psql -q -d m14plat -f tests/sql/10_teste_multiempresa.sql 2>&1 | tee /tmp/sql.log
+          grep -q "TODOS OS TESTES PASSARAM" /tmp/sql.log
+      - name: Edge Functions (simulação, sem rede)
+        run: node --experimental-strip-types --no-warnings tests/functions/test_functions.mjs "$PWD"

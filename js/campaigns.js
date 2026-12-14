@@ -60,7 +60,7 @@ export function renderCampanhas(el, ctx) {
   el.innerHTML = `
     <div class="page-head"><div><h1>Campanhas</h1><p>Capte ${esc(n.entity.plural.toLowerCase())} com página própria, links rastreáveis e formulários de anúncios. Cada lead entra em "${esc(n.stages[0].name)}" com a cadência criada.</p></div>
       <div class="row">${online ? `<button class="btn" id="cpSync">${ic("swap")}Buscar novos leads</button>` : ""}<button class="btn pri" id="cpNew">${ic("plus")}Nova campanha</button></div></div>
-    ${online ? "" : `<div class="notice info" style="margin-bottom:16px"><b>Modo local.</b> A página de captura funciona e os leads entram no Kanban quando ela é preenchida neste mesmo navegador (bom para testar e para eventos com tablet). Para receber leads de qualquer celular, conecte o banco em Configurações e rode a migração de campanhas (supabase/migracao_02_campanhas_cobrancas.sql).</div>`}
+    ${online ? "" : `<div class="notice info" style="margin-bottom:16px"><b>Modo local.</b> A página de captura funciona e os leads entram no Kanban quando ela é preenchida neste mesmo navegador (bom para testar e para eventos com tablet). Para receber leads de qualquer celular, conecte o banco em Configurações (SQL completo em supabase/m14_plataforma_completo.sql).</div>`}
     <div class="metrics">
       <div class="metric"><div class="l">Campanhas ativas</div><div class="v">${list.filter(c => c.status === "ativa").length}</div><div class="s">${list.length} no total</div></div>
       <div class="metric"><div class="l">Leads de campanhas no mês</div><div class="v">${monthLeads}</div><div class="s">${fromCamp.length} desde o início</div></div>
