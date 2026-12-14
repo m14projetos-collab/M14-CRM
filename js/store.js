@@ -22,7 +22,9 @@ export const state = {
   students: [], products: [], orders: [],
   finCategories: [], finEntries: [], fiscalDocs: [],
   // Equipe, turmas e presença (migração 07)
-  staff: [], classes: [], attendance: []
+  staff: [], classes: [], attendance: [],
+  // Rota de visitas (nichos com `route`): roteiro do dia e metas, só neste aparelho
+  routePlans: {}, routeGoals: {}, routeMode: "walking"
 };
 /** Coleções de operação: nome no estado → tabela e colunas no Supabase. */
 export const COLLECTIONS = {
@@ -92,7 +94,10 @@ export function load() {
         campaigns: Array.isArray(s.campaigns) ? s.campaigns : [],
         charges: Array.isArray(s.charges) ? s.charges : [],
         billingCfg: Object.assign({}, state.billingCfg, s.billingCfg || {}),
-        brand: Object.assign({ color: "", logo: "", name: "" }, s.brand || {})
+        brand: Object.assign({ color: "", logo: "", name: "" }, s.brand || {}),
+        routePlans: s.routePlans && typeof s.routePlans === "object" ? s.routePlans : {},
+        routeGoals: s.routeGoals && typeof s.routeGoals === "object" ? s.routeGoals : {},
+        routeMode: ["walking", "driving", "bicycling"].includes(s.routeMode) ? s.routeMode : "walking"
       });
       Object.keys(COLLECTIONS).forEach(k => { state[k] = Array.isArray(s[k]) ? s[k] : []; });
     }

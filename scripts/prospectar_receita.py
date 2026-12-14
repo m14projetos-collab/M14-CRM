@@ -14,6 +14,10 @@ Exemplo:
       --cnae 5611201 5611203 --uf RJ --municipio "RIO DE JANEIRO" "NITEROI" \
       --porte ME EPP --sem-mei --saida restaurantes_rj.csv
 
+  Rota por bairro (ex.: Zona Sul do Rio):
+  python3 prospectar_receita.py --pasta ~/Downloads/cnpj-2026-11 --cnae 5611203 4721102 \
+      --uf RJ --municipio "RIO DE JANEIRO" --bairro COPACABANA IPANEMA LEBLON --sem-mei --saida rota.csv
+
 Limites honestos:
 - Os dados são os que a empresa declarou à Receita; telefone e e-mail podem estar desatualizados
   ou ser do contador. Não traz faturamento, nº de funcionários nem nome do decisor.
@@ -54,6 +58,7 @@ def main():
     ap.add_argument("--cnae", nargs="+", required=True, help="CNAEs (7 dígitos, com ou sem pontuação). Ex.: 5611201 ou 5611-2/01")
     ap.add_argument("--uf", nargs="*", default=[], help="UFs. Ex.: RJ SP")
     ap.add_argument("--municipio", nargs="*", default=[], help="Nomes de município como na Receita. Ex.: \"RIO DE JANEIRO\"")
+    ap.add_argument("--bairro", nargs="*", default=[], help="Bairros como na Receita (sem acento). Ex.: COPACABANA IPANEMA \"JARDIM BOTANICO\"")
     ap.add_argument("--porte", nargs="*", default=[], choices=list(PORTE.keys()), help="ME, EPP, DEMAIS")
     ap.add_argument("--secundario", action="store_true", help="Também aceita o CNAE como atividade secundária")
     ap.add_argument("--sem-mei", action="store_true", help="Exclui MEIs (precisa do Simples.zip)")
@@ -76,6 +81,7 @@ def main():
             if len(r) >= 2:
                 mun_names[r[0]] = r[1]
     wanted_mun = {norm(m) for m in a.municipio}
+    wanted_bairro = {norm(b) for b in a.bairro}
     if wanted_mun and not mun_names:
         sys.exit("Para filtrar por município, coloque o Municipios.zip na pasta.")
 
@@ -98,6 +104,8 @@ def main():
                 continue
             municipio = mun_names.get(r[20], r[20])
             if wanted_mun and norm(municipio) not in wanted_mun:
+                continue
+            if wanted_bairro and norm(r[17]) not in wanted_bairro:
                 continue
             cnpj = r[0] + r[1] + r[2]
             tel = ("(" + r[21] + ") " + r[22]) if r[22] else ""

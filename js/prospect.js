@@ -7,6 +7,7 @@
 import { state, niche, getNiche, nicheAccounts, upsertAccount, ensureTask, onlyDigits, normCnpj, isValidCnpj, fmtCnpj, todayIso } from "./store.js";
 import { esc, $, $$, toast, openExternal, parseCsv, download, ic } from "./ui.js";
 import { PORTES, UFS } from "./niches.js";
+import { matchBairro } from "./route.js";
 
 const PREF_KEY = "m14_crm_prospect_prefs";
 let lastLookup = [];
@@ -74,6 +75,7 @@ export function renderProspeccao(el, ctx) {
           <div class="row"><button class="btn sm" id="cmdCopy">${ic("copy")}Copiar comando</button><a class="btn sm" href="scripts/prospectar_receita.py" download>${ic("download")}Baixar script</a><a class="btn sm ghost" href="https://www.gov.br/receitafederal/dados" target="_blank" rel="noopener">${ic("external")}Dados abertos do CNPJ</a></div></div></section>
         <section class="panel"><div class="panel-h"><h3>Busca rápida online</h3></div><div class="panel-b stack">
           <div class="hint">Para achar empresas e decisores hoje. O M14 só abre a busca; você confere e cadastra.</div>
+          ${n.route ? `<div class="field"><label class="f" for="pBairro">Bairro da rota</label><select class="input" id="pBairro"><option value="">Cidade inteira</option>${n.route.areas.map(ar => `<optgroup label="${esc(ar.name)}">${ar.bairros.map(b => `<option>${esc(b)}</option>`).join("")}</optgroup>`).join("")}</select></div>` : ""}
           <div class="row" style="gap:6px"><button class="btn sm" data-q="maps">Google Maps</button><button class="btn sm" data-q="google">Google</button><button class="btn sm" data-q="linkedin">LinkedIn, empresas</button><button class="btn sm" data-q="decisor">LinkedIn, decisores</button><button class="btn sm" data-q="insta">Instagram</button><button class="btn sm" data-q="cnpja">CNPJá</button></div>
           <div class="hint">O CNPJá filtra por CNAE, UF, município e porte no próprio site; exportar exige conta. APIs pagas de busca não são usadas aqui.</div></div></section>
       </div>
@@ -102,11 +104,12 @@ export function renderProspeccao(el, ctx) {
   };
   const updCmd = () => {
     const f = read();
-    const cities = f.cities.split(",").map(s => s.trim()).filter(Boolean).map(c => '"' + upperNoAccent(c) + '"');
+    const cities = (f.cities || (n.route ? n.route.city : "")).split(",").map(s => s.trim()).filter(Boolean).map(c => '"' + upperNoAccent(c) + '"');
     const porteMap = { "01": "ME", "03": "EPP", "05": "DEMAIS" };
     const parts = ["python3 prospectar_receita.py --pasta PASTA_DOS_ZIPS", "--cnae " + (f.allCnaes.map(c => onlyDigits(c)).join(" ") || "CNAE")];
-    if (f.uf) parts.push("--uf " + f.uf);
+    if (f.uf || n.route) parts.push("--uf " + (f.uf || n.route.uf));
     if (cities.length) parts.push("--municipio " + cities.join(" "));
+    if (n.route) parts.push("--bairro " + n.route.areas.flatMap(x => x.bairros).map(b => '"' + upperNoAccent(b) + '"').join(" "));
     if (f.portes.length) parts.push("--porte " + f.portes.map(x => porteMap[x]).join(" "));
     if (f.semMei) parts.push("--sem-mei");
     parts.push("--saida " + n.id + "_" + (f.uf || "BR").toLowerCase() + ".csv");
@@ -119,7 +122,8 @@ export function renderProspeccao(el, ctx) {
     $("#pUf", el).addEventListener("change", fillMun); fillMun();
     $("#cmdCopy", el).onclick = () => navigator.clipboard && navigator.clipboard.writeText($("#cmdBox", el).textContent).then(() => toast("Comando copiado."));
     $$("[data-q]", el).forEach(b => b.onclick = () => {
-      const f = read(); const city = (f.cities.split(",")[0] || "").trim(); const where = [city, f.uf].filter(Boolean).join(" ");
+      const f = read(); const pb = $("#pBairro", el); const bairro = pb ? pb.value : "";
+      const city = (f.cities.split(",")[0] || "").trim() || (n.route ? n.route.city : ""); const where = [bairro, city, f.uf || (n.route ? n.route.uf : "")].filter(Boolean).join(" ");
       const term = f.term || n.entity.plural;
       const urls = {
         maps: "https://www.google.com/maps/search/" + encodeURIComponent(term + " " + where),
@@ -169,7 +173,7 @@ function drawLookup(out, n) {
     let k = 0;
     $$("[data-li]:checked", out).forEach(c => {
       const d = lastLookup[Number(c.dataset.li)];
-      const a = upsertAccount({ niche: n.id, name: d.nome_fantasia || d.razao_social, legal_name: d.razao_social, cnpj: d.cnpj, cnae: d.cnae, city: d.municipio, uf: d.uf, address: d.endereco, phone: d.telefone, email: d.email, stage: 1, source: "Prospecção por CNPJ", custom: {} });
+      const a = upsertAccount({ niche: n.id, name: d.nome_fantasia || d.razao_social, legal_name: d.razao_social, cnpj: d.cnpj, cnae: d.cnae, city: d.municipio, uf: d.uf, address: d.endereco, phone: d.telefone, email: d.email, stage: 1, source: "Prospecção por CNPJ", custom: n.route && matchBairro(d.bairro, n) ? { bairro: matchBairro(d.bairro, n) } : {} });
       ensureTask(a.id, n.cadence[0] ? n.cadence[0].title : "Primeiro contato", 0, n.cadence[0] ? n.cadence[0].channel : "WhatsApp"); k++;
     });
     toast(k + " adicionados em " + n.stages[0].name + "."); lastLookup = []; out.innerHTML = "";
@@ -212,7 +216,7 @@ export function importRows(n, text, opts) {
   const existing = new Set(accs.map(a => a.cnpj).filter(Boolean));
   const phones = new Set(accs.map(a => onlyDigits(a.phone).slice(-9)).filter(p => p.length >= 8));
   const get = (r, k) => idx[k] === undefined ? "" : String(r[idx[k]] || "").trim();
-  let added = 0, dup = 0, invalid = 0, noConsent = 0;
+  let added = 0, dup = 0, invalid = 0, noConsent = 0, outside = 0;
   const seen = new Set(), seenPh = new Set();
   rows.slice(1).forEach(r => {
     const cnpj = n.pf ? "" : normCnpj(get(r, "cnpj"));
@@ -226,6 +230,11 @@ export function importRows(n, text, opts) {
       contact_name: get(r, "contact_name"), contact_role: get(r, "contact_role"), notes: [get(r, "notes"), get(r, "porte") ? "Porte: " + get(r, "porte") : ""].filter(Boolean).join("\n"),
       stage: o.stage, source: o.source, custom: Object.assign({}, o.custom) };
     if (n.pf && get(r, "neighborhood")) acc.custom.bairro = get(r, "neighborhood");
+    if (n.route && get(r, "neighborhood")) {   // nicho de rota: só entram os bairros da rota (o resto da cidade fica de fora)
+      const b = matchBairro(get(r, "neighborhood"), n);
+      if (!b) { outside++; return; }
+      acc.custom.bairro = b;
+    }
     if (n.pf) {
       const c = o.consentAll || /^(s|sim|1|true|yes|y|x)$/i.test(get(r, "consent"));
       if (n.consentRequired && !c) { noConsent++; return; }
@@ -236,7 +245,7 @@ export function importRows(n, text, opts) {
     const a = upsertAccount(acc); added++;
     if (o.mkTask && o.stage < 6) ensureTask(a.id, n.cadence[0] ? n.cadence[0].title : "Primeiro contato", 0, n.cadence[0] ? n.cadence[0].channel : "WhatsApp");
   });
-  return { added, dup, invalid, noConsent };
+  return { added, dup, invalid, noConsent, outside };
 }
 
 function importCsv(el, n, text, ctx) {
@@ -246,7 +255,7 @@ function importCsv(el, n, text, ctx) {
   const r = importRows(n, text, { mkTask: $("#csvTask", el).checked, stage });
   if (r.error) { out.innerHTML = `<div class="notice">${esc(r.error)}</div>`; return; }
   const stName = n.stages[stage - 1] ? n.stages[stage - 1].name : "";
-  out.innerHTML = `<div class="notice ok">${r.added} importados em "${esc(stName)}". ${r.dup ? r.dup + " duplicados ignorados. " : ""}${r.invalid ? r.invalid + " linhas sem nome ou com CNPJ inválido. " : ""}${r.noConsent ? r.noConsent + " sem consentimento (não importados, LGPD)." : ""}</div>`;
+  out.innerHTML = `<div class="notice ok">${r.added} importados em "${esc(stName)}". ${r.dup ? r.dup + " duplicados ignorados. " : ""}${r.invalid ? r.invalid + " linhas sem nome ou com CNPJ inválido. " : ""}${r.noConsent ? r.noConsent + " sem consentimento (não importados, LGPD). " : ""}${r.outside ? r.outside + " fora dos bairros da rota (não importados)." : ""}</div>`;
   if (r.added) { const b = document.createElement("button"); b.className = "btn sm"; b.textContent = "Ver no Pipeline"; b.style.marginTop = "8px"; b.onclick = () => ctx.switchView("pipeline"); out.appendChild(b); }
 }
 function titleCaseIfUpper(s) { return s && s === s.toUpperCase() && /[A-Z]/.test(s) ? titleCase(s) : s; }

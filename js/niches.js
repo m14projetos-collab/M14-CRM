@@ -140,6 +140,114 @@ export const NICHES = [
     agentPrompt: "Você apoia um vendedor B2B de bebidas que atende bares, restaurantes, adegas, mercados e distribuidoras. Fale de giro, mix, ruptura, prazo de pagamento, comodato e entrega. Nunca sugira venda a menores nem publicidade irregular de bebida alcoólica."
   },
   {
+    // Piloto Bamba (dez/2026): rota de captação de pontos de venda na Zona Sul do Rio.
+    // Fatos do produto com fonte: deck oficial "Deck_BAMBA_COM V01" (ago/2026), site bambadobrasil.com e imprensa — ver docs/bamba-rota-zona-sul.md.
+    // Condições comerciais (preço ao ponto, pedido mínimo, prazo, entrega, comissão) NÃO estão aqui: vêm da Bamba.
+    id: "bamba",
+    mark: "Bm",
+    name: "Bamba · Rota Zona Sul",
+    color: "#001F5F",
+    tagline: "Pontos de venda da Zona Sul do Rio para o refrigerante funcional Bamba.",
+    offer: "o Bamba, refri de fibra prebiótico sem açúcar adicionado (Guaraná, Cola e Açaí, lata de 269 ml)",
+    entity: { singular: "Ponto de venda", plural: "Pontos de venda" },
+    personas: ["Dono(a) / Sócio(a)", "Gerente", "Comprador(a)", "Chef / Barista", "Responsável pelo caixa"],
+    segments: ["Café / cafeteria", "Padaria", "Restaurante", "Restaurante natural / saudável", "Bar", "Lanchonete / casa de sucos", "Hortifruti / empório", "Mercado de bairro", "Academia / estúdio", "Hotel / pousada", "Quiosque de praia", "Coworking / escritório", "Outro"],
+    stages: [
+      { name: "Mapeado", prob: 10, color: "#3B6FD8" },
+      { name: "Visita feita", prob: 25, color: "#0E8FA8" },
+      { name: "Degustação", prob: 45, color: "#7352C7" },
+      { name: "Condições enviadas", prob: 60, color: "#D23F3F" },
+      { name: "1º pedido", prob: 80, color: "#B8459B" },
+      { name: "Recorrente", prob: 100, color: "#22955A" }
+    ],
+    value: { qtyLabel: "Latas por mês (estimativa)", unitLabel: "Preço por lata ao ponto (R$)", resultLabel: "Compra mensal estimada" },
+    competitorLabel: "Refrigerante que vende hoje",
+    competitors: ["Coca-Cola / Fanta / Sprite", "Guaraná Antarctica / Pepsi", "Linha zero açúcar das grandes marcas", "Kombucha / refrigerante natural", "Água com gás / tônica", "Só sucos naturais", "Não vende refrigerante", "Outro"],
+    fields: [
+      { key: "bairro", label: "Bairro", type: "select", options: ["Leme", "Copacabana", "Ipanema", "Leblon", "Lagoa", "Jardim Botânico", "Gávea", "Humaitá", "Botafogo", "Urca", "Flamengo", "Laranjeiras", "Cosme Velho", "Catete", "Glória", "São Conrado", "Vidigal", "Rocinha"] },
+      { key: "horario_visita", label: "Melhor horário para visita", type: "text", placeholder: "ex.: 10h–11h30, fora do pico" },
+      { key: "publico", label: "Público principal", type: "select", options: ["Não informado", "Saudável / fitness", "Família", "Turista", "Trabalhador / escritório", "Jovem / universitário", "Misto"] },
+      { key: "geladeira", label: "Geladeira para bebidas", type: "select", options: ["Não informado", "Própria, com espaço", "Própria, sem espaço", "Cedida por outra marca", "Não tem"] },
+      { key: "sabores", label: "Sabores de interesse", type: "text", placeholder: "Açaí, Cola, Guaraná" },
+      { key: "latas_semana", label: "Potencial (latas por semana)", type: "number" },
+      { key: "canal_compra", label: "Como vai comprar", type: "select", options: ["A definir com a Bamba", "Pelo representante", "Distribuidor", "Site da Bamba"] },
+      { key: "amostra_em", label: "Degustação feita em", type: "date" },
+      { key: "pedidos", label: "Pedidos registrados", type: "number" },
+      { key: "ultimo_pedido", label: "Último pedido em", type: "date" }
+    ],
+    // Rota: bairros oficiais da Zona Sul (Prefeitura do Rio) agrupados por vizinhança para caber num turno de visitas.
+    route: {
+      city: "Rio de Janeiro", uf: "RJ",
+      areas: [
+        { id: "ipa-leb", name: "Ipanema, Leblon e Lagoa", bairros: ["Ipanema", "Leblon", "Lagoa"] },
+        { id: "gav-jb", name: "Gávea, Jardim Botânico e Humaitá", bairros: ["Gávea", "Jardim Botânico", "Humaitá"] },
+        { id: "bot-urca", name: "Botafogo e Urca", bairros: ["Botafogo", "Urca"] },
+        { id: "fla-lar", name: "Flamengo, Laranjeiras, Catete e Glória", bairros: ["Flamengo", "Laranjeiras", "Cosme Velho", "Catete", "Glória"] },
+        { id: "copa", name: "Copacabana e Leme", bairros: ["Copacabana", "Leme"] },
+        { id: "sconr", name: "São Conrado, Vidigal e Rocinha", bairros: ["São Conrado", "Vidigal", "Rocinha"] }
+      ],
+      // Metas iniciais: premissa editável (8 visitas por dia × 5 dias). Não são números da Bamba.
+      goals: { visitas_semana: 40, degustacoes_semana: 12, pedidos_mes: 15, recompra_dias: 21 }
+    },
+    cnaes: [
+      { code: "5611-2/03", label: "Lanchonetes, cafés, casas de chá e de sucos" },
+      { code: "5611-2/01", label: "Restaurantes e similares" },
+      { code: "4721-1/02", label: "Padaria e confeitaria (predominância de revenda)" },
+      { code: "1091-1/02", label: "Padaria e confeitaria (produção própria)" },
+      { code: "5611-2/04", label: "Bares sem entretenimento" },
+      { code: "4729-6/99", label: "Empórios e produtos alimentícios em geral" },
+      { code: "4724-5/00", label: "Hortifrutigranjeiros" },
+      { code: "4712-1/00", label: "Minimercados, mercearias e armazéns" },
+      { code: "9313-1/00", label: "Academias (condicionamento físico)" },
+      { code: "5510-8/01", label: "Hotéis" }
+    ],
+    discovery: [
+      "Quais refrigerantes vocês vendem hoje e qual gira mais (lata, pet, vidro)?",
+      "Os clientes pedem opção sem açúcar ou mais natural? O que vocês oferecem quando pedem?",
+      "Guaraná e cola são os sabores de volume; o Açaí é o diferencial. Qual combina mais com o seu público?",
+      "Quanto de refrigerante em lata sai por semana, mais ou menos?",
+      "A geladeira é de vocês ou cedida por alguma marca? Tem regra de exclusividade nela?",
+      "Quem decide a entrada de um produto novo e qual o melhor dia e horário para falar com essa pessoa?",
+      "Como vocês compram bebidas hoje: distribuidor, atacarejo ou direto da marca? Com que frequência?",
+      "Topa uma degustação com a equipe ou com clientes para sentir a aceitação antes do pedido?"
+    ],
+    objections: [
+      { q: "Ninguém conhece essa marca.", a: "A marca é nova, mas o fundador criou o Gin Amazzoni e o produto é do jeito que o brasileiro gosta: guaraná e cola. Por isso a degustação: em vez de apostar no escuro, a sua equipe e alguns clientes provam hoje. Se a aceitação for boa, começamos com um pedido pequeno e medimos o giro." },
+      { q: "Meu cliente quer Coca.", a: "Ele continua tendo Coca. A ideia é ter uma opção para quem pede algo sem açúcar adicionado e mais natural, que hoje sai daqui sem comprar ou leva água. É complemento, não troca." },
+      { q: "Está caro.", a: "Comparado a quê? É um produto de proposta diferente: refri de fibra, sem açúcar adicionado, 24 kcal e 6 g de açúcar da própria fruta, cerca de 1/5 de um refrigerante comum segundo o material da marca. O ponto é a margem por lata e o giro no seu público. Vamos fazer a conta com o seu preço de venda." },
+      { q: "A geladeira é da outra marca.", a: "Entendo, e não quero criar problema com o seu fornecedor. Tem um espaço no balcão, numa geladeira sua ou no expositor do caixa? Começamos pequeno onde não há restrição." },
+      { q: "Não tenho espaço para estoque.", a: "A lata é de 269 ml e o pedido pode começar pequeno. Me diz quanto cabe e qual dia da semana é melhor para receber." },
+      ...OBJ_BASE.filter(o => !/caro/i.test(o.q))
+    ],
+    waTemplates: [
+      { id: "wa-abertura", name: "Pós-visita (mesmo dia)", text: "Oi, {contato}! Aqui é {vendedor}, que passou hoje na {empresa} com o Bamba. Obrigado pela atenção! Como combinamos, te mando aqui as informações do produto: Açaí, Cola e Guaraná, lata de 269 ml, 24 kcal, sem açúcar adicionado e com fibra prebiótica. Qual o melhor dia para eu voltar com a degustação?" },
+      { id: "wa-followup", name: "Pós-degustação D+2", text: "Oi, {contato}! E aí, o que a equipe e os clientes acharam do Bamba? Qual sabor fez mais sucesso? Se fizer sentido, já te passo as condições para um primeiro pedido pequeno." },
+      { id: "wa-proposta", name: "Condições para 1º pedido", text: "{contato}, seguem as condições para a {empresa} começar com o Bamba:\n- Sabores: \n- Quantidade: \n- Preço por lata: \n- Entrega: \n- Pagamento: \nPosso confirmar o pedido?" },
+      { id: "wa-recompra", name: "Recompra", text: "Oi, {contato}! Passando para ver como está o giro do Bamba aí na {empresa}. Quer que eu já programe a reposição? Qual sabor está saindo mais?" },
+      { id: "wa-reativar", name: "Reativação", text: "Oi, {contato}! Aqui é {vendedor}, do Bamba. Vou passar pela região nesta semana. Posso deixar uma degustação para a equipe provar?" }
+    ],
+    emailTemplates: [
+      { id: "em-abertura", name: "Apresentação do Bamba", subject: "Bamba na {empresa}", body: "Olá, {contato},\n\nSou {vendedor} e represento o Bamba no Rio. É um refrigerante funcional: sabores Açaí, Cola e Guaraná, lata de 269 ml, 24 kcal, sem açúcar adicionado, com fibra prebiótica e vitamina C, vegano.\n\nPosso passar aí para uma degustação rápida com a equipe?\n\nAbraço,\n{vendedor}" },
+      { id: "em-proposta", name: "Condições do 1º pedido", subject: "Condições — Bamba para {empresa}", body: "Olá, {contato},\n\nConforme combinamos, seguem as condições para o primeiro pedido:\n- Sabores e quantidades:\n- Preço por lata:\n- Entrega:\n- Pagamento:\n\nFico à disposição,\n{vendedor}" }
+    ],
+    cadence: [
+      { day: 0, channel: "Visita", title: "Visita de apresentação" },
+      { day: 0, channel: "WhatsApp", title: "Mensagem pós-visita" },
+      { day: 3, channel: "Visita", title: "Degustação no ponto" },
+      { day: 5, channel: "WhatsApp", title: "Retorno da degustação" },
+      { day: 10, channel: "Visita", title: "Revisita para fechar o 1º pedido" }
+    ],
+    notes: [
+      "Preço ao ponto, pedido mínimo, prazo de pagamento, entrega, exclusividade de território e comissão ainda não foram confirmados pela Bamba. Não prometa nada disso antes de receber por escrito.",
+      "Guaraná e Cola são os sabores de volume; Açaí é o sabor que posiciona a marca (deck oficial, p. 19). Comece o mix pelos de volume.",
+      "Fale só o que está no rótulo e no material oficial (24 kcal, 6 g de açúcar da fruta, 0 g de açúcar adicionado, 3 g de fibra prebiótica, 0 mg de sódio, vitamina C, vegano). Não diga que emagrece nem que trata qualquer coisa.",
+      "Geladeira cedida por outra marca pode ter regra de exclusividade: pergunte antes de colocar o produto nela.",
+      "Venda só para empresa (CNPJ). Nada de filtrar pessoas por CPF ou crédito."
+    ],
+    lostReasons: ["Preço", "Não quis marca nova", "Sem espaço/geladeira", "Exclusividade com outra marca", "Degustação não agradou", "Sem resposta", "Não era o perfil", "Outro"],
+    agentPrompt: "Você apoia um representante que visita pontos de venda (cafés, padarias, restaurantes, empórios, academias, hotéis, quiosques) na Zona Sul do Rio para vender o Bamba, refrigerante funcional sem açúcar adicionado (Açaí, Cola, Guaraná; lata 269 ml; 24 kcal; 3 g de fibra prebiótica; vitamina C; vegano). Ajude com abordagem de balcão, degustação, objeções e recompra. Nunca invente preço, condição comercial, prazo ou alegação de saúde: se faltar dado, diga que depende da Bamba."
+  },
+  {
     id: "advocacia",
     mark: "Ad",
     name: "Advocacia",

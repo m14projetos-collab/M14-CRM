@@ -16,6 +16,7 @@ import { renderEquipe } from "./team.js";
 import { renderPresenca } from "./attendance.js";
 import { renderHub, resetHub } from "./hub.js";
 import { resetAccess } from "./access.js";
+import { renderRota, bairroOf, matchBairro } from "./route.js";
 import { applyBrand, brandTokens, readLogo, HEX } from "./theme.js";
 
 let view = "hoje";
@@ -26,7 +27,7 @@ let accFilter = { q: "", stage: "open", segment: "", city: "", ageMin: "", ageMa
 const ctx = { render, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate };
 
 // ---------------------------------------------------------------- tema, rótulos e navegação
-const VIEW_LABEL = { hoje: "Hoje", contas: null, pipeline: "Pipeline", agenda: "Agenda", prospeccao: "Prospecção", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
+const VIEW_LABEL = { hoje: "Hoje", contas: null, pipeline: "Pipeline", rota: "Rota de visitas", agenda: "Agenda", prospeccao: "Prospecção", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
 
 function applyNiche() {
   const n = niche();
@@ -84,10 +85,12 @@ function render() {
   else if (view === "equipe") renderEquipe(el, ctx);
   else if (view === "presenca" && n.students) renderPresenca(el, ctx);
   else if (view === "hub") renderHub(el, ctx);
+  else if (view === "rota" && n.route) renderRota(el, ctx);
   else (views[view] || renderHoje)(el, n);
   const late = openTasks().filter(t => (daysFromToday(t.due_date) ?? 1) <= 0).length;
   const b = $("#badgeHoje"); b.textContent = late; b.classList.toggle("hidden", !late);
   $$('[data-view="alunos"],[data-view="presenca"]').forEach(b => b.classList.toggle("hidden", !n.students));
+  $$('[data-view="rota"]').forEach(b => b.classList.toggle("hidden", !n.route));
   applyRole();
   const pend = nicheAppointments().filter(x => x.status === "pendente").length; const ba = $("#badgeAtend"); if (ba) { ba.textContent = pend; ba.classList.toggle("hidden", !pend); }
   const rq = reguaQueue().length; const bc = $("#badgeCob"); bc.textContent = rq; bc.classList.toggle("hidden", !rq);
@@ -180,7 +183,7 @@ function renderHoje(el, n) {
   const greet = state.profile.name ? `Olá, ${esc(state.profile.name.split(" ")[0])}` : "Hoje";
   el.innerHTML = `
     ${head(greet, `${esc(date.charAt(0).toUpperCase() + date.slice(1))}. ${due.length ? `${due.length} ${due.length === 1 ? "tarefa pede" : "tarefas pedem"} atenção.` : "Nenhuma tarefa atrasada."}`,
-      `<button class="btn" data-go="prospeccao">${ic("target")}Buscar ${esc(n.entity.plural.toLowerCase())}</button>`)}
+      `${n.route ? `<button class="btn pri" data-go="rota">${ic("route")}Rota de hoje</button>` : ""}<button class="btn" data-go="prospeccao">${ic("target")}Buscar ${esc(n.entity.plural.toLowerCase())}</button>`)}
     <div class="metrics">
       <div class="metric"><div class="l">${esc(n.entity.plural)} no funil</div><div class="v">${open.length}</div><div class="s">${accs.length} cadastrados</div></div>
       <div class="metric"><div class="l">${esc(n.value.resultLabel)} em aberto</div><div class="v">${moneyShort(pipe)}</div><div class="s">Ponderado ${moneyShort(weighted)}</div></div>
@@ -424,6 +427,7 @@ function openAccount(id, prefill) {
     const d = r.data; const fill = (k, v) => { const i = $("#a_" + k, m); if (i && !i.value.trim() && v) i.value = v; };
     fill("name", d.nome_fantasia || d.razao_social); fill("legal_name", d.razao_social); fill("cnae", d.cnae); fill("city", d.municipio); fill("uf", d.uf);
     fill("address", d.endereco); fill("phone", d.telefone); fill("email", d.email);
+    const cb = $("#cf_bairro", m); const mb = matchBairro(d.bairro, n); if (cb && !cb.value && mb) cb.value = mb;
     msg.textContent = "Situação " + (d.situacao || "não informada") + (d.porte ? ", porte " + d.porte : "") + ". Campos vazios preenchidos."; msg.style.color = /ATIVA/i.test(d.situacao || "") ? "var(--ok)" : "var(--warn)";
   };
   const doSave = () => {
@@ -544,7 +548,7 @@ function renderPipeline(el, n) {
     const tot = items.reduce((t, a) => t + accountValue(a), 0);
     return `<section class="kcol" style="--c:${s.color}" data-stage="${i + 1}"><div class="khead"><div class="t"><span>${esc(s.name)}</span><span class="n">${items.length}</span></div><div class="s">${moneyShort(tot)}, ${s.prob}%</div></div>
       <div class="kbody">${items.map(a => { const t = nextTask(a.id); const d = t ? daysFromToday(t.due_date) : null; return `<article class="kcard" draggable="true" data-id="${a.id}">
-        <div class="n">${esc(a.name)}</div>${[a.segment, a.city].filter(Boolean).length ? `<div class="m">${esc([a.segment, a.city].filter(Boolean).join(", "))}</div>` : ""}
+        <div class="n">${esc(a.name)}</div>${[a.segment, n.route ? bairroOf(a, n) || a.city : a.city].filter(Boolean).length ? `<div class="m">${esc([a.segment, n.route ? bairroOf(a, n) || a.city : a.city].filter(Boolean).join(", "))}</div>` : ""}
         <div class="v"><span>${accountValue(a) ? moneyShort(accountValue(a)) : '<span class="faint">Sem valor</span>'}</span>${a.phone ? `<button class="icon-btn wa" data-wa="${a.id}" draggable="false" title="WhatsApp" aria-label="WhatsApp">${ic("chat")}</button>` : ""}</div>
         ${a.stage === 6 ? `<div class="next">${ic("check")}<span>Ganho${a.won_at ? " em " + esc(fmtDate(a.won_at)) : ""}</span></div>` : `<div class="next ${t ? (d < 0 ? "late" : "") : "none"}">${t ? ic("clock") + `<span>${esc(t.title)}, ${esc(relDay(t.due_date))}</span>` : ic("alert") + "<span>Sem próximo passo</span>"}</div>`}
         <select class="input kmove" data-move="${a.id}" aria-label="Mover para"><option value="">Mover para</option>${n.stages.map((s2, j) => j + 1 === a.stage ? "" : `<option value="${j + 1}">${esc(s2.name)}</option>`).join("")}<option value="0">Perdido</option></select></article>`; }).join("") || '<div class="kdrop">Arraste para cá</div>'}</div></section>`;
@@ -643,7 +647,8 @@ function renderRelatorios(el, n) {
       ${panel("Atividade nos últimos 30 dias", bars(Object.entries(acts30.reduce((m, x) => { const k = { whatsapp: "WhatsApp", call: "Ligações", email: "E-mails", meeting: "Reuniões", note: "Notas" }[x.kind] || x.kind; m[k] = (m[k] || 0) + 1; return m; }, {})), neutral))}
       ${panel("Por segmento", bars(groupBy("segment", accs), neutral))}
       ${panel("Por origem do lead", bars(groupBy("source", accs), neutral))}
-      ${panel("Por cidade", bars(groupBy("city", accs), neutral))}
+      ${n.route ? panel("Por bairro", bars(Object.entries(accs.reduce((mm, a) => { const k = bairroOf(a, n) || "Sem bairro"; mm[k] = (mm[k] || 0) + 1; return mm; }, {})).sort((x, y) => y[1] - x[1]).slice(0, 10), neutral)) : panel("Por cidade", bars(groupBy("city", accs), neutral))}
+      ${n.route ? panel(esc(n.competitorLabel), bars(groupBy("competitor", accs), neutral)) : ""}
       ${panel("Motivos de perda", bars(groupBy("lost_reason", lost), "var(--bad)"))}
     </div>`;
   $("#btnPrint", el).onclick = () => window.print();
@@ -849,7 +854,7 @@ function init() {
     if (s === "online" && sync.invitesAccepted) { toast("Convite aceito. Você agora faz parte da equipe."); sync.invitesAccepted = 0; }
   });
   setSync("local");
-  const VIEWS = ["hoje", "contas", "pipeline", "agenda", "prospeccao", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
+  const VIEWS = ["hoje", "contas", "pipeline", "rota", "agenda", "prospeccao", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
   const h = (location.hash || "").slice(1);
   if (VIEWS.includes(h)) view = h;
   window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== view) switchView(v); });
