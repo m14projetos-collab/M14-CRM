@@ -10,6 +10,11 @@ let area = "";          // "" = todas as áreas
 let bairroSel = "";     // filtro fino dentro da área
 let scope = "open";     // open | all | won
 let q = "";
+let hKind = "";         // histórico: "" | Visita | Degustação | Pedido
+let hDays = 30;         // histórico: período em dias
+const TAB_KEY = "m14_rota_tab";
+const ROTA_TABS = [["plan", "Planejamento"], ["agenda", "Agenda"], ["hist", "Histórico"]];
+function rotaTab() { try { const t = sessionStorage.getItem(TAB_KEY); return ROTA_TABS.some(x => x[0] === t) ? t : "plan"; } catch (e) { return "plan"; } }
 
 export const ROUTE_CH = { visit: "Visita", tasting: "Degustação", order: "Pedido" };
 const STOP_MAX = 10;    // Google Maps aceita destino + 9 paradas por link
@@ -145,6 +150,9 @@ function goalCell(label, v, goal, sub) {
 export function renderRota(el, ctx) {
   const n = niche();
   if (!n.route) { el.innerHTML = `<div class="empty boxed">Este nicho não usa rota de visitas. Troque para um nicho de rota (ex.: Bamba · Rota Zona Sul).</div>`; return; }
+  const tab = rotaTab();
+  if (tab === "agenda") return renderAgendaTab(el, ctx, n);
+  if (tab === "hist") return renderHistTab(el, ctx, n);
   const g = routeGoals(n); const st = routeStats(n); const plan = routePlan(n);
   const accs = nicheAccounts(n.id);
   const inScope = a => scope === "open" ? (a.stage >= 1 && a.stage <= 5) : scope === "won" ? a.stage >= 5 : true;
@@ -180,6 +188,7 @@ export function renderRota(el, ctx) {
   el.innerHTML = `
     <div class="page-head"><div><h1>Rota de visitas</h1><p>${esc(n.route.city)}: ${n.route.areas.length} áreas, ${accs.length} ${esc(n.entity.plural.toLowerCase())} cadastrados. Monte o roteiro do dia, registre visita, degustação e pedido na rua.</p></div>
       <div class="row"><button class="btn" id="rtGoals">${ic("target")}Metas</button><button class="btn" id="rtCsv">${ic("download")}Roteiro CSV</button><button class="btn pri" id="rtNew">${ic("plus")}Cadastrar ponto</button></div></div>
+    ${tabsHtml("plan")}
     <div class="metrics">
       ${goalCell("Visitas na semana", st.visitsWeek, Number(g.visitas_semana) || 0, `${st.visitsToday} hoje`)}
       ${goalCell("Degustações na semana", st.tastingsWeek, Number(g.degustacoes_semana) || 0, "Amostra com a equipe ou clientes")}
@@ -217,6 +226,7 @@ export function renderRota(el, ctx) {
     </div>`;
 
   const rerender = () => ctx.render();
+  bindTabs(el, ctx);
   $$("[data-area]", el).forEach(b => b.onclick = () => { area = b.dataset.area; bairroSel = ""; rerender(); });
   $$("[data-scope]", el).forEach(b => b.onclick = () => { scope = b.dataset.scope; rerender(); });
   $$("[data-mode]", el).forEach(b => b.onclick = () => { state.routeMode = b.dataset.mode; save(); rerender(); });
@@ -316,3 +326,109 @@ function goalsModal(n, ctx) {
   $("#gReset", m).onclick = () => { if (state.routeGoals) delete state.routeGoals[n.id]; save(); m.close(); ctx.render(); };
 }
 
+
+
+// ---------------------------------------------------------------- abas Agenda e Histórico
+function tabsHtml(cur) {
+  return `<div class="tabsbar rota-tabs" role="tablist" aria-label="Rota de visitas">${ROTA_TABS.map(([k, l]) => `<button role="tab" aria-selected="${cur === k}" data-rtab="${k}">${l}</button>`).join("")}</div>`;
+}
+function bindTabs(el, ctx) {
+  $$("[data-rtab]", el).forEach(b => b.onclick = () => { try { sessionStorage.setItem(TAB_KEY, b.dataset.rtab); } catch (e) {} ctx.render(); });
+}
+function headSimple(n, accs, sub) {
+  return `<div class="page-head"><div><h1>Rota de visitas</h1><p>${esc(sub)}</p></div></div>`;
+}
+function addDays(iso, d) { const x = new Date(iso + "T12:00:00"); x.setDate(x.getDate() + d); return x.toISOString().slice(0, 10); }
+function dayLabel(iso) {
+  const t = todayIso();
+  if (iso === t) return "Hoje";
+  if (iso === addDays(t, 1)) return "Amanhã";
+  const d = new Date(iso + "T12:00:00");
+  const w = d.toLocaleDateString("pt-BR", { weekday: "long" });
+  return w.charAt(0).toUpperCase() + w.slice(1) + ", " + fmtDate(iso);
+}
+
+/** Agenda: tarefas abertas dos pontos da rota (visitas marcadas, retornos, recompras), por dia. */
+export function routeAgenda(n, horizon) {
+  const ids = new Set(nicheAccounts(n.id).filter(a => a.stage !== 0).map(a => a.id));
+  const t = todayIso(); const end = addDays(t, horizon || 14);
+  const tasks = state.activities.filter(x => x.kind === "task" && !x.done_at && ids.has(x.account_id))
+    .sort((a, b) => String(a.due_date || "9999").localeCompare(String(b.due_date || "9999")) || String(a.title).localeCompare(String(b.title)));
+  const groups = [];
+  const push = (key, label, items, cls) => { if (items.length) groups.push({ key, label, items, cls }); };
+  push("late", "Atrasadas", tasks.filter(x => x.due_date && x.due_date < t), "bad");
+  for (let i = 0; i <= (horizon || 14); i++) { const d = addDays(t, i); push(d, dayLabel(d), tasks.filter(x => x.due_date === d)); }
+  push("later", "Depois", tasks.filter(x => x.due_date && x.due_date > end));
+  push("nodate", "Sem data", tasks.filter(x => !x.due_date));
+  return groups;
+}
+
+function renderAgendaTab(el, ctx, n) {
+  const plan = routePlan(n);
+  const groups = routeAgenda(n, 14);
+  const total = groups.reduce((s, g) => s + g.items.length, 0);
+  const late = (groups.find(g => g.key === "late") || { items: [] }).items.length;
+  const row = x => { const a = accountById(x.account_id) || { name: "?" }; const b = bairroOf(a, n); const inPlan = plan.ids.includes(a.id);
+    return `<div class="li" data-task="${x.id}"><div class="grow" style="min-width:0"><a href="#" class="t" data-open="${a.id}">${esc(a.name)}</a>
+      <div class="s"><span>${esc(x.title)}</span>${x.channel ? `<span>${esc(x.channel)}</span>` : ""}${b ? `<span>${esc(b)}</span>` : ""}</div></div>
+      <input type="date" class="input sm" data-resched="${x.id}" value="${esc(x.due_date || "")}" aria-label="Remarcar ${esc(x.title)}" style="max-width:150px">
+      ${inPlan ? `<span class="tag ok">No roteiro</span>` : `<button class="btn sm" data-add="${a.id}">${ic("plus")}Roteiro</button>`}
+      <button class="btn sm" data-done="${x.id}">${ic("check")}Feito</button></div>`; };
+  el.innerHTML = `${headSimple(n, null, "Visitas marcadas, retornos e recompras dos pontos da rota, por dia. Remarque mudando a data.")}
+    ${tabsHtml("agenda")}
+    <div class="metrics"><div class="metric"><div class="l">Compromissos abertos</div><div class="v">${total}</div><div class="s">próximos 14 dias e atrasados</div></div>
+      <div class="metric"><div class="l">Atrasados</div><div class="v ${late ? "bad-t" : ""}">${late}</div><div class="s">data já passou</div></div>
+      <div class="metric"><div class="l">No roteiro de hoje</div><div class="v">${plan.ids.length}</div><div class="s">paradas</div></div></div>
+    ${groups.length ? groups.map(g => `<section class="panel rota-day" data-day="${esc(g.key)}"><div class="panel-h"><h3 class="${g.cls === "bad" ? "bad-t" : ""}">${esc(g.label)}</h3><span class="meta">${g.items.length}</span></div><div class="panel-b flush">${g.items.map(row).join("")}</div></section>`).join("")
+      : `<div class="empty boxed">Nada marcado. Ao registrar visita, degustação ou pedido, o próximo passo aparece aqui.</div>`}`;
+  bindTabs(el, ctx);
+  $$("[data-open]", el).forEach(b => b.onclick = e => { e.preventDefault(); ctx.openAccount(b.dataset.open); });
+  $$("[data-add]", el).forEach(b => b.onclick = () => { setPlan(n, plan.ids.concat(b.dataset.add)); toast("Ponto no roteiro de hoje."); ctx.render(); });
+  $$("[data-done]", el).forEach(b => b.onclick = () => { updateActivity(b.dataset.done, { done_at: nowIso() }); toast("Marcado como feito."); ctx.render(); });
+  $$("[data-resched]", el).forEach(i => i.onchange = () => { if (!i.value) return; updateActivity(i.dataset.resched, { due_date: i.value }); toast("Remarcado para " + fmtDate(i.value) + "."); ctx.render(); });
+}
+
+/** Histórico: visitas, degustações e pedidos registrados no período. */
+export function routeHistory(n, days, kind) {
+  const ids = new Set(nicheAccounts(n.id).map(a => a.id));
+  const since = addDays(todayIso(), -(days - 1));
+  const chs = Object.values(ROUTE_CH);
+  return state.activities.filter(x => x.kind === "meeting" && chs.includes(x.channel) && ids.has(x.account_id) && (!kind || x.channel === kind))
+    .filter(x => String(x.done_at || x.created_at || "").slice(0, 10) >= since)
+    .sort((a, b) => String(b.done_at || b.created_at).localeCompare(String(a.done_at || a.created_at)));
+}
+function latasOf(x) { const m = /(\d+)\s*latas/.exec(x.title || ""); return m ? Number(m[1]) : 0; }
+
+function renderHistTab(el, ctx, n) {
+  const all = routeHistory(n, hDays, "");
+  const list = hKind ? all.filter(x => x.channel === hKind) : all;
+  const cnt = ch => all.filter(x => x.channel === ch).length;
+  const latas = all.filter(x => x.channel === ROUTE_CH.order).reduce((s, x) => s + latasOf(x), 0);
+  const pontos = new Set(all.map(x => x.account_id)).size;
+  const byDay = {};
+  list.forEach(x => { const d = String(x.done_at || x.created_at).slice(0, 10); (byDay[d] = byDay[d] || []).push(x); });
+  const hour = x => { const d = new Date(x.done_at || x.created_at); return isNaN(d) ? "" : d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); };
+  el.innerHTML = `${headSimple(n, null, "O que foi feito na rua: visitas, degustações e pedidos registrados.")}
+    ${tabsHtml("hist")}
+    <div class="row" style="gap:8px;margin-bottom:12px">
+      <div class="seg" aria-label="Período">${[[7, "7 dias"], [30, "30 dias"], [90, "90 dias"]].map(([k, l]) => `<button class="${hDays === k ? "on" : ""}" data-hdays="${k}">${l}</button>`).join("")}</div>
+      <div class="seg" aria-label="Tipo">${[["", "Tudo"], [ROUTE_CH.visit, "Visitas"], [ROUTE_CH.tasting, "Degustações"], [ROUTE_CH.order, "Pedidos"]].map(([k, l]) => `<button class="${hKind === k ? "on" : ""}" data-hkind="${esc(k)}">${l}</button>`).join("")}</div>
+      <button class="btn" id="rhCsv">${ic("download")}CSV</button></div>
+    <div class="metrics">
+      <div class="metric"><div class="l">Visitas</div><div class="v" id="rhVis">${cnt(ROUTE_CH.visit)}</div><div class="s">${pontos} pontos com registro</div></div>
+      <div class="metric"><div class="l">Degustações</div><div class="v" id="rhDeg">${cnt(ROUTE_CH.tasting)}</div><div class="s">no período</div></div>
+      <div class="metric"><div class="l">Pedidos</div><div class="v" id="rhPed">${cnt(ROUTE_CH.order)}</div><div class="s">${latas} latas informadas</div></div></div>
+    ${Object.keys(byDay).length ? Object.keys(byDay).sort().reverse().map(d => `<section class="panel rota-day"><div class="panel-h"><h3>${esc(dayLabel(d))}</h3><span class="meta">${byDay[d].length}</span></div><div class="panel-b flush">${byDay[d].map(x => { const a = accountById(x.account_id) || { name: "?" }; const b = bairroOf(a, n);
+        return `<div class="li hist-row"><span class="tag ${x.channel === ROUTE_CH.order ? "ok" : x.channel === ROUTE_CH.tasting ? "warn" : ""}">${esc(x.channel)}</span><div class="grow" style="min-width:0"><a href="#" class="t" data-open="${a.id}">${esc(a.name)}</a>
+          <div class="s"><span>${esc(x.title)}</span>${b ? `<span>${esc(b)}</span>` : ""}${hour(x) ? `<span>${esc(hour(x))}</span>` : ""}${x.notes ? `<span>${esc(x.notes)}</span>` : ""}</div></div></div>`; }).join("")}</div></section>`).join("")
+      : `<div class="empty boxed">Nenhum registro no período. Use Visitei, Degustação e Pedido no roteiro do dia.</div>`}`;
+  bindTabs(el, ctx);
+  $$("[data-open]", el).forEach(b => b.onclick = e => { e.preventDefault(); ctx.openAccount(b.dataset.open); });
+  $$("[data-hdays]", el).forEach(b => b.onclick = () => { hDays = Number(b.dataset.hdays); ctx.render(); });
+  $$("[data-hkind]", el).forEach(b => b.onclick = () => { hKind = b.dataset.hkind; ctx.render(); });
+  $("#rhCsv", el).onclick = () => {
+    if (!list.length) return toast("Nada para exportar no período.");
+    const rows = [["data", "hora", "tipo", "ponto", "bairro", "registro", "latas", "observacao"]].concat(list.map(x => { const a = accountById(x.account_id) || { name: "" }; return [String(x.done_at || x.created_at).slice(0, 10), hour(x), x.channel, a.name, bairroOf(a, n), x.title, latasOf(x) || "", x.notes || ""]; }));
+    download("historico_rota_" + todayIso() + ".csv", "﻿" + rows.map(r => r.map(c => csvCell(c, ";")).join(";")).join("\n"), "text/csv");
+  };
+}

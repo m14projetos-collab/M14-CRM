@@ -61,7 +61,7 @@ js/theme.js           marca do cliente: contraste WCAG (ensureContrast, brandTok
 js/access.js          acessos: convites por papel, membros, mensagem de convite; modais do Hub (newOrgModal, editOrgModal)
 js/leads.js           Captar leads por área: Nominatim + Overpass (OpenStreetMap, ODbL) → banco de leads local (localStorage m14_leadpool_<nicho>), CNPJ colado/sugerido por IA (sempre conferido na BrasilAPI: cidade, bairro, nome), quadro societário público (nome + qualificação, sem CPF), importação para o funil; área fora da rota vira "Novas áreas captadas"
 js/metas.js           Metas do mês (localStorage m14_goals), atingimento e ritmo por dias úteis, gráficos semanais SVG, briefing por regras + "Sugestões da IA" (só totais), Roteiro de ligações (fila, resultado → próxima tarefa), roteiros de visita/ligação (n.visitScript/n.callScript)
-js/route.js           Rota de visitas (nichos com `route`, ex. Bamba): áreas/bairros, roteiro do dia, Maps/Waze, Visitei/Degustação/Pedido, recompra, metas
+js/route.js           Rota de visitas (nichos com `route`, ex. Bamba): áreas/bairros, roteiro do dia, Maps/Waze, Visitei/Degustação/Pedido, recompra, metas; abas Planejamento / Agenda (tarefas por dia, remarcar, Feito) / Histórico (visitas, degustações, pedidos por período, CSV) em sessionStorage m14_rota_tab
 js/ops-ui.js          peças comuns das telas de operação (escolher cliente, wa.me, moeda)
 js/studio.js          Estúdio de nichos · js/agent.js assistente (Gemini, chave só na aba) · js/ui.js utilidades
 supabase/migrations/  FONTE DA VERDADE do banco, em ordem (01 base · 02 campanhas/cobranças · 03 multiempresa · 04 módulos · 05 auditoria · 06 agenda pública · 07 equipe/presença/hub · 08 marca/convites/onboarding · 09 automações)
@@ -146,6 +146,7 @@ node tests/e2e/bamba_logo.cjs           # logo oficial da Bamba no menu e na tro
 node tests/e2e/pipeline.cjs             # Kanban/Lista, prioridade, teclado, perda com motivo, reversão quando o banco recusa, painel lateral, celular
 node tests/e2e/revenda.cjs              # catálogo Bamba sem preço e sem duplicar, calculadora (caso R$ 5 + 100% = R$ 10), proposta versionada, preço muda e versão antiga fica
 node tests/e2e/relatorios.cjs           # 5 abas, filtros e clique no gráfico, exportação igual à tela (CSV/XLSX conferidos), perfil externo, fórmula bloqueada, resumo
+node tests/e2e/rota_abas.cjs            # Rota em abas: agenda por dia, remarcar, feito, histórico por período/tipo, CSV, celular
 node tests/e2e/automacoes.cjs           # sino: 4 regras, sem repetir, marcar lido, abrir ficha, prazos/fuso, desligar, banco simulado chama o servidor, celular
 node tests/e2e/modernizacao.cjs         # tema claro/escuro/sistema, menu recolhível, Início com período, Carteira por abas, busca por telefone
 node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
