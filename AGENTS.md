@@ -130,6 +130,7 @@ node tests/e2e/campanhas_cobrancas.cjs
 node tests/e2e/operacao.cjs          # agenda + link público, pedidos, financeiro/fiscal, alunos, celular
 node tests/e2e/equipe_presenca_hub.cjs  # equipe, turmas, chamada, relatório 75%/Conselho Tutelar, consentimento, Hub, papel professor
 node tests/e2e/bamba_rota.cjs           # nicho Bamba · Rota Zona Sul: roteiro, Maps/Waze, visita → degustação → pedido → recompra, importação por bairro, celular
+node tests/e2e/bamba_logo.cjs           # logo oficial da Bamba no menu e na troca de nicho; link direto ?nicho=bamba#rota
 node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
 ```
 

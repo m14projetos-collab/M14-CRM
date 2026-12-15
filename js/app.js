@@ -17,6 +17,7 @@ import { renderPresenca } from "./attendance.js";
 import { renderHub, resetHub } from "./hub.js";
 import { resetAccess } from "./access.js";
 import { renderRota, bairroOf, matchBairro } from "./route.js";
+import { nicheMarkHtml } from "./niches.js";
 import { applyBrand, brandTokens, readLogo, HEX } from "./theme.js";
 
 let view = "hoje";
@@ -35,7 +36,9 @@ function applyNiche() {
   const b = currentBrand();
   applyBrand(b.color || n.color, document.documentElement.dataset.theme);
   const mk = $("#nicheMark");
-  if (b.logo) { mk.textContent = ""; mk.classList.add("has-logo"); mk.innerHTML = `<img src="${esc(b.logo)}" alt="">`; }
+  const logo = b.logo || n.logo;
+  mk.classList.toggle("niche-logo", !b.logo && !!n.logo);
+  if (logo) { mk.textContent = ""; mk.classList.add("has-logo"); mk.innerHTML = `<img src="${esc(logo)}" alt="">`; }
   else { mk.classList.remove("has-logo"); mk.textContent = n.mark; }
   $("#nicheName").textContent = b.name || n.name;
   $(".ws-sub").textContent = b.name ? n.name : "M14 CRM";
@@ -387,7 +390,7 @@ function openAccount(id, prefill) {
     <div class="field"><label class="f hidden" for="a_notes">Observações</label><textarea class="input" id="a_notes" data-k="notes" placeholder="Contexto, combinados, próximos passos">${esc(a.notes || "")}</textarea></div>
   </div>`;
   const titleHtml = existing
-    ? `<div class="acc-head"><span class="ws-mark" style="background:${n.color}">${esc(n.mark)}</span><div style="min-width:0"><div class="t">${esc(a.name)}</div><div class="sub">${stageTag(a, n)}${a.city ? `<span>${esc(a.city)}${a.uf ? "/" + esc(a.uf) : ""}</span>` : ""}${accountValue(a) ? `<span class="num">${money(accountValue(a))}</span>` : ""}</div></div></div>`
+    ? `<div class="acc-head">${n.logo ? nicheMarkHtml(n) : `<span class="ws-mark" style="background:${n.color}">${esc(n.mark)}</span>`}<div style="min-width:0"><div class="t">${esc(a.name)}</div><div class="sub">${stageTag(a, n)}${a.city ? `<span>${esc(a.city)}${a.uf ? "/" + esc(a.uf) : ""}</span>` : ""}${accountValue(a) ? `<span class="num">${money(accountValue(a))}</span>` : ""}</div></div></div>`
     : `Adicionar ${esc(n.entity.singular.toLowerCase())}`;
   const m = openModal({ title: existing ? a.name : "Adicionar", titleHtml, tabs, body: `<div data-pane="dados">${dados}</div>${existing ? `<div data-pane="atividades" class="hidden"></div><div data-pane="mensagens" class="hidden"></div><div data-pane="cobrancas" class="hidden"></div><div data-pane="atend" class="hidden"></div><div data-pane="alunos" class="hidden"></div><div data-pane="pedidos" class="hidden"></div><div data-pane="ia" class="hidden"></div>` : ""}`,
     footer: `${existing ? `<button class="btn danger" data-del>Excluir</button><div class="grow"></div>` : ""}<button class="btn" data-cancel>Cancelar</button><button class="btn pri" data-save>Salvar</button>` });
@@ -789,7 +792,7 @@ function renderGate() {
   const n = niche(), b = currentBrand();
   g = document.createElement("div"); g.id = "gate"; g.className = "gate";
   g.innerHTML = `<div class="gate-card" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
-    <div class="gate-brand">${b.logo ? `<img src="${esc(b.logo)}" alt="">` : `<span class="ws-mark">${esc(n.mark)}</span>`}<span>${esc(b.name || "M14 CRM")}</span></div>
+    <div class="gate-brand">${b.logo ? `<img src="${esc(b.logo)}" alt="">` : `${nicheMarkHtml(n)}`}<span>${esc(b.name || "M14 CRM")}</span></div>
     <h1 id="gateTitle">Entrar</h1>
     <div class="field"><label class="f" for="gtEmail">E-mail</label><input class="input" id="gtEmail" type="email" autocomplete="username"></div>
     <div class="field"><label class="f" for="gtPass">Senha</label><input class="input" id="gtPass" type="password" autocomplete="current-password"></div>
@@ -816,7 +819,7 @@ function renderGate() {
 function pickNiche() {
   const list = allNiches();
   const m = openModal({ title: "Trocar de nicho", focus: false, body: `<div class="hint" style="margin-bottom:12px">Cada nicho tem as próprias contas, funil, campos, mensagens e playbook. Os dados de um nicho não aparecem nos outros.</div>
-    <div class="niche-grid">${list.map(x => `<button class="niche-card ${x.id === state.activeNiche ? "on" : ""}" style="--c:${x.color}" data-niche="${esc(x.id)}"><span class="ws-mark">${esc(x.mark)}</span><span style="min-width:0"><b>${esc(x.name)}</b><small>${esc(x.tagline || "")}</small><span class="meta"><span class="num">${nicheAccounts(x.id).length}</span> cadastrados</span></span></button>`).join("")}</div>`,
+    <div class="niche-grid">${list.map(x => `<button class="niche-card ${x.id === state.activeNiche ? "on" : ""}" style="--c:${x.color}" data-niche="${esc(x.id)}">${nicheMarkHtml(x)}<span style="min-width:0"><b>${esc(x.name)}</b><small>${esc(x.tagline || "")}</small><span class="meta"><span class="num">${nicheAccounts(x.id).length}</span> cadastrados</span></span></button>`).join("")}</div>`,
     footer: `<button class="btn" data-studio>${ic("layers")}Criar ou editar nichos</button>` });
   $$("[data-niche]", m).forEach(b => b.onclick = () => { state.activeNiche = b.dataset.niche; accFilter = { q: "", stage: "open", segment: "", city: "", ageMin: "", ageMax: "" }; saveNow(); m.close(); render(); toast("Nicho ativo: " + getNiche(state.activeNiche).name); });
   m.querySelector("[data-studio]").onclick = () => { m.close(); switchView("nichos"); };
@@ -855,6 +858,10 @@ function init() {
   });
   setSync("local");
   const VIEWS = ["hoje", "contas", "pipeline", "rota", "agenda", "prospeccao", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
+  // Link direto para um nicho: ?nicho=bamba (pode vir com #rota). Só troca para nichos que existem.
+  const qn = new URLSearchParams(location.search).get("nicho");
+  if (qn && getNiche(qn) && state.activeNiche !== qn) { state.activeNiche = qn; saveNow(); }
+  if (qn) { try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) { /* ignore */ } }
   const h = (location.hash || "").slice(1);
   if (VIEWS.includes(h)) view = h;
   window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== view) switchView(v); });

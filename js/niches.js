@@ -145,8 +145,9 @@ export const NICHES = [
     // Condições comerciais (preço ao ponto, pedido mínimo, prazo, entrega, comissão) NÃO estão aqui: vêm da Bamba.
     id: "bamba",
     mark: "Bm",
+    logo: "icons/bamba-logo.png",      // logo oficial, extraído do deck da Bamba (p. 1)
     name: "Bamba · Rota Zona Sul",
-    color: "#001F5F",
+    color: "#001F5F",                  // azul-marinho do deck; rosa #FFAABF e verde #49AE53 vêm no próprio logo
     tagline: "Pontos de venda da Zona Sul do Rio para o refrigerante funcional Bamba.",
     offer: "o Bamba, refri de fibra prebiótico sem açúcar adicionado (Guaraná, Cola e Açaí, lata de 269 ml)",
     entity: { singular: "Ponto de venda", plural: "Pontos de venda" },
@@ -635,10 +636,17 @@ export const NICHES = [
 /** Aceita só cores hexadecimais (evita CSS arbitrário vindo de um nicho importado). */
 function safeColor(c, fallback) { return /^#[0-9a-f]{3,8}$/i.test(String(c || "")) ? c : fallback; }
 
+/** Selo do nicho: logo oficial quando existe, senão as 2 letras. */
+export function nicheMarkHtml(n, cls = "") {
+  const e = v => String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  return n.logo ? `<span class="ws-mark has-logo niche-logo ${cls}"><img src="${e(n.logo)}" alt="${e(n.name)}"></span>` : `<span class="ws-mark ${cls}">${e(n.mark)}</span>`;
+}
+
 export function hydrateNiche(n) {
   const out = Object.assign({}, n);
   out.mark = (n.mark || String(n.name || "?").replace(/[^A-Za-zÀ-ÿ]/g, "").slice(0, 2) || "?").slice(0, 2);
   out.color = safeColor(n.color, "#5B6472");
+  out.logo = /^icons\/[a-z0-9-]+\.(png|svg|webp)$/.test(String(n.logo || "")) ? n.logo : ""; // só arquivos do próprio app
   out.stages = (Array.isArray(n.stages) && n.stages.length === 6 ? n.stages : DEFAULT_STAGES).map((s, i) => Object.assign({}, s, { color: safeColor(s.color, DEFAULT_STAGES[i].color) }));
   out.waTemplates = Array.isArray(n.waTemplates) && n.waTemplates.length ? n.waTemplates : WA_BASE.map(t => Object.assign({}, t));
   out.emailTemplates = Array.isArray(n.emailTemplates) && n.emailTemplates.length ? n.emailTemplates : EMAIL_BASE.map(t => Object.assign({}, t));
