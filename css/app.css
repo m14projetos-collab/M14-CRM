@@ -458,3 +458,24 @@ details.obj p { margin: 8px 0 0 22px; color: var(--ink-2); line-height: 1.55; ma
 .ico.rot-down { transform: none; }
 @media (max-width: 960px) { .route-split { grid-template-columns: 1fr; } .route-plan { order: -1; } }
 @media (max-width: 600px) { .stop-acts .btn.sm { flex: 1 1 auto; } }
+
+/* ---------- Captar leads, metas, briefing e ligações ---------- */
+.brief { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.brief li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-left: 3px solid var(--ink-3, #9aa3af); border-radius: 8px; line-height: 1.45; }
+.brief li > span { flex: 1; min-width: 0; }
+.brief li.t-warn { border-left-color: var(--warn); }
+.brief li.t-bad { border-left-color: var(--bad); }
+.brief li.t-ok { border-left-color: var(--ok); }
+.goal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.goal { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 6px; }
+.goal .v { font-size: 22px; font-weight: 600; }
+.goal .bar i { background: var(--ink-2); }
+.goal.on .bar i { background: var(--ok); }
+.goal.off .bar i { background: var(--warn); }
+.chart { color: var(--ink-2); display: block; }
+.ai-box { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.pre-wrap { white-space: pre-wrap; line-height: 1.55; margin-top: 6px; }
+.lead-row .s { flex-wrap: wrap; }
+.lead-row .s .ico { width: 13px; height: 13px; vertical-align: -2px; }
+.call-row.calling { background: color-mix(in srgb, var(--ok) 8%, transparent); }
+@media (max-width: 900px) { #callGrid { grid-template-columns: minmax(0, 1fr) !important; } }

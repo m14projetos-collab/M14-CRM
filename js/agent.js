@@ -28,7 +28,8 @@ export async function ask(nicheCfg, prompt, opts) {
     const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(getModel()) + ":generateContent", {
       method: "POST", signal: ctrl.signal, referrerPolicy: "strict-origin",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0.4 } })
+      body: JSON.stringify(Object.assign({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: opts.search ? 0.1 : 0.4 } },
+        opts.search ? { tools: [{ google_search: {} }] } : {}))
     });
     if (!r.ok) {
       let msg = "erro " + r.status;
@@ -37,7 +38,9 @@ export async function ask(nicheCfg, prompt, opts) {
     }
     const j = await r.json();
     const txt = j && j.candidates && j.candidates[0] && j.candidates[0].content && (j.candidates[0].content.parts || []).map(p => p.text || "").join("");
-    return txt ? { ok: true, text: txt.trim() } : { ok: false, error: "resposta vazia" };
+    const gm = j && j.candidates && j.candidates[0] && j.candidates[0].groundingMetadata;
+    const sources = gm && Array.isArray(gm.groundingChunks) ? gm.groundingChunks.map(c => c.web && c.web.uri).filter(Boolean) : [];
+    return txt ? { ok: true, text: txt.trim(), sources } : { ok: false, error: "resposta vazia" };
   } catch (e) {
     return { ok: false, error: e.name === "AbortError" ? "tempo esgotado" : "falha de rede" };
   } finally { clearTimeout(t); }

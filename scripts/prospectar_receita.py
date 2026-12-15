@@ -62,6 +62,7 @@ def main():
     ap.add_argument("--porte", nargs="*", default=[], choices=list(PORTE.keys()), help="ME, EPP, DEMAIS")
     ap.add_argument("--secundario", action="store_true", help="Também aceita o CNAE como atividade secundária")
     ap.add_argument("--sem-mei", action="store_true", help="Exclui MEIs (precisa do Simples.zip)")
+    ap.add_argument("--socios", action="store_true", help="Inclui o quadro societário público (nome e qualificação, sem CPF). Precisa de Socios*.zip e Qualificacoes.zip")
     ap.add_argument("--limite", type=int, default=0, help="Para depois de N resultados (0 = sem limite)")
     ap.add_argument("--saida", default="prospects_m14.csv")
     a = ap.parse_args()
@@ -137,6 +138,25 @@ def main():
             if len(r) >= 5 and r[0] in basicos and r[4] == "S":
                 mei.add(r[0])
 
+    socios = {}
+    if a.socios:
+        quals = {}
+        qz = next(iter(pasta.glob("Qualificacoes*.zip")), None)
+        if qz:
+            for r in rows_from_zip(qz):
+                if len(r) >= 2:
+                    quals[r[0]] = r[1].strip()
+        arqs = sorted(pasta.glob("Socios*.zip"))
+        if not arqs:
+            sys.exit("--socios precisa dos arquivos Socios*.zip na pasta.")
+        for f in arqs:
+            print("Lendo", f.name, "…", file=sys.stderr)
+            for r in rows_from_zip(f):
+                # Layout oficial: básico; identificador; nome; CPF/CNPJ (mascarado, NÃO é exportado); qualificação; data de entrada; …
+                if len(r) >= 6 and r[0] in basicos and r[2].strip():
+                    q = quals.get(r[4], r[4])
+                    socios.setdefault(r[0], []).append(r[2].strip().title() + (" (" + q + ")" if q else ""))
+
     out = []
     for v in found.values():
         razao, porte = emp.get(v["_basico"], ("", "00"))
@@ -146,12 +166,14 @@ def main():
             continue
         v["razao_social"] = razao
         v["porte"] = PORTE_LABEL.get(porte, porte)
+        if a.socios:
+            v["socios"] = "; ".join(socios.get(v["_basico"], [])[:6])
         v.pop("_basico")
         out.append(v)
         if a.limite and len(out) >= a.limite:
             break
 
-    cols = ["cnpj", "razao_social", "nome_fantasia", "cnae", "municipio", "uf", "bairro", "endereco", "cep", "telefone", "email", "porte", "inicio_atividade"]
+    cols = ["cnpj", "razao_social", "nome_fantasia", "cnae", "municipio", "uf", "bairro", "endereco", "cep", "telefone", "email", "porte", "inicio_atividade"] + (["socios"] if a.socios else [])
     with open(a.saida, "w", newline="", encoding="utf-8-sig") as fh:
         w = csv.DictWriter(fh, fieldnames=cols, delimiter=";")
         w.writeheader()

@@ -225,7 +225,27 @@ export const NICHES = [
       { id: "wa-followup", name: "Pós-degustação D+2", text: "Oi, {contato}! E aí, o que a equipe e os clientes acharam do Bamba? Qual sabor fez mais sucesso? Se fizer sentido, já te passo as condições para um primeiro pedido pequeno." },
       { id: "wa-proposta", name: "Condições para 1º pedido", text: "{contato}, seguem as condições para a {empresa} começar com o Bamba:\n- Sabores: \n- Quantidade: \n- Preço por lata: \n- Entrega: \n- Pagamento: \nPosso confirmar o pedido?" },
       { id: "wa-recompra", name: "Recompra", text: "Oi, {contato}! Passando para ver como está o giro do Bamba aí na {empresa}. Quer que eu já programe a reposição? Qual sabor está saindo mais?" },
-      { id: "wa-reativar", name: "Reativação", text: "Oi, {contato}! Aqui é {vendedor}, do Bamba. Vou passar pela região nesta semana. Posso deixar uma degustação para a equipe provar?" }
+      { id: "wa-reativar", name: "Reativação", text: "Oi, {contato}! Aqui é {vendedor}, do Bamba. Vou passar pela região nesta semana. Posso deixar uma degustação para a equipe provar?" },
+      { id: "wa-captado", name: "Primeiro contato (lead captado, antes da visita)", text: "Oi! Aqui é {vendedor}, represento o Bamba no Rio, um refri de fibra sem açúcar adicionado (Guaraná, Cola e Açaí, lata de 269 ml). Estou visitando pontos aí na região esta semana. Com quem eu falo sobre bebidas na {empresa} e qual o melhor horário para passar com uma degustação rápida? Se preferir não receber mensagens, é só me avisar." }
+    ],
+    // Roteiros de campo e de telefone (Playbook e tela Ligações). Sem preço nem condição: isso vem da Bamba.
+    visitScript: [
+      "Antes de sair: monte o roteiro por área, otimize a ordem e leve latas geladas dos três sabores para degustação.",
+      "Chegue fora do pico (evite almoço e happy hour). Confira o horário bom na ficha.",
+      "No balcão: \"Oi, sou {vendedor}, represento o Bamba, um refri de fibra sem açúcar adicionado. Quem cuida das bebidas aqui?\"",
+      "Com quem decide: uma pergunta de descoberta (o que vende hoje, se pedem opção sem açúcar, quem fornece).",
+      "Degustação: ofereça Guaraná e Cola primeiro (volume) e Açaí como diferencial. Deixe a pessoa provar sem pressa.",
+      "Objeção: use as respostas do Playbook. Nada de prometer preço, prazo ou exclusividade antes de a Bamba confirmar.",
+      "Feche o próximo passo: degustação com a equipe, envio das condições ou 1º pedido pequeno, com dia marcado.",
+      "Na calçada: registre Visita/Degustação no app e mande a mensagem pós-visita no WhatsApp."
+    ],
+    callScript: [
+      "\"Bom dia, aqui é {vendedor}, represento o Bamba, um refrigerante de fibra sem açúcar adicionado. Falo com quem cuida das bebidas?\"",
+      "Se não for a pessoa: peça o nome de quem decide e o melhor dia e horário para passar. Registre na ficha.",
+      "Com quem decide: \"Os clientes pedem opção sem açúcar ou mais natural? O que vocês oferecem hoje?\"",
+      "Objetivo da ligação é a VISITA com degustação, não vender por telefone: \"Passo aí amanhã às 10h com latas geladas para a equipe provar, pode ser?\"",
+      "Confirme o WhatsApp para mandar o resumo do produto (use o modelo Primeiro contato).",
+      "Marque o resultado: Agendou visita, Retornar depois, Não atendeu ou Sem interesse."
     ],
     emailTemplates: [
       { id: "em-abertura", name: "Apresentação do Bamba", subject: "Bamba na {empresa}", body: "Olá, {contato},\n\nSou {vendedor} e represento o Bamba no Rio. É um refrigerante funcional: sabores Açaí, Cola e Guaraná, lata de 269 ml, 24 kcal, sem açúcar adicionado, com fibra prebiótica e vitamina C, vegano.\n\nPosso passar aí para uma degustação rápida com a equipe?\n\nAbraço,\n{vendedor}" },

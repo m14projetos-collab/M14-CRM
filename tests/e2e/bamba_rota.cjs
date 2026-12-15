@@ -35,7 +35,7 @@ const daysAgo = d => { const x = new Date(); x.setDate(x.getDate() - d); return 
   // 0. nicho e menu
   ok((await page.textContent("#nicheName")).includes("Bamba"), "nicho Bamba ativo");
   ok(await page.locator('.nav[data-view="rota"]').isVisible(), "menu Rota de visitas visível no nicho de rota");
-  ok(await page.locator('#view [data-go="rota"]').count() === 1, "Hoje tem atalho Rota de hoje");
+  ok(await page.locator('#view .page-head [data-go="rota"]').count() === 1, "Hoje tem atalho Rota de hoje");
   await go("pipeline");
   const heads = await page.locator(".kcol .khead .t span:first-child").allTextContents();
   ok(heads.join("|") === "Mapeado|Visita feita|Degustação|Condições enviadas|1º pedido|Recorrente", "funil de rota em 6 fases: " + heads.join(", "));
