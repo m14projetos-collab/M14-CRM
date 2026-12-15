@@ -1,6 +1,6 @@
 // M14 CRM — Estúdio de nichos: escolher, editar, duplicar, criar, exportar e importar nichos.
 import { state, allNiches, getNiche, setNicheOverride, resetNicheOverride, createCustomNiche, deleteCustomNiche, isCustomNiche, nicheAccounts, saveNow } from "./store.js";
-import { NICHES } from "./niches.js";
+import { NICHES, nicheMarkHtml } from "./niches.js";
 import { esc, $, $$, toast, confirmBox, download, ic } from "./ui.js";
 
 let editing = null;
@@ -18,7 +18,7 @@ export function renderNichos(el, ctx) {
   el.innerHTML = `
     <div class="page-head"><div><h1>Nichos</h1><p>Cada nicho é um CRM completo: campos, funil, mensagens, playbook e prospecção. Edite à vontade; o padrão pode ser restaurado.</p></div>
       <div class="row"><button class="btn" id="nsNew">${ic("plus")}Nicho em branco</button><label class="btn">${ic("upload")}Importar nicho<input type="file" id="nsImport" accept=".json" hidden></label></div></div>
-    <div class="niche-grid">${list.map(x => `<button class="niche-card ${x.id === editing ? "on" : ""}" style="--c:${x.color}" data-edit="${esc(x.id)}"><span class="ws-mark">${esc(x.mark)}</span><span style="min-width:0"><b>${esc(x.name)}</b><small>${esc(x.tagline || "")}</small>
+    <div class="niche-grid">${list.map(x => `<button class="niche-card ${x.id === editing ? "on" : ""}" style="--c:${x.color}" data-edit="${esc(x.id)}">${nicheMarkHtml(x)}<span style="min-width:0"><b>${esc(x.name)}</b><small>${esc(x.tagline || "")}</small>
       <span class="meta">${x.id === state.activeNiche ? '<span class="tag ok">Em uso</span>' : ""}${isCustomNiche(x.id) ? '<span class="tag">Personalizado</span>' : ""}${state.nicheOverrides[x.id] ? '<span class="tag warn">Editado</span>' : ""}<span><span class="num">${nicheAccounts(x.id).length}</span> cadastrados</span></span></span></button>`).join("")}</div>
 
     <section class="panel" style="margin-top:20px"><div class="panel-h"><h2>Editar ${esc(n.name)}</h2>
