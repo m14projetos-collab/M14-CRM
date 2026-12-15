@@ -48,7 +48,7 @@ const OSM = {
     const key = Object.keys(OSM).find(k => q.startsWith(k));
     r.fulfill({ contentType: "application/json", body: JSON.stringify(key ? [{ osm_type: "relation", osm_id: OSM[key].id, display_name: key + ", Rio de Janeiro", boundingbox: ["-23", "-22.9", "-43.3", "-43.1"] }] : []) });
   });
-  await ctx.route(/overpass-api\.de|maps\.mail\.ru/, r => {
+  await ctx.route(/overpass-api\.de|maps\.mail\.ru|private\.coffee|kumi\.systems/, r => {
     const q = decodeURIComponent((r.request().postData() || "").replace(/^data=/, "")); calls.overpass.push(q);
     const key = Object.keys(OSM).find(k => q.includes("area(id:" + (3600000000 + OSM[k].id) + ")"));
     r.fulfill({ contentType: "application/json", body: JSON.stringify({ elements: key ? OSM[key].elements : [] }) });

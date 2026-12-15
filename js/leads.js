@@ -31,7 +31,7 @@ const DEFAULT_CATS = ["bar", "restaurante", "cafe", "lanchonete", "padaria"];
 const AREA_HINTS = ["Ipanema", "Leblon", "Copacabana", "Leme", "Lagoa", "Jardim Botânico", "Gávea", "Humaitá", "Botafogo", "Urca", "Flamengo", "Laranjeiras", "Catete", "Glória", "São Conrado",
   "Barra da Tijuca", "Recreio dos Bandeirantes", "Jacarepaguá", "Campo Grande", "Bangu", "Santa Cruz", "Tijuca", "Vila Isabel", "Centro", "Méier", "Madureira", "Ilha do Governador"];
 const NOMINATIM = "https://nominatim.openstreetmap.org/search";
-const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
+const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
 const POOL_PREFIX = "m14_leadpool_";
 const GEO_KEY = "m14_geo_cache";
 
@@ -81,15 +81,22 @@ export function buildOverpassQuery(geo, cats) {
   return `[out:json][timeout:90];${scope.head}(${sel.map(c => `nwr["name"]${c.q}${scope.f};`).join("")});out center tags 3000;`;
 }
 async function overpass(query) {
+  // Servidores públicos e gratuitos do Overpass ficam lotados em alguns horários (resposta 429/502/504).
+  // Tenta os espelhos em ordem, com limite de tempo, e repete uma rodada depois de uma pausa.
   let last = "";
-  for (const ep of OVERPASS) {
-    try {
-      const r = await fetch(ep, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "data=" + encodeURIComponent(query) });
-      if (r.ok) return await r.json();
-      last = "o servidor do mapa respondeu " + r.status + (r.status === 429 ? " (muitas consultas; espere um minuto)" : "");
-    } catch (e) { last = "sem conexão com o servidor do mapa"; }
+  for (let round = 0; round < 2; round++) {
+    for (const ep of OVERPASS) {
+      const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 60000);
+      try {
+        const r = await fetch(ep, { method: "POST", signal: ctrl.signal, headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "data=" + encodeURIComponent(query) });
+        if (r.ok) { const j = await r.json().catch(() => null); if (j && Array.isArray(j.elements)) return j; last = "resposta inválida do servidor do mapa"; }
+        else last = "servidor do mapa ocupado (" + r.status + ")";
+      } catch (e) { last = e.name === "AbortError" ? "servidor do mapa demorou demais" : "sem conexão com o servidor do mapa"; }
+      finally { clearTimeout(t); }
+    }
+    if (round === 0) await new Promise(r => setTimeout(r, 4000));
   }
-  throw new Error(last);
+  throw new Error(last + ". Tente de novo em alguns minutos");
 }
 function catOf(tags) {
   const a = tags.amenity, s = tags.shop;
