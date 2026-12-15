@@ -1,0 +1,179 @@
+// M14 CRM — Produtos e pedidos: catálogo (produto físico, serviço avulso, infoproduto, mensalidade, assinatura),
+// pedido com itens, cobrança do pedido em 1 clique e entrega (link do infoproduto pelo WhatsApp).
+import { state, niche, items, itemById, putItem, delItem, accountById, upsertCharge, chargeById, chargeStatus, todayIso, nowIso, addActivity, uid } from "./store.js";
+import { esc, $, $$, fmtDate, toast, openModal, confirmBox, ic, moneyShort, safeUrl, download, csvCell } from "./ui.js";
+import { accountPicker, bindAccountPicker, resolveAccount, brl, num, sendWa, firstName, company } from "./ops-ui.js";
+
+export const KINDS = { produto: "Produto", servico: "Serviço avulso", infoproduto: "Infoproduto", mensalidade: "Mensalidade", assinatura: "Assinatura" };
+export const ORDER_STATUS = { aberto: { label: "Aberto", cls: "warn" }, pago: { label: "Pago", cls: "ok" }, entregue: { label: "Entregue", cls: "ok" }, cancelado: { label: "Cancelado", cls: "" } };
+let tab = "pedidos";
+let oflt = "abertos";
+
+export function nicheProducts(all) { const nid = state.activeNiche; return items("products").filter(p => (p.niche === nid || !p.niche) && (all || p.active !== false)); }
+export function nicheOrders() { const ids = new Set(state.accounts.filter(a => a.niche === state.activeNiche).map(a => a.id)); return items("orders").filter(o => ids.has(o.account_id)); }
+export function orderTotal(o) { return Math.round((o.items || []).reduce((t, it) => t + num(it.qty) * num(it.unit_price), 0) * 100) / 100; }
+const shortId = id => String(id || "").replace(/-/g, "").slice(0, 6).toUpperCase();
+
+export function renderProdutos(el, ctx) {
+  const n = niche();
+  const prods = nicheProducts(true).sort((a, b) => a.name.localeCompare(b.name));
+  const orders = nicheOrders().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  const month = todayIso().slice(0, 7);
+  const vendMes = orders.filter(o => ["pago", "entregue"].includes(o.status) && String(o.updated_at || o.created_at).slice(0, 7) === month);
+  const abertos = orders.filter(o => o.status === "aberto");
+  const ticket = vendMes.length ? vendMes.reduce((t, o) => t + orderTotal(o), 0) / vendMes.length : 0;
+  const lowStock = prods.filter(p => p.active !== false && p.stock != null && p.stock !== "" && num(p.stock) <= 2);
+  const olist = orders.filter(o => oflt === "todos" || (oflt === "abertos" ? ["aberto", "pago"].includes(o.status) : ["entregue", "cancelado"].includes(o.status)));
+  el.innerHTML = `
+    <div class="page-head"><div><h1>Produtos e pedidos</h1><p>Catálogo de ${esc(n.name)} (produtos, serviços avulsos e infoprodutos) e pedidos com cobrança em 1 clique.</p></div>
+      <div class="row"><button class="btn" id="prNewP">${ic("plus")}Novo produto</button><button class="btn pri" id="prNewO">${ic("plus")}Novo pedido</button></div></div>
+    <div class="metrics">
+      <div class="metric"><div class="l">Vendido no mês</div><div class="v">${moneyShort(vendMes.reduce((t, o) => t + orderTotal(o), 0))}</div><div class="s">${vendMes.length} ${vendMes.length === 1 ? "pedido pago" : "pedidos pagos"}</div></div>
+      <div class="metric"><div class="l">Pedidos em aberto</div><div class="v">${abertos.length}</div><div class="s">${moneyShort(abertos.reduce((t, o) => t + orderTotal(o), 0))} a receber</div></div>
+      <div class="metric"><div class="l">Ticket médio</div><div class="v">${moneyShort(ticket)}</div><div class="s">pedidos pagos no mês</div></div>
+      <div class="metric"><div class="l">Catálogo</div><div class="v">${prods.filter(p => p.active !== false).length}</div><div class="s">${lowStock.length ? lowStock.length + " com estoque baixo" : "itens ativos"}</div></div>
+    </div>
+    <div class="seg" style="margin-top:16px">${[["pedidos", "Pedidos"], ["catalogo", "Catálogo"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-pt="${k}">${l}</button>`).join("")}</div>
+    ${tab === "catalogo" ? `<section class="panel" style="margin-top:12px"><div class="panel-h"><h3>Catálogo</h3><span class="meta">${prods.length}</span></div><div class="panel-b flush">
+      ${prods.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Item</th><th>Tipo</th><th class="r">Preço</th><th class="r">Custo</th><th class="r">Margem</th><th class="r">Estoque</th><th></th></tr></thead><tbody>
+        ${prods.map(p => { const mg = num(p.price) > 0 && p.cost != null && p.cost !== "" ? (num(p.price) - num(p.cost)) / num(p.price) : null;
+          return `<tr><td>${esc(p.name)}${p.sku ? ` <span class="faint small">${esc(p.sku)}</span>` : ""}${p.active === false ? ' <span class="tag">Inativo</span>' : ""}</td><td>${esc(KINDS[p.kind] || p.kind)}</td>
+          <td class="r num">${p.price != null && p.price !== "" ? brl(p.price) : '<span class="faint">a definir</span>'}</td><td class="r num">${p.cost != null && p.cost !== "" ? brl(p.cost) : ""}</td>
+          <td class="r num">${mg != null ? Math.round(mg * 100) + "%" : ""}</td><td class="r num ${p.stock != null && p.stock !== "" && num(p.stock) <= 2 ? "bad-t" : ""}">${p.stock != null && p.stock !== "" ? num(p.stock) : '<span class="faint">—</span>'}</td>
+          <td class="r"><button class="icon-btn" data-pe="${p.id}" aria-label="Editar">${ic("note")}</button></td></tr>`; }).join("")}</tbody></table></div>`
+        : `<div class="empty">Nenhum item no catálogo. Cadastre produtos físicos, serviços avulsos, infoprodutos (com link de acesso) ou planos.</div>`}</div></section>`
+    : `<section class="panel" style="margin-top:12px"><div class="panel-h wrap"><h3>Pedidos</h3><div class="seg">${[["abertos", "A receber ou entregar"], ["fechados", "Entregues e cancelados"], ["todos", "Todos"]].map(([k, l]) => `<button class="${oflt === k ? "on" : ""}" data-of="${k}">${l}</button>`).join("")}</div></div><div class="panel-b flush">
+      ${olist.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Pedido</th><th>Cliente</th><th>Itens</th><th class="r">Total</th><th>Situação</th><th></th></tr></thead><tbody>
+        ${olist.map(o => { const a = accountById(o.account_id); const S = ORDER_STATUS[o.status] || ORDER_STATUS.aberto; const ch = o.charge_id ? chargeById(o.charge_id) : null;
+          return `<tr><td class="num"><a href="#" data-oe="${o.id}">#${shortId(o.id)}</a><div class="small faint">${esc(fmtDate(o.created_at))}</div></td><td>${a ? `<a href="#" data-open="${a.id}">${esc(a.name)}</a>` : ""}</td>
+          <td class="small">${esc((o.items || []).map(it => (num(it.qty) !== 1 ? num(it.qty) + "× " : "") + it.description).join(", ").slice(0, 90))}</td><td class="r num">${brl(orderTotal(o))}</td>
+          <td><span class="tag ${S.cls}">${S.label}</span>${ch ? `<div class="small faint">cobrança ${esc(chargeStatus(ch))}</div>` : ""}</td>
+          <td class="r nowrap">${o.status === "aberto" && !o.charge_id ? `<button class="btn sm" data-ocb="${o.id}">${ic("wallet")}Cobrar</button>` : ""}${o.status === "pago" ? `<button class="btn sm" data-odl="${o.id}">${ic("check")}Entregar</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
+        : `<div class="empty">${orders.length ? "Nada neste filtro." : "Nenhum pedido ainda. Crie um pedido escolhendo o cliente e os itens do catálogo; depois gere a cobrança em 1 clique."}</div>`}</div></section>`}`;
+  $("#prNewP", el).onclick = () => productModal(null, ctx);
+  $("#prNewO", el).onclick = () => orderModal(null, {}, ctx);
+  $$("[data-pt]", el).forEach(b => b.onclick = () => { tab = b.dataset.pt; ctx.render(); });
+  $$("[data-of]", el).forEach(b => b.onclick = () => { oflt = b.dataset.of; ctx.render(); });
+  $$("[data-pe]", el).forEach(b => b.onclick = () => productModal(b.dataset.pe, ctx));
+  $$("[data-oe]", el).forEach(b => b.onclick = e => { e.preventDefault(); orderModal(b.dataset.oe, {}, ctx); });
+  $$("[data-open]", el).forEach(b => b.onclick = e => { e.preventDefault(); ctx.openAccount(b.dataset.open); });
+  $$("[data-ocb]", el).forEach(b => b.onclick = () => { chargeOrder(itemById("orders", b.dataset.ocb)); ctx.render(); });
+  $$("[data-odl]", el).forEach(b => b.onclick = () => { deliverOrder(itemById("orders", b.dataset.odl)); ctx.render(); });
+}
+
+function productModal(id, ctx) {
+  const p = id ? itemById("products", id) : { name: "", kind: "produto", price: "", cost: "", stock: "", sku: "", delivery_url: "", description: "", active: true };
+  const m = openModal({ title: id ? "Editar item" : "Novo item do catálogo", size: "sm", body: `<div class="stack">
+    <div class="field"><label class="f" for="pdName">Nome</label><input class="input" id="pdName" value="${esc(p.name)}"></div>
+    <div class="grid g2"><div class="field"><label class="f" for="pdKind">Tipo</label><select class="input" id="pdKind">${Object.entries(KINDS).map(([k, l]) => `<option value="${k}" ${p.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="field"><label class="f" for="pdSku">Código (opcional)</label><input class="input" id="pdSku" value="${esc(p.sku || "")}"></div></div>
+    <div class="grid g3"><div class="field"><label class="f" for="pdPrice">Preço (R$)</label><input class="input" id="pdPrice" type="number" min="0" step="0.01" value="${esc(p.price ?? "")}"></div>
+      <div class="field"><label class="f" for="pdCost">Custo (R$)</label><input class="input" id="pdCost" type="number" min="0" step="0.01" value="${esc(p.cost ?? "")}"></div>
+      <div class="field"><label class="f" for="pdStock">Estoque</label><input class="input" id="pdStock" type="number" step="1" value="${esc(p.stock ?? "")}" placeholder="vazio = não controla"></div></div>
+    <div class="field" id="pdUrlBox"><label class="f" for="pdUrl">Link de acesso do infoproduto (https)</label><input class="input" id="pdUrl" value="${esc(p.delivery_url || "")}" placeholder="https://… (área de membros, PDF, curso)"><div class="hint">Enviado ao cliente pelo WhatsApp quando o pedido for entregue.</div></div>
+    <div class="field"><label class="f" for="pdDesc">Descrição</label><input class="input" id="pdDesc" value="${esc(p.description || "")}"></div>
+    <label class="check"><input type="checkbox" id="pdAct" ${p.active !== false ? "checked" : ""}> Ativo</label></div>`,
+    footer: `${id ? `<button class="btn danger" id="pdDel">Excluir</button><div class="grow"></div>` : ""}<button class="btn pri" id="pdOk">Salvar</button>` });
+  const toggle = () => $("#pdUrlBox", m).classList.toggle("hidden", $("#pdKind", m).value !== "infoproduto");
+  $("#pdKind", m).onchange = toggle; toggle();
+  $("#pdOk", m).onclick = () => {
+    const name = $("#pdName", m).value.trim(); if (name.length < 2) return toast("Informe o nome.");
+    const url = $("#pdUrl", m).value.trim();
+    if (url && !/^https:\/\//i.test(safeUrl(url))) return toast("O link precisa começar com https://");
+    const v = k => { const x = $(k, m).value; return x === "" ? null : num(x); };
+    putItem("products", Object.assign(id ? { id } : { niche: state.activeNiche }, { name, kind: $("#pdKind", m).value, sku: $("#pdSku", m).value.trim(), price: v("#pdPrice"), cost: v("#pdCost"), stock: v("#pdStock"),
+      delivery_url: url ? safeUrl(url) : "", description: $("#pdDesc", m).value.trim(), active: $("#pdAct", m).checked }));
+    m.close(); toast("Item salvo."); ctx.render();
+  };
+  const del = $("#pdDel", m);
+  if (del) del.onclick = async () => { if (await confirmBox("Excluir este item? Pedidos antigos mantêm a descrição.", "Excluir", true)) { delItem("products", id); m.close(); ctx.render(); } };
+}
+
+export function orderModal(id, prefill, ctx) {
+  const ex = id ? itemById("orders", id) : null;
+  let rows = ex ? JSON.parse(JSON.stringify(ex.items || [])) : [];
+  const prods = nicheProducts();
+  const m = openModal({ title: ex ? "Pedido #" + shortId(ex.id) : "Novo pedido", body: `<div class="stack">
+    ${accountPicker("odAcc", ex ? ex.account_id : prefill.account_id)}
+    <div class="form-sec">Itens</div><div id="odRows"></div>
+    <div class="row"><select class="input" id="odAdd" style="max-width:320px"><option value="">+ Adicionar item do catálogo</option>${prods.map(p => `<option value="${p.id}">${esc(p.name)}${p.price != null ? " · " + brl(p.price) : ""}</option>`).join("")}</select><button class="btn" id="odFree">Item avulso</button></div>
+    <div class="row" style="justify-content:flex-end;font-size:16px">Total: <b id="odTotal" class="num" style="margin-left:6px"></b></div>
+    <div class="field"><label class="f" for="odNotes">Observações</label><textarea class="input" id="odNotes" rows="2">${esc(ex ? ex.notes || "" : "")}</textarea></div></div>`,
+    footer: `${ex ? `<button class="btn danger" id="odDel">Excluir</button>${ex.status !== "cancelado" ? `<button class="btn" id="odCancel">Cancelar pedido</button>` : ""}<div class="grow"></div>` : ""}<button class="btn" id="odSave">Salvar</button><button class="btn pri" id="odCharge" ${ex && ex.charge_id ? "disabled" : ""}>${ex && ex.charge_id ? "Cobrança gerada" : "Salvar e gerar cobrança"}</button>` });
+  bindAccountPicker(m, "odAcc");
+  const draw = () => {
+    $("#odRows", m).innerHTML = rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Item</th><th class="r" style="width:90px">Qtd</th><th class="r" style="width:130px">Preço un.</th><th class="r">Subtotal</th><th></th></tr></thead><tbody>
+      ${rows.map((r, i) => `<tr><td><input class="input" data-rd="${i}" value="${esc(r.description)}"></td><td class="r"><input class="input r" type="number" min="0.001" step="1" data-rq="${i}" value="${esc(r.qty)}"></td>
+        <td class="r"><input class="input r" type="number" min="0" step="0.01" data-rp="${i}" value="${esc(r.unit_price)}"></td><td class="r num" data-rs="${i}">${brl(num(r.qty) * num(r.unit_price))}</td><td class="r"><button class="icon-btn" data-rx="${i}" aria-label="Remover item">${ic("x")}</button></td></tr>`).join("")}</tbody></table></div>`
+      : '<div class="empty">Nenhum item.</div>';
+    $("#odTotal", m).textContent = brl(orderTotal({ items: rows }));
+    $$("[data-rd]", m).forEach(x => x.oninput = () => { rows[+x.dataset.rd].description = x.value; });
+    // atualiza só os números (sem redesenhar a tabela, para não perder o foco do campo)
+    const upd = i => { const r = rows[i]; const c = $('[data-rs="' + i + '"]', m); if (c) c.textContent = brl(num(r.qty) * num(r.unit_price)); $("#odTotal", m).textContent = brl(orderTotal({ items: rows })); };
+    $$("[data-rq]", m).forEach(x => x.oninput = () => { rows[+x.dataset.rq].qty = num(x.value); upd(+x.dataset.rq); });
+    $$("[data-rp]", m).forEach(x => x.oninput = () => { rows[+x.dataset.rp].unit_price = num(x.value); upd(+x.dataset.rp); });
+    $$("[data-rx]", m).forEach(x => x.onclick = () => { rows.splice(+x.dataset.rx, 1); draw(); });
+  };
+  $("#odAdd", m).onchange = e => { const p = itemById("products", e.target.value); if (p) rows.push({ id: uid(), product_id: p.id, description: p.name, qty: 1, unit_price: num(p.price) }); e.target.value = ""; draw(); };
+  $("#odFree", m).onclick = () => { rows.push({ id: uid(), product_id: null, description: "", qty: 1, unit_price: 0 }); draw(); };
+  draw();
+  const save = () => {
+    const accId = resolveAccount(m, "odAcc"); if (!accId) return null;
+    const clean = rows.filter(r => String(r.description).trim() && num(r.qty) > 0).map(r => ({ id: r.id || uid(), product_id: r.product_id || null, description: String(r.description).trim().slice(0, 200), qty: num(r.qty), unit_price: num(r.unit_price) }));
+    if (!clean.length) { toast("Adicione pelo menos um item."); return null; }
+    const o = putItem("orders", Object.assign(ex ? { id: ex.id } : { status: "aberto" }, { account_id: accId, items: clean, total: orderTotal({ items: clean }), notes: $("#odNotes", m).value.trim() }));
+    if (!ex) { const a = accountById(accId); if (a) addActivity({ account_id: a.id, niche: a.niche, kind: "note", title: "Pedido #" + shortId(o.id) + " criado", notes: brl(o.total), done_at: nowIso() }); }
+    return o;
+  };
+  $("#odSave", m).onclick = () => { if (save()) { m.close(); toast("Pedido salvo."); ctx.render(); } };
+  $("#odCharge", m).onclick = () => { const o = save(); if (!o) return; chargeOrder(o); m.close(); ctx.render(); };
+  if (ex) {
+    $("#odDel", m).onclick = async () => { if (await confirmBox("Excluir o pedido? A cobrança ligada a ele (se houver) continua em Cobranças.", "Excluir", true)) { delItem("orders", ex.id); m.close(); ctx.render(); } };
+    const cn = $("#odCancel", m);
+    if (cn) cn.onclick = () => { if (ex.status === "entregue") restock(ex, +1); putItem("orders", { id: ex.id, status: "cancelado" }); const ch = ex.charge_id && chargeById(ex.charge_id); if (ch && ch.status === "aberta") upsertCharge({ id: ch.id, status: "cancelada" }); m.close(); toast("Pedido cancelado."); ctx.render(); };
+  }
+}
+
+/** Gera a cobrança do pedido (aparece em Cobranças, com Pix/link e régua). */
+export function chargeOrder(o) {
+  if (!o || o.charge_id) return null;
+  const a = accountById(o.account_id); const total = orderTotal(o);
+  if (!(total > 0)) { toast("Pedido sem valor."); return null; }
+  const c = upsertCharge({ niche: a ? a.niche : state.activeNiche, account_id: o.account_id, description: "Pedido #" + shortId(o.id), amount: total, due_date: todayIso(2), method: "pix" });
+  putItem("orders", { id: o.id, charge_id: c.id });
+  toast("Cobrança gerada. Envie pelo WhatsApp em Cobranças.");
+  return c;
+}
+function restock(o, sign) {
+  (o.items || []).forEach(it => { const p = it.product_id && itemById("products", it.product_id); if (p && p.stock != null && p.stock !== "") putItem("products", { id: p.id, stock: num(p.stock) + sign * num(it.qty) }); });
+}
+/** Marca entregue, baixa estoque e envia os links dos infoprodutos pelo WhatsApp (1 clique). */
+export function deliverOrder(o) {
+  if (!o || o.status === "entregue") return;
+  restock(o, -1);
+  putItem("orders", { id: o.id, status: "entregue" });
+  const links = (o.items || []).map(it => { const p = it.product_id && itemById("products", it.product_id); return p && p.kind === "infoproduto" && p.delivery_url ? p.name + ": " + p.delivery_url : null; }).filter(Boolean);
+  const a = accountById(o.account_id);
+  if (links.length && a) { sendWa(a, `Olá, ${firstName(a.contact_name) || firstName(a.name)}! Obrigado pela compra na ${company()}. Seu acesso:\n\n${links.join("\n")}`, "Entrega do pedido #" + shortId(o.id)); toast("Pedido entregue. Links enviados pelo WhatsApp."); }
+  else toast("Pedido entregue.");
+}
+
+/** Aba "Pedidos" na ficha. */
+export function paneOrders(m, a, ctx) {
+  const el = $('[data-pane="pedidos"]', m);
+  const list = items("orders").filter(o => o.account_id === a.id).sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
+  const rerender = () => paneOrders(m, a, ctx);
+  const sub = Object.assign({}, ctx, { render: () => { ctx.render(); rerender(); } });
+  el.innerHTML = `<div class="stack"><div class="row"><button class="btn pri" id="poNew">${ic("plus")}Novo pedido</button></div>
+    ${list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Pedido</th><th>Data</th><th class="r">Total</th><th>Situação</th></tr></thead><tbody>
+      ${list.map(o => { const S = ORDER_STATUS[o.status] || ORDER_STATUS.aberto; return `<tr><td><a href="#" data-oe="${o.id}">#${shortId(o.id)}</a></td><td class="num">${esc(fmtDate(o.created_at))}</td><td class="r num">${brl(orderTotal(o))}</td><td><span class="tag ${S.cls}">${S.label}</span></td></tr>`; }).join("")}</tbody></table></div>`
+      : '<div class="empty">Nenhum pedido.</div>'}</div>`;
+  $("#poNew", el).onclick = () => orderModal(null, { account_id: a.id }, sub);
+  $$("[data-oe]", el).forEach(b => b.onclick = e => { e.preventDefault(); orderModal(b.dataset.oe, {}, sub); });
+}
+
+export function exportProducts() {
+  const head = ["item", "tipo", "codigo", "preco", "custo", "estoque", "ativo"];
+  const rows = nicheProducts(true).map(p => [p.name, KINDS[p.kind] || p.kind, p.sku || "", p.price ?? "", p.cost ?? "", p.stock ?? "", p.active === false ? "não" : "sim"]);
+  download("catalogo-" + todayIso() + ".csv", "﻿" + [head, ...rows].map(r => r.map(v => csvCell(v, ";")).join(";")).join("\r\n"), "text/csv;charset=utf-8");
+}

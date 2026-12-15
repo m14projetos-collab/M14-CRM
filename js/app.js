@@ -1,11 +1,22 @@
 // M14 CRM — aplicação (telas principais).
 import { state, load, save, saveNow, niche, allNiches, getNiche, nicheAccounts, accountById, accountValue, stageProb,
   upsertAccount, deleteAccount, accountActivities, addActivity, updateActivity, deleteActivity, openTasks, nextTask, ensureTask,
-  moveStage, exportBackup, importBackup, sync, todayIso, nowIso, onlyDigits, normCnpj, isValidCnpj, fmtCnpj } from "./store.js";
+  moveStage, exportBackup, importBackup, sync, currentBrand, setLocalBrand, todayIso, nowIso, onlyDigits, normCnpj, isValidCnpj, fmtCnpj, drainCaptureInbox, nicheCharges } from "./store.js";
 import { esc, $, $$, money, moneyShort, fmtDate, fmtDateTime, daysFromToday, relDay, toast, openModal, confirmBox, download, openExternal, safeUrl, csvCell, ic } from "./ui.js";
 import * as agent from "./agent.js";
 import { renderProspeccao, lookupCnpj } from "./prospect.js";
 import { renderNichos } from "./studio.js";
+import { renderCampanhas } from "./campaigns.js";
+import { renderCobrancas, paneCharges, reguaQueue, billingSummary } from "./billing.js";
+import { renderAtendimentos, paneAppointments, drainBookingInbox, nicheAppointments, APPT_STATUS } from "./agenda.js";
+import { renderAlunos, paneStudents } from "./students.js";
+import { renderProdutos, paneOrders } from "./products.js";
+import { renderFinanceiro } from "./finance.js";
+import { renderEquipe } from "./team.js";
+import { renderPresenca } from "./attendance.js";
+import { renderHub, resetHub } from "./hub.js";
+import { resetAccess } from "./access.js";
+import { applyBrand, brandTokens, readLogo, HEX } from "./theme.js";
 
 let view = "hoje";
 let accSort = { key: "updated_at", dir: -1 };
@@ -15,24 +26,30 @@ let accFilter = { q: "", stage: "open", segment: "", city: "", ageMin: "", ageMa
 const ctx = { render, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate };
 
 // ---------------------------------------------------------------- tema, rótulos e navegação
-const VIEW_LABEL = { hoje: "Hoje", contas: null, pipeline: "Pipeline", agenda: "Agenda", prospeccao: "Prospecção", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
+const VIEW_LABEL = { hoje: "Hoje", contas: null, pipeline: "Pipeline", agenda: "Agenda", prospeccao: "Prospecção", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
 
 function applyNiche() {
   const n = niche();
   document.documentElement.style.setProperty("--niche", n.color || "#5B6472");
-  $("#nicheMark").textContent = n.mark;
-  $("#nicheName").textContent = n.name;
+  const b = currentBrand();
+  applyBrand(b.color || n.color, document.documentElement.dataset.theme);
+  const mk = $("#nicheMark");
+  if (b.logo) { mk.textContent = ""; mk.classList.add("has-logo"); mk.innerHTML = `<img src="${esc(b.logo)}" alt="">`; }
+  else { mk.classList.remove("has-logo"); mk.textContent = n.mark; }
+  $("#nicheName").textContent = b.name || n.name;
+  $(".ws-sub").textContent = b.name ? n.name : "M14 CRM";
   $$("[data-term=plural]").forEach(e => { e.textContent = n.entity.plural; });
   $$("[data-term=singular]").forEach(e => { e.textContent = n.entity.singular; });
   $$("[data-term=singular-lower]").forEach(e => { e.textContent = n.entity.singular.toLowerCase(); });
   $("#crumb").innerHTML = `<span>${esc(n.name)}</span>${ic("chevron")}<b>${esc(VIEW_LABEL[view] || n.entity.plural)}</b>`;
-  document.title = (VIEW_LABEL[view] || n.entity.plural) + " · M14 CRM";
+  document.title = (VIEW_LABEL[view] || n.entity.plural) + " · " + (b.name || "M14 CRM");
 }
 
 function setTheme(t) {
   document.documentElement.dataset.theme = t;
   try { localStorage.setItem("m14_crm_theme", t); } catch (e) { /* ignore */ }
   const b = $("#btnTheme"); if (b) b.innerHTML = ic(t === "dark" ? "sun" : "moon");
+  applyBrand(currentBrand().color || niche().color, t);
 }
 
 function toggleMenu(open) {
@@ -58,9 +75,30 @@ function render() {
   const views = { hoje: renderHoje, contas: renderContas, pipeline: renderPipeline, agenda: renderAgenda, playbook: renderPlaybook, relatorios: renderRelatorios, config: renderConfig };
   if (view === "prospeccao") renderProspeccao(el, ctx);
   else if (view === "nichos") renderNichos(el, ctx);
+  else if (view === "campanhas") renderCampanhas(el, ctx);
+  else if (view === "cobrancas") renderCobrancas(el, ctx);
+  else if (view === "atendimentos") renderAtendimentos(el, ctx);
+  else if (view === "alunos" && n.students) renderAlunos(el, ctx);
+  else if (view === "produtos") renderProdutos(el, ctx);
+  else if (view === "financeiro") renderFinanceiro(el, ctx);
+  else if (view === "equipe") renderEquipe(el, ctx);
+  else if (view === "presenca" && n.students) renderPresenca(el, ctx);
+  else if (view === "hub") renderHub(el, ctx);
   else (views[view] || renderHoje)(el, n);
   const late = openTasks().filter(t => (daysFromToday(t.due_date) ?? 1) <= 0).length;
   const b = $("#badgeHoje"); b.textContent = late; b.classList.toggle("hidden", !late);
+  $$('[data-view="alunos"],[data-view="presenca"]').forEach(b => b.classList.toggle("hidden", !n.students));
+  applyRole();
+  const pend = nicheAppointments().filter(x => x.status === "pendente").length; const ba = $("#badgeAtend"); if (ba) { ba.textContent = pend; ba.classList.toggle("hidden", !pend); }
+  const rq = reguaQueue().length; const bc = $("#badgeCob"); bc.textContent = rq; bc.classList.toggle("hidden", !rq);
+}
+
+/** Login de professor: o banco só entrega as turmas dele; a interface mostra só Turmas e presença. */
+function applyRole() {
+  const prof = sync.role === "professor";
+  document.body.classList.toggle("role-professor", prof);
+  if (prof) $$(".nav").forEach(b => b.classList.toggle("hidden", !["presenca", "config"].includes(b.dataset.view)));
+  if (prof && !["presenca", "config"].includes(view)) { view = "presenca"; setTimeout(render, 0); }
 }
 
 /** Cabeçalho padrão das telas. */
@@ -149,6 +187,8 @@ function renderHoje(el, n) {
       <div class="metric"><div class="l">Ganhos no mês</div><div class="v">${wonMonth.length}</div><div class="s">${moneyShort(wonMonth.reduce((s, a) => s + accountValue(a), 0))}</div></div>
       <div class="metric"><div class="l">Tarefas vencidas</div><div class="v ${due.length ? "bad" : ""}">${due.length}</div><div class="s">${tasks.length} abertas</div></div>
     </div>
+    ${nicheCharges().length ? (() => { const bs = billingSummary(); const rq = reguaQueue().length; return `<section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Financeiro</h3><button class="btn ghost sm" data-go="cobrancas">Abrir cobranças</button></div>
+      <div class="panel-b"><div class="fin-row"><span>A receber no mês <b class="num">${money(bs.aReceberMes)}</b></span><span>Recebido <b class="num">${money(bs.recebidoMes)}</b></span><span class="${bs.vencidoQtd ? "bad-t" : ""}">Em atraso <b class="num">${money(bs.vencidoValor)}</b> (${bs.vencidoQtd})</span><span>${rq ? `<b>${rq}</b> ${rq === 1 ? "lembrete" : "lembretes"} para enviar hoje` : "Nenhum lembrete hoje"}</span></div></div></section>`; })() : ""}
     <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Funil em aberto</h3><button class="btn ghost sm" data-go="pipeline">Abrir pipeline</button></div><div class="panel-b">${railHtml(n, accs)}</div></section>
     <div class="grid g2" style="margin-top:16px">
       <section class="panel"><div class="panel-h"><h3>Para fazer agora</h3><span class="meta">${due.length}</span></div>
@@ -304,7 +344,7 @@ function openAccount(id, prefill) {
   const existing = id ? accountById(id) : null;
   const a = existing || Object.assign({ niche: state.activeNiche, stage: 1, custom: {}, source: "Manual" }, prefill || {});
   const n = getNiche(a.niche) || niche();
-  const tabs = existing ? `<div class="tabs">${[["dados", "Dados"], ["atividades", "Atividades"], ["mensagens", "Mensagens"], ["ia", "Assistente"]].map(([k, l], i) => `<button class="tab ${i ? "" : "on"}" data-tab="${k}">${l}</button>`).join("")}</div>` : "";
+  const tabs = existing ? `<div class="tabs">${[["dados", "Dados"], ["atividades", "Atividades"], ["mensagens", "Mensagens"], ["cobrancas", "Cobranças"], ["atend", "Agenda"], ...(n.students ? [["alunos", "Alunos"]] : []), ["pedidos", "Pedidos"], ["ia", "Assistente"]].map(([k, l], i) => `<button class="tab ${i ? "" : "on"}" data-tab="${k}">${l}</button>`).join("")}</div>` : "";
   const stageOpts = n.stages.map((s, i) => `<option value="${i + 1}" ${a.stage === i + 1 ? "selected" : ""}>${i + 1}. ${esc(s.name)} (${s.prob}%)</option>`).join("") + `<option value="0" ${a.stage === 0 ? "selected" : ""}>Perdido</option>`;
   const inp = (k, l, type, extra) => `<div class="field"><label class="f" for="a_${k}">${esc(l)}</label><input class="input" id="a_${k}" data-k="${k}" type="${type || "text"}" value="${esc(a[k] ?? "")}" ${extra || ""}></div>`;
   const sec = t => `<div class="form-sec">${t}</div>`;
@@ -316,7 +356,7 @@ function openAccount(id, prefill) {
       ${inp("name", "Nome", "text", "required")}
       <div class="field"><label class="f" for="a_stage">Fase do funil</label><select class="input" id="a_stage" data-k="stage" data-type="int">${stageOpts}</select></div>
     </div>
-    ${n.b2c ? "" : `${sec("Empresa")}<div class="grid g3">
+    ${n.pf ? "" : `${sec("Empresa")}<div class="grid g3">
       <div class="field"><label class="f" for="a_cnpj">CNPJ</label><div class="row" style="flex-wrap:nowrap;gap:6px"><input class="input" id="a_cnpj" data-k="cnpj" value="${esc(a.cnpj ? fmtCnpj(a.cnpj) : "")}" autocapitalize="characters"><button class="btn" id="btnLookup" type="button" title="Consultar na Receita (BrasilAPI)">${ic("search")}Consultar</button></div><div class="hint" id="lookupMsg"></div></div>
       ${inp("legal_name", "Razão social")}${inp("cnae", "CNAE")}</div>`}
     <div class="grid g3" style="margin-top:12px">
@@ -336,9 +376,9 @@ function openAccount(id, prefill) {
       <div class="field"><label class="f" for="a_competitor">${esc(n.competitorLabel)}</label><input class="input" id="a_competitor" data-k="competitor" list="dlComp" value="${esc(a.competitor || "")}"><datalist id="dlComp">${n.competitors.map(s => `<option value="${esc(s)}">`).join("")}</datalist></div>
       ${inp("source", "Origem do lead")}</div>
     ${n.fields.length ? `${sec("Específico de " + esc(n.name))}<div class="grid g3">${n.fields.map(f => fieldHtml(f, (a.custom || {})[f.key])).join("")}</div>` : ""}
-    ${n.b2c ? `${sec("Consentimento (LGPD)")}<div class="notice">Pessoa física: só cadastre quem pediu contato. Registre a origem e a data do consentimento.</div>
-      <div class="grid g3" style="margin-top:12px">${inp("birth_date", "Data de nascimento", "date")}${inp("consent_source", "Origem do consentimento")}
-      <div class="field"><label class="f">Consentimento</label><label class="check" style="height:36px"><input type="checkbox" id="a_consent" ${a.consent_lgpd ? "checked" : ""}> Autorizou contato${a.consent_at ? " em " + esc(fmtDate(a.consent_at)) : ""}</label></div></div>` : ""}
+    ${n.pf ? `${sec("Consentimento (LGPD)")}<div class="notice">${n.consentRequired ? "Pessoa física: só cadastre quem pediu contato. Registre a origem e a data do consentimento." : "Mensagens sobre o serviço contratado podem ser enviadas a clientes (LGPD, art. 7º, V). Campanhas e promoções, só com a autorização abaixo marcada."}</div>
+      <div class="grid g3" style="margin-top:12px">${n.b2c ? inp("birth_date", "Data de nascimento", "date") : ""}${inp("consent_source", "Origem do consentimento")}
+      <div class="field"><label class="f">Consentimento</label><label class="check" style="height:36px"><input type="checkbox" id="a_consent" ${a.consent_lgpd ? "checked" : ""}> ${n.consentRequired ? "Autorizou contato" : "Autorizou receber campanhas"}${a.consent_at ? " em " + esc(fmtDate(a.consent_at)) : ""}</label></div></div>` : ""}
     <div class="field" id="lostWrap" style="margin-top:12px;${a.stage === 0 ? "" : "display:none"}"><label class="f" for="a_lost_reason">Motivo da perda</label><select class="input" id="a_lost_reason" data-k="lost_reason">${["", ...n.lostReasons].map(r => `<option ${a.lost_reason === r ? "selected" : ""}>${esc(r)}</option>`).join("")}</select></div>
     ${sec("Observações")}
     <div class="field"><label class="f hidden" for="a_notes">Observações</label><textarea class="input" id="a_notes" data-k="notes" placeholder="Contexto, combinados, próximos passos">${esc(a.notes || "")}</textarea></div>
@@ -346,7 +386,7 @@ function openAccount(id, prefill) {
   const titleHtml = existing
     ? `<div class="acc-head"><span class="ws-mark" style="background:${n.color}">${esc(n.mark)}</span><div style="min-width:0"><div class="t">${esc(a.name)}</div><div class="sub">${stageTag(a, n)}${a.city ? `<span>${esc(a.city)}${a.uf ? "/" + esc(a.uf) : ""}</span>` : ""}${accountValue(a) ? `<span class="num">${money(accountValue(a))}</span>` : ""}</div></div></div>`
     : `Adicionar ${esc(n.entity.singular.toLowerCase())}`;
-  const m = openModal({ title: existing ? a.name : "Adicionar", titleHtml, tabs, body: `<div data-pane="dados">${dados}</div>${existing ? `<div data-pane="atividades" class="hidden"></div><div data-pane="mensagens" class="hidden"></div><div data-pane="ia" class="hidden"></div>` : ""}`,
+  const m = openModal({ title: existing ? a.name : "Adicionar", titleHtml, tabs, body: `<div data-pane="dados">${dados}</div>${existing ? `<div data-pane="atividades" class="hidden"></div><div data-pane="mensagens" class="hidden"></div><div data-pane="cobrancas" class="hidden"></div><div data-pane="atend" class="hidden"></div><div data-pane="alunos" class="hidden"></div><div data-pane="pedidos" class="hidden"></div><div data-pane="ia" class="hidden"></div>` : ""}`,
     footer: `${existing ? `<button class="btn danger" data-del>Excluir</button><div class="grow"></div>` : ""}<button class="btn" data-cancel>Cancelar</button><button class="btn pri" data-save>Salvar</button>` });
 
   const collect = () => {
@@ -365,7 +405,7 @@ function openAccount(id, prefill) {
       else if (i.dataset.type === "number") v = v === "" ? null : Number(v);
       out.custom[i.dataset.custom] = v;
     });
-    if (n.b2c) {
+    if (n.pf) {
       const c = $("#a_consent", m).checked;
       out.consent_lgpd = c; out.consent_at = c ? (a.consent_at || nowIso()) : null;
     }
@@ -391,7 +431,7 @@ function openAccount(id, prefill) {
     if (!d.name) { toast("Informe o nome."); $("#a_name", m).focus(); return null; }
     if (d.cnpj && !isValidCnpj(d.cnpj)) { toast("CNPJ inválido. Corrija ou deixe em branco."); return null; }
     if (d.cnpj) { const dup = state.accounts.find(x => x.niche === d.niche && x.cnpj === d.cnpj && x.id !== d.id); if (dup) { toast("Já existe neste nicho: " + dup.name); return null; } }
-    if (n.b2c && !d.consent_lgpd) { toast("Sem consentimento registrado não dá para cadastrar pessoa física."); return null; }
+    if (n.consentRequired && !d.consent_lgpd) { toast("Sem consentimento registrado não dá para cadastrar pessoa física."); return null; }
     if (d.stage === 0 && !d.lost_reason) { toast("Informe o motivo da perda."); return null; }
     const prevStage = existing ? existing.stage : null;
     const stage = d.stage; delete d.stage;
@@ -420,6 +460,10 @@ function openAccount(id, prefill) {
     if (t.dataset.tab === "atividades") paneActivities(m, a);
     if (t.dataset.tab === "mensagens") paneMessages(m, a, n);
     if (t.dataset.tab === "ia") paneAgent(m, a, n);
+    if (t.dataset.tab === "cobrancas") paneCharges(m, a, ctx);
+    if (t.dataset.tab === "atend") paneAppointments(m, a, ctx);
+    if (t.dataset.tab === "alunos") paneStudents(m, a, ctx);
+    if (t.dataset.tab === "pedidos") paneOrders(m, a, ctx);
   });
 }
 
@@ -620,14 +664,15 @@ function renderConfig(el) {
         <div class="field"><label class="f" for="sbKey">Chave pública (anon ou publishable)</label><input class="input" id="sbKey" value="${esc(cfg.key || "")}" placeholder="sb_publishable_ ou eyJ"></div>
         <div><button class="btn" id="sbSaveCfg">Salvar conexão</button></div>
         <div id="sbAuth"></div>`)}
+      ${panel("Marca da empresa", brandHint(), `<div id="brandBox"></div>`)}
       ${panel("Assistente de escrita (Google Gemini)", "Opcional. A chave fica só nesta aba e some ao fechar. Dá para criar uma chave gratuita no Google AI Studio.", `
         <div class="field"><label class="f" for="aiKey">Chave da API</label><input class="input" id="aiKey" type="password" autocomplete="off" placeholder="${agent.hasKey() ? "Chave carregada nesta aba" : "Cole a chave aqui"}"></div>
         <div class="field"><label class="f" for="aiModel">Modelo</label><input class="input" id="aiModel" value="${esc(agent.getModel())}"></div>
         <div class="row"><button class="btn pri" id="aiSave">Salvar</button><button class="btn" id="aiTest">Testar</button><button class="btn ghost" id="aiClear">Remover chave</button></div><div class="small" id="aiStatus"></div>`)}
       ${panel("Backup e SQL", "O backup leva contas, atividades e nichos. Chaves e senhas nunca vão no arquivo.", `
         <div class="row"><button class="btn" id="bkExport">${ic("download")}Baixar backup</button><label class="btn">${ic("upload")}Restaurar backup<input type="file" id="bkImport" accept=".json,application/json" hidden></label></div>
-        <div class="form-sec">SQL do banco</div><div class="hint">Cria as tabelas m14_ com acesso restrito a cada usuário (RLS). Pode rodar mais de uma vez.</div>
-        <div class="row"><a class="btn" href="supabase/schema.sql" target="_blank" rel="noopener">${ic("external")}Abrir SQL</a><button class="btn" id="sqlCopy">${ic("copy")}Copiar SQL</button></div>`)}
+        <div class="form-sec">SQL do banco</div><div class="hint">Banco M14 Plataforma (multiempresa): cria empresas, equipe e todas as tabelas m14_ com acesso restrito por empresa (RLS). Use num projeto Supabase novo; pode rodar mais de uma vez. Passo a passo em docs/supabase-passo-a-passo.md.</div>
+        <div class="row"><a class="btn" href="supabase/m14_plataforma_completo.sql" target="_blank" rel="noopener">${ic("external")}Abrir SQL</a><button class="btn" id="sqlCopy">${ic("copy")}Copiar SQL</button></div>`)}
     </div>
     <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Uso responsável dos dados (LGPD)</h3></div><div class="panel-b"><ul class="prose" style="margin:0;padding-left:18px">
       <li>A prospecção B2B usa dados públicos de empresas (CNPJ). Ofereça sempre a opção de não receber mais contatos.</li>
@@ -643,13 +688,14 @@ function renderConfig(el) {
     sync.setCfg({ url: $("#sbUrl", el).value, key }); toast("Conexão salva."); await sync.restore(); render();
   };
   renderAuthBox($("#sbAuth", el));
+  renderBrandBox($("#brandBox", el));
   $("#bkExport", el).onclick = () => download("m14-crm-backup-" + todayIso() + ".json", JSON.stringify(exportBackup(), null, 2), "application/json");
   $("#bkImport", el).onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try { const obj = JSON.parse(await f.text()); const replace = await confirmBox("Substituir tudo pelo backup? Cancelar junta só o que falta.", "Substituir", true); importBackup(obj, replace ? "replace" : "merge"); toast("Backup restaurado."); render(); }
     catch (err) { toast("Arquivo inválido: " + err.message); }
   };
-  $("#sqlCopy", el).onclick = async () => { try { const t = await (await fetch("supabase/schema.sql")).text(); await navigator.clipboard.writeText(t); toast("SQL copiado."); } catch (e) { toast("Não foi possível copiar. Use Abrir SQL."); } };
+  $("#sqlCopy", el).onclick = async () => { try { const t = await (await fetch("supabase/m14_plataforma_completo.sql")).text(); await navigator.clipboard.writeText(t); toast("SQL copiado."); } catch (e) { toast("Não foi possível copiar. Use Abrir SQL."); } };
 }
 function atobSafe(s) { try { return atob(String(s || "").replace(/-/g, "+").replace(/_/g, "/")); } catch (e) { return ""; } }
 
@@ -663,10 +709,102 @@ function renderAuthBox(box) {
     return;
   }
   box.innerHTML = `<div class="grid g2"><input class="input" id="lgEmail" type="email" placeholder="E-mail" autocomplete="username"><input class="input" id="lgPass" type="password" placeholder="Senha" autocomplete="current-password"></div>
-    <div class="row" style="margin-top:8px"><button class="btn pri" id="lgIn">Entrar</button><button class="btn" id="lgUp">Criar login</button></div><div class="small" id="lgMsg"></div>`;
+    <div class="row" style="margin-top:8px"><button class="btn pri" id="lgIn">Entrar</button><button class="btn" id="lgUp">Criar login</button><button class="btn ghost" id="lgForgot">Esqueci a senha</button></div><div class="small" id="lgMsg"></div>`;
   const msg = $("#lgMsg", box);
   $("#lgIn", box).onclick = async () => { msg.textContent = "Entrando…"; msg.style.color = ""; try { await sync.signIn($("#lgEmail", box).value.trim(), $("#lgPass", box).value); toast("Conectado."); render(); } catch (e) { msg.textContent = "Não foi possível entrar: " + (e.message || e); msg.style.color = "var(--bad)"; } };
+  $("#lgForgot", box).onclick = () => forgotPassword($("#lgEmail", box).value.trim(), msg);
   $("#lgUp", box).onclick = async () => { msg.textContent = "Criando…"; msg.style.color = ""; try { await sync.signUp($("#lgEmail", box).value.trim(), $("#lgPass", box).value); msg.textContent = "Login criado. Se o projeto exigir, confirme pelo e-mail e depois clique em Entrar."; msg.style.color = "var(--ok)"; } catch (e) { msg.textContent = "Não foi possível criar: " + (e.message || e); msg.style.color = "var(--bad)"; } };
+}
+
+// ---------------------------------------------------------------- marca (white-label)
+function brandHint() {
+  if (sync.user && !["owner", "admin"].includes(sync.role)) return "A marca é definida pelo dono ou administrador da empresa.";
+  return sync.user ? "Cor e logo da sua empresa no sistema e nas páginas de captura e agendamento. Vale para toda a equipe." : "Cor e logo da sua empresa no sistema e nas páginas de captura e agendamento. Sem banco, fica só neste navegador.";
+}
+function renderBrandBox(box) {
+  const n = niche();
+  const cur = currentBrand();
+  const canEdit = !sync.user || ["owner", "admin"].includes(sync.role);
+  let draft = { color: cur.color || "", logo: cur.logo || "", name: cur.name || "" };
+  const paint = () => {
+    const t = brandTokens(draft.color || n.color, document.documentElement.dataset.theme);
+    box.innerHTML = `<div class="brand-edit">
+      <div class="grid g2"><div class="field"><label class="f" for="brColor">Cor principal</label><div class="row" style="flex-wrap:nowrap"><input type="color" id="brColorPick" value="${esc(draft.color || n.color)}" aria-label="Escolher cor" ${canEdit ? "" : "disabled"}><input class="input" id="brColor" value="${esc(draft.color)}" placeholder="${esc(n.color)} (cor do nicho)" maxlength="7" ${canEdit ? "" : "disabled"}></div></div>
+        <div class="field"><label class="f" for="brName">Nome exibido</label><input class="input" id="brName" value="${esc(draft.name)}" maxlength="60" placeholder="${esc(state.profile.company || "Sua empresa")}" ${canEdit ? "" : "disabled"}></div></div>
+      <div class="field"><label class="f">Logo (PNG, JPG ou WebP; reduzido para 256 px)</label><div class="row">${draft.logo ? `<img class="brand-logo" src="${esc(draft.logo)}" alt="Logo atual">` : '<span class="faint small">Sem logo: usa as iniciais.</span>'}
+        ${canEdit ? `<label class="btn sm">${ic("upload")}Escolher imagem<input type="file" id="brLogo" accept="image/png,image/jpeg,image/webp" hidden></label>${draft.logo ? '<button class="btn sm ghost" id="brLogoDel">Remover logo</button>' : ""}` : ""}</div></div>
+      <div class="brand-preview" style="--p:${t.brand};--pi:${t.brandInk};--ps:${t.brandSoft};--pt:${t.brandText}"><span class="bp-nav">Item ativo do menu</span><span class="bp-btn">Botão principal</span><span class="bp-link">Texto da marca</span></div>
+      <div class="small ${t.adjusted ? "warn-t" : "muted"}" id="brInfo">Contraste do botão: ${String(t.ratio).replace(".", ",")}:1 ${t.ratio >= 4.5 ? "(passa no nível AA)" : ""}${t.adjusted ? `. A cor escolhida ficaria difícil de ler com texto; o botão usa ${t.brand}.` : ""}</div>
+      ${canEdit ? `<div class="row"><button class="btn pri" id="brSave">Salvar marca</button><button class="btn ghost" id="brReset">Voltar à cor do nicho</button></div>` : ""}</div>`;
+    if (!canEdit) return;
+    const pick = $("#brColorPick", box), hex = $("#brColor", box);
+    pick.oninput = () => { draft.color = pick.value.toUpperCase(); paint(); };
+    hex.onchange = () => { const v = hex.value.trim(); if (v && !HEX.test(v)) { toast("Use o formato #RRGGBB."); hex.value = draft.color; return; } draft.color = v.toUpperCase(); paint(); };
+    $("#brName", box).oninput = e => { draft.name = e.target.value; };
+    const lf = $("#brLogo", box); if (lf) lf.onchange = async e => { try { draft.logo = await readLogo(e.target.files[0]); paint(); } catch (err) { toast(err.message); } };
+    const ld = $("#brLogoDel", box); if (ld) ld.onclick = () => { draft.logo = ""; paint(); };
+    $("#brReset", box).onclick = () => { draft.color = ""; paint(); };
+    $("#brSave", box).onclick = async () => {
+      const theme = {}; if (draft.color) theme.color = draft.color; if (draft.logo) theme.logo = draft.logo; if (draft.name.trim()) theme.name = draft.name.trim().slice(0, 60);
+      try {
+        if (sync.user) await sync.setOrgTheme(theme); else setLocalBrand({ color: theme.color || "", logo: theme.logo || "", name: theme.name || "" });
+        toast("Marca salva."); render();
+      } catch (e) { toast("Não foi possível salvar: " + (e.message || e)); }
+    };
+  };
+  paint();
+}
+
+// ---------------------------------------------------------------- login, senha e convites
+async function forgotPassword(email, msgEl) {
+  const show = (t, c) => { if (msgEl) { msgEl.textContent = t; msgEl.style.color = c || ""; } else toast(t); };
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return show("Digite seu e-mail acima e clique de novo em Esqueci a senha.", "var(--bad)");
+  try { await sync.resetPassword(email); show("Se o e-mail tiver cadastro, chega um link para criar uma senha nova. Abra o link neste aparelho.", "var(--ok)"); }
+  catch (e) { show("Não foi possível enviar: " + (e.message || e), "var(--bad)"); }
+}
+function recoveryModal() {
+  if ($("#rcPass")) return;
+  const m = openModal({ title: "Criar senha nova", size: "sm", body: `<div class="stack"><div class="hint">Você abriu o link de recuperação. Escolha a senha nova (mínimo 8 caracteres).</div>
+    <div class="field"><label class="f" for="rcPass">Senha nova</label><input class="input" id="rcPass" type="password" autocomplete="new-password"></div>
+    <div class="field"><label class="f" for="rcPass2">Repita a senha</label><input class="input" id="rcPass2" type="password" autocomplete="new-password"></div></div>`,
+    footer: `<button class="btn pri" id="rcOk">Salvar senha</button>` });
+  $("#rcOk", m).onclick = async () => {
+    const a = $("#rcPass", m).value, b = $("#rcPass2", m).value;
+    if (a.length < 8) return toast("Use pelo menos 8 caracteres.");
+    if (a !== b) return toast("As senhas não são iguais.");
+    try { await sync.updatePassword(a); m.close(); toast("Senha alterada."); } catch (e) { toast("Não foi possível alterar: " + (e.message || e)); }
+  };
+}
+/** Tela de entrada quando há banco configurado e ninguém logado. */
+function renderGate() {
+  let g = $("#gate");
+  const need = sync.configured() && sync.status === "login" && !sync.user && sessionStorage.getItem("m14_gate_skip") !== "1";
+  if (!need) { if (g) g.remove(); return; }
+  if (g) return;
+  const n = niche(), b = currentBrand();
+  g = document.createElement("div"); g.id = "gate"; g.className = "gate";
+  g.innerHTML = `<div class="gate-card" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+    <div class="gate-brand">${b.logo ? `<img src="${esc(b.logo)}" alt="">` : `<span class="ws-mark">${esc(n.mark)}</span>`}<span>${esc(b.name || "M14 CRM")}</span></div>
+    <h1 id="gateTitle">Entrar</h1>
+    <div class="field"><label class="f" for="gtEmail">E-mail</label><input class="input" id="gtEmail" type="email" autocomplete="username"></div>
+    <div class="field"><label class="f" for="gtPass">Senha</label><input class="input" id="gtPass" type="password" autocomplete="current-password"></div>
+    <button class="btn pri gate-go" id="gtIn">Entrar</button>
+    <div class="row gate-links"><button class="linkish" id="gtForgot">Esqueci a senha</button><button class="linkish" id="gtFirst">Primeiro acesso (recebi convite)</button></div>
+    <div class="small" id="gtMsg" aria-live="polite"></div>
+    <div class="gate-foot"><button class="linkish" id="gtSkip">Continuar sem entrar (dados só neste navegador)</button></div></div>`;
+  document.body.appendChild(g);
+  const msg = $("#gtMsg", g), em = () => $("#gtEmail", g).value.trim(), pw = () => $("#gtPass", g).value;
+  const go = async () => { msg.textContent = "Entrando…"; msg.style.color = ""; try { await sync.signIn(em(), pw()); g.remove(); toast("Bem-vindo."); render(); } catch (e) { msg.textContent = "Não foi possível entrar. Confira e-mail e senha."; msg.style.color = "var(--bad)"; } };
+  $("#gtIn", g).onclick = go;
+  $("#gtPass", g).addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+  $("#gtForgot", g).onclick = () => forgotPassword(em(), msg);
+  $("#gtFirst", g).onclick = async () => {
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em())) { msg.textContent = "Digite o e-mail que recebeu o convite e escolha uma senha (mínimo 8 caracteres)."; msg.style.color = "var(--bad)"; return; }
+    try { await sync.signUp(em(), pw()); msg.textContent = "Conta criada. Confirme pelo link que chegou no seu e-mail e depois entre aqui. O convite é aceito sozinho no primeiro acesso."; msg.style.color = "var(--ok)"; }
+    catch (e) { msg.textContent = "Não foi possível criar: " + (e.message || e); msg.style.color = "var(--bad)"; }
+  };
+  $("#gtSkip", g).onclick = () => { sessionStorage.setItem("m14_gate_skip", "1"); g.remove(); };
+  setTimeout(() => { const x = $("#gtEmail", g); if (x) x.focus(); }, 30);
 }
 
 // ---------------------------------------------------------------- troca de nicho
@@ -703,15 +841,28 @@ function init() {
     if (e.target.closest("input,textarea,select,[contenteditable]") || $(".modal-bg")) return;
     const s = $("#globalSearch"); if (s && s.offsetParent) { e.preventDefault(); s.focus(); }
   });
-  sync.onChange((s, err) => { setSync(s, err); if (s === "online") render(); });
+  sync.onChange((s, err) => {
+    if (s === "recovery") { recoveryModal(); return; }
+    setSync(s, err);
+    if (s === "login" || s === "online") { resetHub(); resetAccess(); render(); }
+    renderGate();
+    if (s === "online" && sync.invitesAccepted) { toast("Convite aceito. Você agora faz parte da equipe."); sync.invitesAccepted = 0; }
+  });
   setSync("local");
-  const VIEWS = ["hoje", "contas", "pipeline", "agenda", "prospeccao", "playbook", "relatorios", "nichos", "config"];
+  const VIEWS = ["hoje", "contas", "pipeline", "agenda", "prospeccao", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
   const h = (location.hash || "").slice(1);
   if (VIEWS.includes(h)) view = h;
   window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (VIEWS.includes(v) && v !== view) switchView(v); });
+  const got = drainCaptureInbox();
+  const booked = drainBookingInbox();
   render();
+  if (booked) toast(booked + (booked === 1 ? " agendamento novo" : " agendamentos novos") + " para confirmar.");
+  if (got) toast(got + (got === 1 ? " novo lead chegou" : " novos leads chegaram") + " pelas campanhas.");
+  // Modo local: a página de captura aberta em outra aba grava no mesmo navegador.
+  window.addEventListener("storage", e => { if (e.key === "m14_capture_inbox" && e.newValue) { const k = drainCaptureInbox(); if (k) { render(); toast(k + (k === 1 ? " novo lead" : " novos leads") + " no funil."); } } });
+  window.addEventListener("storage", e => { if (e.key === "m14_booking_inbox" && e.newValue) { const k = drainBookingInbox(); if (k) { render(); toast(k + (k === 1 ? " agendamento novo" : " agendamentos novos") + " para confirmar."); } } });
   sync.restore();
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
-  window.M14 = { state, render, ctx }; // apoio a testes e depuração
+  window.M14 = { state, render, ctx, sync }; // apoio a testes e depuração
 }
 init();

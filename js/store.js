@@ -12,8 +12,35 @@ export const state = {
   accounts: [],
   activities: [],
   nicheOverrides: {},   // { [nicheId]: { ...campos editados no Estúdio de nichos } }
-  customNiches: []      // nichos criados pelo usuário (duplicados ou em branco)
+  customNiches: [],     // nichos criados pelo usuário (duplicados ou em branco)
+  campaigns: [],        // campanhas de captação (por nicho)
+  charges: [],          // cobranças: avulsas e parcelas de mensalidades (series_id)
+  brand: { color: "", logo: "", name: "" },   // marca da empresa (white-label). Vazio = cor do nicho
+  billingCfg: { provider: "manual", pixKey: "", pixName: "", pixCity: "", multa: 2, juros: 1, instrucoes: "" },
+  // Operação (migrações 04/06): agenda, alunos, produtos e pedidos, financeiro e fiscal
+  services: [], appointments: [], availability: [], bookingLinks: [],
+  students: [], products: [], orders: [],
+  finCategories: [], finEntries: [], fiscalDocs: [],
+  // Equipe, turmas e presença (migração 07)
+  staff: [], classes: [], attendance: []
 };
+/** Coleções de operação: nome no estado → tabela e colunas no Supabase. */
+export const COLLECTIONS = {
+  services: { table: "m14_services", cols: ["id", "niche", "name", "description", "duration_min", "price", "bookable", "active", "created_at", "updated_at"] },
+  availability: { table: "m14_availability", cols: ["id", "weekday", "start_time", "end_time", "slot_min", "active", "created_at", "updated_at"] },
+  bookingLinks: { table: "m14_booking_links", cols: ["id", "niche", "token", "title", "active", "min_notice_h", "days_ahead", "page", "created_at", "updated_at"] },
+  students: { table: "m14_students", cols: ["id", "account_id", "name", "birth_date", "grade", "class_name", "shift", "status", "enrolled_at", "left_at", "notes", "custom", "class_id", "guardian_consent_at", "guardian_consent_by", "created_at", "updated_at"], v4cols: ["class_id", "guardian_consent_at", "guardian_consent_by"] },
+  products: { table: "m14_products", cols: ["id", "niche", "kind", "name", "sku", "description", "price", "cost", "stock", "delivery_url", "active", "created_at", "updated_at"] },
+  appointments: { table: "m14_appointments", cols: ["id", "account_id", "service_id", "starts_at", "ends_at", "status", "source", "address", "price", "notes", "created_at", "updated_at"] },
+  orders: { table: "m14_orders", cols: ["id", "account_id", "charge_id", "status", "total", "notes", "created_at", "updated_at"] },
+  finCategories: { table: "m14_fin_categories", cols: ["id", "kind", "name", "created_at", "updated_at"] },
+  finEntries: { table: "m14_fin_entries", cols: ["id", "kind", "category_id", "account_id", "charge_id", "supplier", "description", "amount", "competence", "due_date", "paid_at", "status", "doc_number", "notes", "created_at", "updated_at"] },
+  staff: { v4: true, table: "m14_staff", cols: ["id", "name", "job", "email", "phone", "contract", "weekly_hours", "hired_at", "left_at", "active", "notes", "created_at", "updated_at"] },
+  classes: { v4: true, table: "m14_classes", cols: ["id", "name", "grade", "shift", "school_year", "teacher_id", "active", "created_at", "updated_at"] },
+  attendance: { v4: true, table: "m14_attendance", conflict: "class_id,student_id,day", cols: ["id", "class_id", "student_id", "staff_id", "day", "status", "note", "created_at", "updated_at"] },
+  fiscalDocs: { table: "m14_fiscal_docs", cols: ["id", "kind", "status", "account_id", "charge_id", "number", "series", "issued_at", "amount", "provider", "provider_id", "pdf_url", "xml_url", "error", "created_at", "updated_at"] }
+};
+const ITEM_COLS = ["id", "order_id", "product_id", "description", "qty", "unit_price"];
 
 // ---------- utilidades ----------
 export function uid() {
@@ -61,8 +88,13 @@ export function load() {
         accounts: Array.isArray(s.accounts) ? s.accounts : [],
         activities: Array.isArray(s.activities) ? s.activities : [],
         nicheOverrides: s.nicheOverrides && typeof s.nicheOverrides === "object" ? s.nicheOverrides : {},
-        customNiches: Array.isArray(s.customNiches) ? s.customNiches : []
+        customNiches: Array.isArray(s.customNiches) ? s.customNiches : [],
+        campaigns: Array.isArray(s.campaigns) ? s.campaigns : [],
+        charges: Array.isArray(s.charges) ? s.charges : [],
+        billingCfg: Object.assign({}, state.billingCfg, s.billingCfg || {}),
+        brand: Object.assign({ color: "", logo: "", name: "" }, s.brand || {})
       });
+      Object.keys(COLLECTIONS).forEach(k => { state[k] = Array.isArray(s[k]) ? s[k] : []; });
     }
   } catch (e) { /* armazenamento corrompido: começa vazio */ }
   if (!getNiche(state.activeNiche)) state.activeNiche = NICHES[0].id;
@@ -139,6 +171,8 @@ export function deleteAccount(id) {
   state.accounts = state.accounts.filter(a => a.id !== id);
   const acts = state.activities.filter(x => x.account_id === id).map(x => x.id);
   state.activities = state.activities.filter(x => x.account_id !== id);
+  state.charges = state.charges.filter(x => x.account_id !== id);
+  ["students", "appointments", "orders"].forEach(k => { state[k] = state[k].filter(x => x.account_id !== id); });
   save(); sync.deleteAccount(id, acts);
 }
 export function accountActivities(id) {
@@ -189,6 +223,149 @@ export function moveStage(accountId, stage, extra) {
   return a;
 }
 
+
+// ---------- campanhas ----------
+export function nicheCampaigns(nid) { const id = nid || state.activeNiche; return state.campaigns.filter(c => c.niche === id); }
+export function campaignById(id) { return state.campaigns.find(c => c.id === id) || null; }
+export function campaignLeads(id) { return state.accounts.filter(a => a.custom && a.custom._campaign === id); }
+function randomToken() {
+  const b = new Uint8Array(18); (window.crypto || {}).getRandomValues ? crypto.getRandomValues(b) : b.forEach((_, i) => { b[i] = Math.random() * 256 | 0; });
+  return Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+}
+export function upsertCampaign(patch) {
+  let c = patch.id ? campaignById(patch.id) : null;
+  if (c) Object.assign(c, patch, { updated_at: nowIso() });
+  else {
+    c = Object.assign({ id: uid(), niche: state.activeNiche, name: "", channel: "Instagram / Meta Ads", status: "ativa", start_date: todayIso(), end_date: "", budget: 0,
+      token: randomToken(), page: {}, created_at: nowIso(), updated_at: nowIso() }, patch);
+    if (!c.id) c.id = uid();
+    state.campaigns.push(c);
+  }
+  save(); sync.pushCampaign(c); return c;
+}
+export function deleteCampaign(id) { state.campaigns = state.campaigns.filter(c => c.id !== id); save(); sync.deleteCampaign(id); }
+
+/**
+ * Lead vindo de uma página de captura. Sempre com consentimento (a página exige o aceite).
+ * Retorna a conta criada ou null se for duplicado (mesmo telefone ou e-mail no nicho).
+ */
+export function ingestLead(lead) {
+  const camp = lead.campaign_id ? campaignById(lead.campaign_id) : null;
+  const nid = camp ? camp.niche : (lead.niche || state.activeNiche);
+  const ph = onlyDigits(lead.phone).slice(-9), em = String(lead.email || "").trim().toLowerCase();
+  const dup = state.accounts.find(a => a.niche === nid && ((ph.length >= 8 && onlyDigits(a.phone).slice(-9) === ph) || (em && String(a.email || "").toLowerCase() === em)));
+  if (dup) {
+    addActivity({ account_id: dup.id, niche: nid, kind: "note", title: "Novo cadastro pela campanha" + (camp ? " " + camp.name : ""), notes: lead.message || "", done_at: nowIso() });
+    return null;
+  }
+  const custom = { _campaign: camp ? camp.id : null };
+  if (lead.extra_key && lead.extra) custom[lead.extra_key] = lead.extra;
+  if (lead.utm) custom._utm = lead.utm;
+  const a = upsertAccount({ niche: nid, name: String(lead.name || "").slice(0, 120) || "Sem nome", phone: String(lead.phone || "").slice(0, 30), email: em.slice(0, 160),
+    city: String(lead.city || "").slice(0, 80), stage: 1, source: "Campanha: " + (camp ? camp.name : "página de captura"), notes: String(lead.message || "").slice(0, 1000),
+    consent_lgpd: true, consent_at: lead.consent_at || nowIso(), consent_source: "Página de captura" + (camp ? " (" + camp.name + ")" : ""), custom, created_at: lead.created_at || nowIso() });
+  const n = getNiche(nid);
+  const c0 = n && n.cadence[0];
+  ensureTask(a.id, c0 ? c0.title : "Primeiro contato", 0, c0 ? c0.channel : "WhatsApp");
+  return a;
+}
+const INBOX_KEY = "m14_capture_inbox";
+/** Modo local: a página de captura aberta neste mesmo navegador grava aqui. Importa e limpa. */
+export function drainCaptureInbox() {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(INBOX_KEY) || "[]"); } catch (e) { list = []; }
+  if (!Array.isArray(list) || !list.length) return 0;
+  let k = 0;
+  list.forEach(l => { if (l && l.consent && ingestLead(l)) k++; });
+  try { localStorage.removeItem(INBOX_KEY); } catch (e) { /* ignore */ }
+  return k;
+}
+
+// ---------- cobranças ----------
+export function chargeById(id) { return state.charges.find(c => c.id === id) || null; }
+export function nicheCharges(nid) { const id = nid || state.activeNiche; return state.charges.filter(c => c.niche === id); }
+export function accountCharges(accountId) { return state.charges.filter(c => c.account_id === accountId).sort((a, b) => String(a.due_date).localeCompare(String(b.due_date))); }
+/** Situação calculada: paga, cancelada, vencida (aberta e com vencimento passado) ou aberta. */
+export function chargeStatus(c) {
+  if (c.status === "paga" || c.status === "cancelada") return c.status;
+  return String(c.due_date || "9") < todayIso() ? "vencida" : "aberta";
+}
+export function upsertCharge(patch) {
+  let c = patch.id ? chargeById(patch.id) : null;
+  if (c) Object.assign(c, patch, { updated_at: nowIso() });
+  else {
+    c = Object.assign({ id: uid(), niche: state.activeNiche, account_id: null, series_id: null, installment: null, installments: null, description: "", amount: 0,
+      due_date: todayIso(), status: "aberta", method: "pix", payment_url: "", provider: "manual", provider_id: "", paid_at: null, paid_amount: null,
+      nfse_number: "", reminders: [], notes: "", created_at: nowIso(), updated_at: nowIso() }, patch);
+    if (!c.id) c.id = uid();
+    state.charges.push(c);
+  }
+  save(); sync.pushCharge(c);
+  if (["status", "paid_amount", "paid_at", "nfse_number"].some(k => k in patch)) afterChargeChange(c);
+  return c;
+}
+export function deleteCharge(id) { state.charges = state.charges.filter(c => c.id !== id); save(); sync.deleteCharge(id); }
+/** Cria N parcelas mensais (mensalidade). dueDay 1..28; firstMonth "AAAA-MM". */
+export function createSeries(o) {
+  const series = uid(); const out = [];
+  const [y0, m0] = String(o.firstMonth).split("-").map(Number);
+  const day = Math.min(28, Math.max(1, Number(o.dueDay) || 10));
+  for (let i = 0; i < o.count; i++) {
+    const d = new Date(y0, m0 - 1 + i, day);
+    const iso = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    out.push(upsertCharge({ niche: o.niche, account_id: o.account_id, series_id: series, installment: i + 1, installments: o.count, description: o.description,
+      amount: Number(o.amount) || 0, due_date: iso, method: o.method || "pix", payment_url: o.payment_url || "", ...(o.student_id ? { student_id: o.student_id } : {}) }));
+  }
+  return out;
+}
+/** Marca em uso: a da empresa no banco (se houver) ou a salva neste navegador. */
+export function currentBrand() {
+  const t = sync.user && sync.orgTheme ? sync.orgTheme : state.brand;
+  return { color: (t && t.color) || "", logo: (t && t.logo) || "", name: (t && t.name) || (sync.user && sync.orgName) || "" };
+}
+export function setLocalBrand(patch) { state.brand = Object.assign({ color: "", logo: "", name: "" }, state.brand, patch); save(); }
+export function setBillingCfg(patch) { state.billingCfg = Object.assign({}, state.billingCfg, patch); save(); }
+
+// ---------- operação: coleções genéricas ----------
+export function items(name) { return state[name] || []; }
+export function itemById(name, id) { return (state[name] || []).find(x => x.id === id) || null; }
+/** Cria ou atualiza um registro de uma coleção de operação e sincroniza. */
+export function putItem(name, patch, defaults) {
+  let x = patch.id ? itemById(name, patch.id) : null;
+  if (x) Object.assign(x, patch, { updated_at: nowIso() });
+  else {
+    x = Object.assign({ id: uid(), created_at: nowIso(), updated_at: nowIso() }, defaults || {}, patch);
+    if (!x.id) x.id = uid();
+    state[name].push(x);
+  }
+  save(); sync.pushItem(name, x);
+  return x;
+}
+export function delItem(name, id) {
+  state[name] = state[name].filter(x => x.id !== id);
+  save(); sync.deleteItem(name, id);
+}
+
+// ---------- cobrança paga → financeiro, pedido e fiscal (espelha os gatilhos do banco; mesmo id da cobrança) ----------
+/** Chamar depois de mudar status/valor/NFS-e de uma cobrança. Idempotente. */
+export function afterChargeChange(c) {
+  if (!c) return;
+  const fe = itemById("finEntries", c.id);
+  if (c.status === "paga") {
+    const due = String(c.due_date || todayIso());
+    putItem("finEntries", { id: c.id, kind: "receita", charge_id: c.id, account_id: c.account_id, description: String(c.description || "Recebimento").slice(0, 200),
+      amount: Number(c.paid_amount ?? c.amount) || 0, competence: due.slice(0, 7) + "-01", due_date: due, paid_at: String(c.paid_at || todayIso()).slice(0, 10), status: "pago" });
+    state.orders.filter(o => o.charge_id === c.id && o.status === "aberto").forEach(o => putItem("orders", { id: o.id, status: "pago" }));
+  } else if (fe && fe.status !== "cancelado") {
+    putItem("finEntries", { id: fe.id, status: "cancelado" });
+    state.orders.filter(o => o.charge_id === c.id && o.status === "pago").forEach(o => putItem("orders", { id: o.id, status: "aberto" }));
+  }
+  if (c.nfse_number) {
+    putItem("fiscalDocs", { id: c.id, kind: "nfse", status: "emitida", number: c.nfse_number, account_id: c.account_id, charge_id: c.id,
+      amount: Number(c.paid_amount ?? c.amount) || 0, issued_at: (itemById("fiscalDocs", c.id) || {}).issued_at || nowIso(), provider: "manual" });
+  }
+}
+
 // ---------- backup ----------
 const SECRET_RE = /(api_?key|gemini|supabase_?key|anon_?key|service_?role|access_?token|refresh_?token|secret|password|senha)/i;
 export function exportBackup() {
@@ -206,6 +383,11 @@ export function importBackup(obj, mode) {
     const aids = new Set(state.activities.map(a => a.id));
     (obj.activities || []).forEach(a => { if (!aids.has(a.id)) state.activities.push(a); });
   }
+  ["campaigns", "charges"].concat(Object.keys(COLLECTIONS)).forEach(k => {
+    if (!Array.isArray(obj[k])) return;
+    if (mode === "replace") state[k] = obj[k];
+    else { const ids = new Set(state[k].map(x => x.id)); obj[k].forEach(x => { if (!ids.has(x.id)) state[k].push(x); }); }
+  });
   if (obj.nicheOverrides) state.nicheOverrides = Object.assign({}, state.nicheOverrides, obj.nicheOverrides);
   if (Array.isArray(obj.customNiches)) {
     const ids = new Set(state.customNiches.map(n => n.id));
@@ -217,8 +399,13 @@ export function importBackup(obj, mode) {
 // ---------- Supabase (opcional) ----------
 const ACC_COLS = ["id", "niche", "name", "legal_name", "cnpj", "cnae", "segment", "city", "uf", "address", "phone", "email", "website", "instagram",
   "contact_name", "contact_role", "stage", "qty", "unit_value", "competitor", "source", "tags", "notes", "custom", "lost_reason",
-  "consent_lgpd", "consent_at", "consent_source", "birth_date", "won_at", "lost_at", "last_touch_at", "created_at", "updated_at"];
+  "consent_lgpd", "consent_at", "consent_source", "whatsapp_optin", "whatsapp_optin_at", "whatsapp_optin_source", "birth_date", "won_at", "lost_at", "last_touch_at", "created_at", "updated_at"];
 const ACT_COLS = ["id", "account_id", "niche", "kind", "title", "due_date", "done_at", "channel", "notes", "created_at"];
+const CAMP_COLS = ["id", "niche", "name", "channel", "status", "start_date", "end_date", "budget", "token", "page", "created_at", "updated_at"];
+const CHG_COLS = ["id", "niche", "account_id", "series_id", "installment", "installments", "description", "amount", "due_date", "status", "method", "payment_url",
+  "provider", "provider_id", "paid_at", "paid_amount", "nfse_number", "reminders", "notes", "student_id", "created_at", "updated_at"];
+/** Tabelas da migração 02 podem ainda não existir no banco: nesse caso seguimos sem elas. */
+function missingTable(err) { return err && (err.code === "42P01" || err.code === "PGRST205" || /does not exist|Could not find the table/i.test(err.message || "")); }
 function pick(o, cols) {
   const r = {}; cols.forEach(c => { if (o[c] !== undefined) r[c] = o[c] === "" && /(_at|_date)$/.test(c) ? null : o[c]; }); return r;
 }
@@ -236,6 +423,7 @@ export const sync = {
     if (/service_role/i.test(c.key) || /^sb_secret_/i.test(c.key)) throw new Error("Use a chave pública (anon/publishable), nunca a service_role/secret.");
     const mod = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
     this.client = mod.createClient(c.url, c.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: "m14-crm-auth" } });
+    this.client.auth.onAuthStateChange(ev => { if (ev === "PASSWORD_RECOVERY") { this.recovery = true; this.emit("recovery"); } });
     return this.client;
   },
   async restore() {
@@ -256,12 +444,49 @@ export const sync = {
   },
   async signUp(email, password) {
     const cl = await this.getClient(); if (!cl) throw new Error("Configure a URL e a chave do Supabase.");
+    if (String(password || "").length < 8) throw new Error("Use uma senha com pelo menos 8 caracteres.");
     const { data, error } = await cl.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } });
     if (error) throw error; return data;
   },
+  /** E-mail com link para criar senha nova. O endereço do app precisa estar em Authentication > URL Configuration > Redirect URLs. */
+  async resetPassword(email) {
+    const cl = await this.getClient(); if (!cl) throw new Error("Configure a URL e a chave do Supabase.");
+    const { error } = await cl.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    if (error) throw error;
+  },
+  async updatePassword(password) {
+    const cl = await this.getClient(); if (!cl) throw new Error("Sem conexão com o banco.");
+    if (String(password || "").length < 8) throw new Error("Use uma senha com pelo menos 8 caracteres.");
+    const { error } = await cl.auth.updateUser({ password });
+    if (error) throw error; this.recovery = false;
+  },
+  /** Chamada genérica a uma função do banco (RPC). Lança erro com a mensagem do banco. */
+  async rpc(name, args) {
+    const cl = await this.getClient(); if (!cl || !this.user) throw new Error("Entre no banco primeiro.");
+    const r = await cl.rpc(name, args || {});
+    if (r.error) throw r.error;
+    return r.data;
+  },
+  async table(fn) {
+    const cl = await this.getClient(); if (!cl || !this.user) throw new Error("Entre no banco primeiro.");
+    const r = await fn(cl);
+    if (r.error) throw r.error;
+    return r.data;
+  },
+  // equipe e convites (migração 08)
+  orgMembers() { return this.rpc("m14_org_members"); },
+  setMemberRole(userId, role) { return this.rpc("m14_set_member_role", { p_user: userId, p_role: role }); },
+  removeMember(userId) { return this.rpc("m14_remove_member", { p_user: userId }); },
+  listInvites() { return this.table(cl => cl.from("m14_invites").select("id,email,role,staff_id,expires_at,accepted_at,created_at").is("accepted_at", null).order("created_at", { ascending: false })); },
+  createInvite(email, role, staffId) { return this.table(cl => cl.from("m14_invites").insert({ email, role, staff_id: staffId || null }).select("id,email,role").single()); },
+  deleteInvite(id) { return this.table(cl => cl.from("m14_invites").delete().eq("id", id)); },
+  setOrgTheme(theme) { return this.rpc("m14_set_org_theme", { p_theme: theme }).then(() => { this.orgTheme = theme; }); },
+  platformCreateOrg(o) { return this.rpc("m14_platform_create_org", { p_name: o.name, p_slug: o.slug, p_niche: o.niche, p_owner_email: o.email, p_theme: o.theme || {}, p_plan: o.plan || "piloto", p_fee: o.fee ?? null }); },
+  platformUpdateOrg(id, patch) { return this.rpc("m14_platform_update_org", { p_org: id, p_patch: patch }); },
+  platformInvite(id, email, role) { return this.rpc("m14_platform_invite", { p_org: id, p_email: email, p_role: role || "owner" }); },
   async signOut() {
     const cl = await this.getClient(); if (cl) await cl.auth.signOut();
-    this.user = null; this.emit("login");
+    this.user = null; this.role = ""; this.platformAdmin = false; this.orgTheme = null; this.orgName = ""; this.emit("login");
   },
   /** Baixa tudo do usuário. Se o banco estiver vazio e houver dados locais, mantém os locais (o usuário pode enviar com pushAll). */
   async pull() {
@@ -274,10 +499,17 @@ export const sync = {
     ]);
     const err = acc.error || act.error || nc.error;
     if (err) { this.emit("erro", err.message); return; }
+    const [cp, ch] = await Promise.all([cl.from("m14_campaigns").select("*"), cl.from("m14_charges").select("*")]);
+    this.v2 = !missingTable(cp.error) && !missingTable(ch.error);
+    if (this.v2 && !cp.error && !ch.error && (cp.data.length || ch.data.length)) {
+      state.campaigns = cp.data.map(r => { delete r.user_id; r.page = r.page || {}; return r; });
+      state.charges = ch.data.map(r => { delete r.user_id; r.reminders = r.reminders || []; r.amount = Number(r.amount) || 0; return r; });
+    }
     if (acc.data.length || act.data.length) {
       state.accounts = acc.data.map(r => { delete r.user_id; r.custom = r.custom || {}; return r; });
       state.activities = act.data.map(r => { delete r.user_id; return r; });
     }
+    await this.pullOps(cl);
     (nc.data || []).forEach(r => {
       if (r.is_custom) { const i = state.customNiches.findIndex(n => n.id === r.niche_id); if (i >= 0) state.customNiches[i] = r.config; else state.customNiches.push(r.config); }
       else state.nicheOverrides[r.niche_id] = r.config;
@@ -285,11 +517,72 @@ export const sync = {
     saveNow();
     this.emit("online");
   },
+  /** Tabelas de operação (migrações 04/06). Se não existirem no banco, o app segue só local para elas. */
+  async pullOps(cl) {
+    await this.pullRole(cl);
+    const names = Object.keys(COLLECTIONS);
+    const res = await Promise.all(names.map(k => cl.from(COLLECTIONS[k].table).select("*")));
+    const items = await cl.from("m14_order_items").select("*");
+    this.v3 = !res.some((r, i) => !COLLECTIONS[names[i]].v4 && missingTable(r.error));
+    this.v4 = !res.some((r, i) => COLLECTIONS[names[i]].v4 && missingTable(r.error));
+    if (!this.v3) return;
+    const any = res.some(r => !r.error && r.data.length);
+    if (!any) return;   // banco vazio: mantém os dados locais (Enviar tudo os sobe)
+    names.forEach((k, i) => {
+      if (res[i].error) return;
+      state[k] = res[i].data.map(r => { delete r.user_id; delete r.org_id; ["price", "cost", "amount", "total", "stock", "weekly_hours"].forEach(f => { if (r[f] != null) r[f] = Number(r[f]); }); return r; });
+    });
+    if (!items.error) {
+      const by = {}; items.data.forEach(it => { (by[it.order_id] = by[it.order_id] || []).push({ id: it.id, product_id: it.product_id, description: it.description, qty: Number(it.qty), unit_price: Number(it.unit_price) }); });
+      state.orders.forEach(o => { o.items = by[o.id] || []; });
+    }
+  },
+  /** Papel do usuário na empresa (owner/admin/member/professor) e se é administrador da plataforma (Hub M14). */
+  async pullRole(cl) {
+    this.role = ""; this.platformAdmin = false; this.orgTheme = null; this.orgName = ""; this.invitesAccepted = 0;
+    try {
+      const acc = await cl.rpc("m14_accept_invites");            // convites pendentes para o e-mail confirmado deste login
+      if (!acc.error && acc.data) this.invitesAccepted = Number(acc.data.accepted) || 0;
+      const me = await cl.from("m14_members").select("org_id,role").eq("user_id", this.user.id);
+      if (!me.error && me.data && me.data.length) { this.role = me.data[0].role; this.orgId = me.data[0].org_id; }
+      if (this.orgId) {
+        const o = await cl.from("m14_orgs").select("name,theme").eq("id", this.orgId).maybeSingle();
+        if (!o.error && o.data) { this.orgTheme = o.data.theme || {}; this.orgName = o.data.name || ""; }
+      }
+      const pa = await cl.rpc("m14_is_platform_admin");
+      this.platformAdmin = !pa.error && pa.data === true;
+    } catch (e) { /* banco antigo sem multiempresa: segue sem papel */ }
+  },
+  /** Visão consolidada de todas as empresas (só administrador da plataforma; o banco recusa os demais). */
+  async platformOverview() {
+    const cl = await this.getClient(); if (!cl || !this.user) throw new Error("Entre no Supabase primeiro.");
+    const r = await cl.rpc("m14_platform_overview");
+    if (r.error) throw r.error;
+    return r.data || [];
+  },
+  rowFor(name, x) {
+    const C = COLLECTIONS[name]; let cols = C.cols;
+    if (this.v4 === false && C.v4cols) cols = cols.filter(c => !C.v4cols.includes(c));
+    return pick(x, cols);
+  },
   async pushAll() {
     const cl = await this.getClient(); if (!cl || !this.user) throw new Error("Entre no Supabase primeiro.");
     this.emit("sincronizando");
     if (state.accounts.length) { const r = await cl.from("m14_accounts").upsert(state.accounts.map(a => pick(a, ACC_COLS))); if (r.error) { this.emit("erro", r.error.message); throw r.error; } }
     if (state.activities.length) { const r = await cl.from("m14_activities").upsert(state.activities.map(a => pick(a, ACT_COLS))); if (r.error) { this.emit("erro", r.error.message); throw r.error; } }
+    if (this.v2 !== false) {
+      if (state.campaigns.length) { const r = await cl.from("m14_campaigns").upsert(state.campaigns.map(a => pick(a, CAMP_COLS))); if (r.error && !missingTable(r.error)) { this.emit("erro", r.error.message); throw r.error; } }
+      if (state.charges.length) { const r = await cl.from("m14_charges").upsert(state.charges.map(a => pick(a, CHG_COLS))); if (r.error && !missingTable(r.error)) { this.emit("erro", r.error.message); throw r.error; } }
+    }
+    if (this.v3 !== false) {
+      for (const k of Object.keys(COLLECTIONS)) {
+        const C = COLLECTIONS[k];
+        if (!state[k].length || (C.v4 && this.v4 === false)) continue;
+        const r = await cl.from(C.table).upsert(state[k].map(x => this.rowFor(k, x)), C.conflict ? { onConflict: C.conflict } : undefined);
+        if (r.error) { if (missingTable(r.error)) { if (C.v4) { this.v4 = false; continue; } this.v3 = false; break; } this.emit("erro", r.error.message); throw r.error; }
+        if (k === "orders") for (const o of state.orders) await this.pushOrderItems(cl, o);
+      }
+    }
     for (const id of Object.keys(state.nicheOverrides)) await this.pushNiche(id);
     for (const n of state.customNiches) await this.pushNiche(n.id);
     this.emit("online");
@@ -307,7 +600,37 @@ export const sync = {
     const custom = state.customNiches.find(n => n.id === id);
     const config = custom || state.nicheOverrides[id];
     if (!config) return this.run(cl => cl.from("m14_niche_configs").delete().eq("niche_id", id));
-    return this.run(cl => cl.from("m14_niche_configs").upsert({ niche_id: id, is_custom: !!custom, config }, { onConflict: "user_id,niche_id" }));
+    // Banco M14 Plataforma (multiempresa): config única por empresa (org_id,niche_id; org_id vem do gatilho).
+    // Banco antigo (um usuário): (user_id,niche_id). Tenta o novo e cai no antigo se a restrição não existir (42P10).
+    const row = { niche_id: id, is_custom: !!custom, config };
+    return this.run(async cl => {
+      const r = await cl.from("m14_niche_configs").upsert(row, { onConflict: "org_id,niche_id" });
+      if (r.error && (r.error.code === "42P10" || /org_id/.test(r.error.message || ""))) return cl.from("m14_niche_configs").upsert(row, { onConflict: "user_id,niche_id" });
+      return r;
+    });
   },
-  deleteNiche(id) { return this.run(cl => cl.from("m14_niche_configs").delete().eq("niche_id", id)); }
+  deleteNiche(id) { return this.run(cl => cl.from("m14_niche_configs").delete().eq("niche_id", id)); },
+  runV2(fn) { if (this.v2 === false) return; return this.run(fn); },
+  pushCampaign(c) { return this.runV2(cl => cl.from("m14_campaigns").upsert(pick(c, CAMP_COLS))); },
+  deleteCampaign(id) { return this.runV2(cl => cl.from("m14_campaigns").delete().eq("id", id)); },
+  pushCharge(c) { return this.runV2(cl => cl.from("m14_charges").upsert(pick(c, CHG_COLS))); },
+  deleteCharge(id) { return this.runV2(cl => cl.from("m14_charges").delete().eq("id", id)); },
+  async pushOrderItems(cl, o) {
+    const list = (o.items || []).map(it => pick(Object.assign({ order_id: o.id }, it), ITEM_COLS));
+    const keep = list.map(x => x.id);
+    let r = await cl.from("m14_order_items").delete().eq("order_id", o.id).not("id", "in", "(" + (keep.length ? keep.join(",") : "00000000-0000-0000-0000-000000000000") + ")");
+    if (r.error) return r;
+    if (list.length) r = await cl.from("m14_order_items").upsert(list);
+    return r;
+  },
+  pushItem(name, x) {
+    if (this.v3 === false) return;
+    const C = COLLECTIONS[name]; if (!C || (C.v4 && this.v4 === false)) return;
+    return this.run(async cl => {
+      const r = await cl.from(C.table).upsert(this.rowFor(name, x), C.conflict ? { onConflict: C.conflict } : undefined);
+      if (r.error || name !== "orders") return r;
+      return this.pushOrderItems(cl, x);
+    });
+  },
+  deleteItem(name, id) { if (this.v3 === false) return; const C = COLLECTIONS[name]; if (C && !(C.v4 && this.v4 === false)) return this.run(cl => cl.from(C.table).delete().eq("id", id)); }
 };
