@@ -3,8 +3,13 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Base da Receita"]
+    types: [completed]
+    branches: [main]
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 concurrency:
@@ -25,6 +30,17 @@ jobs:
           mkdir -p _site
           cp -r index.html captura.html agendar.html manifest.webmanifest sw.js css js icons supabase scripts _site/
           touch _site/.nojekyll
+      - name: Base da Receita (última gerada no main; sem ela o site funciona, só não acha CNPJ pela base)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow base_receita.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty' || true)
+          if [ -n "$RUN" ]; then
+            mkdir -p _site/data/receita
+            gh run download "$RUN" --repo "$GITHUB_REPOSITORY" -n base-receita -D _site/data/receita && ls -la _site/data/receita || echo "Base da Receita indisponível"
+          else
+            echo "Ainda não há base da Receita gerada no main"
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

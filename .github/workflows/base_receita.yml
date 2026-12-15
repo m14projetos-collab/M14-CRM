@@ -1,0 +1,47 @@
+name: Base da Receita
+# Gera a base de CNPJ (dados abertos oficiais da Receita Federal) usada para achar o CNPJ dos leads
+# automaticamente. Roda todo mês; o deploy do site publica o resultado em data/receita/.
+on:
+  schedule:
+    - cron: "0 9 22 * *"
+  workflow_dispatch:
+    inputs:
+      uf:
+        description: "UFs separadas por espaço"
+        default: "RJ"
+  push:
+    paths:
+      - scripts/base_receita.py
+      - .github/workflows/base_receita.yml
+permissions:
+  contents: read
+concurrency:
+  group: base-receita
+  cancel-in-progress: true
+jobs:
+  gerar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Testar acesso à Receita
+        continue-on-error: true
+        run: |
+          for u in https://arquivos.receitafederal.gov.br/ https://dadosabertos.rfb.gov.br/CNPJ/ https://www.gov.br/receitafederal/dados; do
+            curl -sS -m 120 -o /dev/null -w "$u -> %{http_code} em %{time_total}s\n" "$u" || echo "$u -> falhou"
+          done
+          curl -sS -m 120 -X PROPFIND -H "Depth: 1" -u "YggdBLfdninEJX9:" https://arquivos.receitafederal.gov.br/public.php/webdav/ | head -c 600 || true
+      - name: Gerar base (baixa, filtra e apaga um arquivo por vez)
+        env:
+          UFS: ${{ github.event.inputs.uf || 'RJ' }}
+        run: |
+          UFS_OK=$(echo "$UFS" | tr -cd 'A-Za-z ' )
+          python3 scripts/base_receita.py --uf $UFS_OK --saida data/receita
+      - uses: actions/upload-artifact@v4
+        with:
+          name: base-receita
+          path: data/receita
+          retention-days: 90

@@ -68,6 +68,7 @@ js/agentes.js         Agentes por regras (sem IA paga): Assistente Pessoal (lê 
 js/agenda_cal.js      Agenda Dia / Semana / Mês / Lista (sessionStorage m14_ag_view, m14_ag_date, m14_ag_filter; resumo do período, filtros Tudo/A fazer/Visitas/Feitos, cartões por tipo): tarefas abertas, atividades feitas e atendimentos
 js/contato.js         contato em 1 clique: WhatsApp, ligar, e-mail (Gmail ou Outlook em nova aba, ou app do aparelho; m14_email_provider), site, Google Maps (rota) e Waze
 js/cnpj_lote.js       "Achar CNPJs" na Carteira: confere na BrasilAPI (cidade + bairro ou nome + ATIVA, regra da Captação); só preenche campos vazios de quem confere; o resto fica intacto e vai para o relatório; registro em m14_cnpj_lote_<nicho>
+js/cnpj_auto.js       CNPJ automático: base da Receita por município (data/receita/<UF>/<municipio>.json, gerada todo mês por scripts/base_receita.py no workflow "Base da Receita" e publicada pelo deploy) → casamento por telefone, nome sem palavras genéricas e rua+número/bairro (empate não escolhe sozinho) → conferência na BrasilAPI (cidade, bairro ou nome e ATIVA). Captar leads roda sozinho depois de captar (m14_cnpj_auto_<nicho>) e tem "Achar e conferir todos"; a Carteira (cnpj_lote) usa a mesma base. Só grava o que a Receita confirma; o resto fica com cnpj_busca.status (nao_encontrado, ambiguo, nao_confere, erro, sem_base)
 js/sigilo.js          campos `private: true` e nichos `confidential`: fora de exportação, relatórios, captura pública e IA
 js/ops-ui.js          peças comuns das telas de operação (escolher cliente, wa.me, moeda)
 js/studio.js          Estúdio de nichos · js/agent.js assistente (Gemini, chave só na aba) · js/ui.js utilidades
@@ -159,6 +160,7 @@ node tests/e2e/nichos_operacao.cjs      # Resolve Lá: assinatura R$ 59,90 confi
 node tests/e2e/rota_abas.cjs            # Rota em abas: agenda por dia, remarcar, feito, histórico por período/tipo, CSV, celular
 node tests/e2e/automacoes.cjs           # sino: 4 regras, sem repetir, marcar lido, abrir ficha, prazos/fuso, desligar, banco simulado chama o servidor, celular
 node tests/e2e/agentes_agenda.cjs       # Assistente Pessoal, fila de aprovação/auditoria/dedupe, SDR/Qualificador/Agendador/Pós-venda, Agenda Dia/Semana/Mês/Lista, Gmail/Maps/Waze, Achar CNPJs (BrasilAPI simulada), celular
+node tests/e2e/cnpj_auto.cjs           # CNPJ automático: casamento com a base (nome+rua+número, telefone, empate, genérico), conferência na Receita, escolher no empate, Achar e conferir todos, Carteira, celular
 node tests/e2e/modernizacao.cjs         # tema claro/escuro/sistema, menu recolhível, Início com período, Carteira por abas, busca por telefone
 node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
 ```
@@ -179,6 +181,7 @@ node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqu
 | Automações (migração 09): avisos de follow-up vencido, negócio parado, sem próxima ação, recompra, com prazos e fuso por empresa | Banco testado no PostgreSQL local (36); tela testada no navegador (31). Em 15/12/2026, com autorização do Michel, migração 09 e pg_cron (job `m14-automacoes`, a cada 30 min) aplicados no projeto Supabase CRM test Swile (yjomvwnxqinbmoqyeyre, só tabelas m14_). 1ª execução ok (0 avisos: a empresa ainda não tem contas no banco) |
 | Etapa 6 (15/12/2026): nicho Resolve Lá (assinatura + OS), OS também em Reparos, CMV (Restaurantes), honorários e sigilo (Advocacia), sigilo (Clínicas) | Modo local, testado no navegador (50). Sem migração: OS e assinatura ficam em `m14_accounts.custom`. **Fotos só no aparelho** (precisa do Supabase Storage). Cobertura da assinatura é o que o usuário marcar; o contrato define o que cobre |
 | Etapa 7 (15/12/2026): Agentes por regras com fila de aprovação e auditoria, Agenda Dia/Semana/Mês, contato em 1 clique (Gmail, Maps, Waze), Achar CNPJs | Modo local, testado no navegador (73) com BrasilAPI simulada. Fila, auditoria e registro de CNPJ ficam no aparelho (ainda sem tabela no banco). Agentes não usam IA; a sugestão de CNPJ por IA só roda com a chave do usuário e é sempre conferida na Receita |
+| CNPJ automático na Captar leads e na Carteira (base da Receita mensal + BrasilAPI) | Testado no navegador com base e BrasilAPI simuladas (31). Testes que contam consultas à Receita desligam com m14_cnpj_auto_<nicho> {on:false}. A base depende do GitHub conseguir baixar os dados abertos da Receita |
 | App usa org do usuário sem seletor de empresa | Limitação: um login = uma empresa |
 
 ## 8. Backlog priorizado
