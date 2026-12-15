@@ -55,8 +55,8 @@ export function renderProdutos(el, ctx) {
   $("#prNewP", el).onclick = () => productModal(null, ctx);
   $("#prNewO", el).onclick = () => orderModal(null, {}, ctx);
   $$("[data-pt]", el).forEach(b => b.onclick = () => { tab = b.dataset.pt; ctx.render(); });
-  const rv = $("#rvBox", el); if (rv) renderCalculadora(rv, prods.filter(p => p.active !== false));
-  const sd = $("#prSeed", el); if (sd) sd.onclick = () => { const k = seedNicheProducts(n); toast(k ? k + (k === 1 ? " item adicionado" : " itens adicionados") + " sem preço." : "Catálogo já carregado: nada duplicado."); ctx.render(); };
+  const rv = $("#rvBox", el); if (rv) renderCalculadora(rv, prods.filter(p => p.active !== false), n);
+  const sd = $("#prSeed", el); if (sd) sd.onclick = () => { const k = seedNicheProducts(n); toast(k ? k + (k === 1 ? " item adicionado" : " itens adicionados") + (n.productCatalog && n.productCatalog.some(c=>c.price)?" com o preço informado.":" sem preço.") : "Catálogo já carregado: nada duplicado."); ctx.render(); };
   $$("[data-of]", el).forEach(b => b.onclick = () => { oflt = b.dataset.of; ctx.render(); });
   $$("[data-pe]", el).forEach(b => b.onclick = () => productModal(b.dataset.pe, ctx));
   $$("[data-oe]", el).forEach(b => b.onclick = e => { e.preventDefault(); orderModal(b.dataset.oe, {}, ctx); });

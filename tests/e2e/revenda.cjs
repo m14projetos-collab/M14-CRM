@@ -1,4 +1,4 @@
-// Teste de navegador da etapa 3: catálogo da Bamba sem preço e sem duplicar, Calculadora de revenda (fórmulas e validações),
+// Teste de navegador da etapa 3: catálogo da Bamba (R$ 5,34 por lata, informado pelo Michel) sem duplicar, bonificação e ganho do cliente, Calculadora de revenda (fórmulas e validações),
 // proposta versionada (cópia congelada: mudar o preço do catálogo não altera a versão salva; custo interno não aparece).
 // Modo local. Rode: node tests/e2e/revenda.cjs   (SHOTS=pasta das prévias)
 const { chromium } = require("playwright");
@@ -30,21 +30,28 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   await page.evaluate(({ accounts }) => { localStorage.setItem("m14_crm_v1", JSON.stringify({ activeNiche: "bamba", profile: { name: "Michel Alessandro", company: "Representante Bamba", phone: "" }, accounts, activities: [] })); }, { accounts });
   await page.reload(); await page.waitForTimeout(300);
 
-  // 1. catálogo do nicho: sem preço, sem duplicar
+  // 1. catálogo do nicho: R$ 5,34 (informado pelo Michel), sem custo inventado, sem duplicar
   await go("produtos"); await page.click('[data-pt="catalogo"]'); await page.waitForTimeout(120);
   await page.click("#prSeed"); await page.waitForTimeout(150);
   let ps = await prods();
   ok(ps.length === 3, "carregar catálogo cria os 3 sabores (Guaraná, Cola, Açaí)");
-  ok(ps.every(p => p.price == null && p.cost == null), "nenhum preço inventado: preço e custo vazios");
-  ok((await page.locator(".tag.warn", { hasText: "pendente" }).count()) === 3, "tabela marca preço pendente");
-  ok((await page.locator(".notice").first().textContent()).includes("a Bamba ainda não enviou"), "aviso de tabela da Bamba pendente");
+  ok(ps.every(p => p.price === 5.34), "os 3 sabores entram com o preço ao ponto R$ 5,34 informado");
+  ok(ps.every(p => p.cost == null), "custo da Bamba não inventado: continua vazio");
+  ok((await page.locator(".tag.warn", { hasText: "pendente" }).count()) === 0, "nenhum item pendente de preço");
+  ok((await page.locator(".tbl td.num", { hasText: "R$ 5,34" }).count()) === 3, "tabela mostra R$ 5,34 nos 3 sabores");
   await page.click("#prSeed"); await page.waitForTimeout(150);
   ok((await prods()).length === 3, "carregar de novo não duplica");
-  await page.screenshot({ path: SHOTS + "01_catalogo_pendente.png" });
+  await page.screenshot({ path: SHOTS + "01_catalogo_preco.png" });
+  // item sem preço (ex.: criado antes) é completado ao carregar o catálogo, mas preço digitado nunca é sobrescrito
+  await page.evaluate(() => { const P = window.M14.state.products; P.find(p => p.sku === "BAMBA-COL-269").price = null; P.find(p => p.sku === "BAMBA-ACA-269").price = 6; });
+  await page.click("#prSeed"); await page.waitForTimeout(150);
+  ps = await prods();
+  ok(ps.find(p => p.sku === "BAMBA-COL-269").price === 5.34 && ps.find(p => p.sku === "BAMBA-ACA-269").price === 6 && ps.length === 3, "carregar de novo completa só o preço vazio e não sobrescreve o que foi digitado (R$ 6,00)");
+  await page.evaluate(() => { window.M14.state.products.find(p => p.sku === "BAMBA-ACA-269").price = 5.34; });
 
   // 2. calculadora
   await page.click('[data-pt="revenda"]'); await page.waitForTimeout(120);
-  ok((await page.locator('#rvProd option[disabled]').count()) === 3, "itens sem preço não podem ser usados como custo");
+  ok((await page.locator('#rvProd option[disabled]').count()) === 0, "com preço no catálogo, os 3 itens podem ser usados na calculadora");
   await page.fill("#rvCost", "5"); await page.fill("#rvVal", "100"); await page.fill("#rvQty", "100"); await page.waitForTimeout(80);
   ok(await txt("#rvPrice") === "R$ 10,00", "custo R$ 5 + markup 100% = venda R$ 10,00");
   ok(await txt("#rvProfit") === "R$ 5,00", "lucro R$ 5,00");
@@ -81,6 +88,10 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   ok(await page.locator("#ppSave").isVisible(), "painel abre a proposta com formulário da versão 1");
   await page.selectOption("#ppAdd", gua.id); await page.waitForTimeout(80);
   const cola = (await prods()).find(p => p.sku === "BAMBA-COL-269");
+  await page.evaluate(id => { window.M14.state.products.find(x => x.id === id).price = null; }, cola.id);
+  await page.keyboard.press("Escape"); await go("hoje"); await go("pipeline"); await page.click('.kcard[data-id="c1"] .n'); await page.waitForTimeout(150);
+  await page.click("#dpProp"); await page.waitForTimeout(150);
+  await page.selectOption("#ppAdd", gua.id); await page.waitForTimeout(80);
   await page.selectOption("#ppAdd", cola.id); await page.waitForTimeout(80);
   ok((await page.locator(".modal .notice").textContent()).includes("Preço pendente"), "item sem preço avisa que é pendente");
   await page.click("#ppSave"); await page.waitForTimeout(80);
@@ -123,6 +134,54 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   await page.screenshot({ path: SHOTS + "04_proposta_versoes.png" });
   await page.click("#ppWa"); await page.waitForTimeout(150);
   ok(await page.evaluate(() => window.M14.state.activities.some(x => x.account_id === "c1" && x.kind === "whatsapp")), "WhatsApp só abre com clique e registra o contato");
+
+  // 5b. bonificação e ganho do cliente (calculadora): 96 latas pagas + 1 pack (6) grátis, preço R$ 5,34
+  await page.keyboard.press("Escape"); await page.waitForTimeout(80);
+  await go("hoje"); await go("produtos"); await page.click('[data-pt="revenda"]'); await page.waitForTimeout(150);
+  ok((await page.inputValue("#rbUnit")) === "5.34" && (await page.inputValue("#rbRetail")) === "9.15", "calculadora traz R$ 5,34 do catálogo e o varejo de referência R$ 9,15 (54,90 ÷ 6)");
+  await page.fill("#rbPaid", "96"); await page.click("#rbPack"); await page.fill("#rbCost", "3"); await page.waitForTimeout(80);
+  await page.fill("#rbVol", "96"); await page.waitForTimeout(80);
+  ok(await txt("#rbTotal") === "R$ 512,64", "total pago 96 × R$ 5,34 = R$ 512,64");
+  ok((await txt("#rbUnits")).startsWith("102"), "recebe 102 latas (96 pagas + 6 grátis)");
+  ok(await txt("#rbEff") === "R$ 5,03" && await txt("#rbDisc") === "5,9%", "preço efetivo R$ 5,03 por lata e desconto de 5,9% da bonificação");
+  ok((await txt("#rbIntProfit")).includes("R$ 206,64") && await txt("#rbIntNo") === "R$ 224,64", "lucro interno com bonificação R$ 206,64 (sem ela R$ 224,64)");
+  const cell = (i, f) => txt(`tr[data-scen="${i}"] [data-f="${f}"]`);
+  ok(await cell(0, "price") === "R$ 9,90" && await cell(1, "price") === "R$ 10,90" && await cell(2, "price") === "R$ 11,90", "preços sugeridos de venda terminam em ,90 (conservador, provável, otimista)");
+  ok(await cell(1, "unit") === "R$ 5,87" && await cell(1, "pack") === "R$ 35,22" && await cell(1, "month") === "R$ 563,52", "cenário provável: R$ 5,87 por lata, R$ 35,22 por pack de 6, R$ 563,52 no mês");
+  ok(await cell(0, "month") === "R$ 233,76" && await cell(2, "month") === "R$ 989,28", "conservador (50% do volume) R$ 233,76 e otimista (150%) R$ 989,28 no mês");
+  const sc = clean(await page.locator(".scen").textContent());
+  ok(sc.includes("53,9%") && sc.includes("Referência verificada") && sc.includes("R$ 9,15") && sc.includes("R$ 4,12") && sc.includes("promessa de lucro"), "margem 53,9%, referência verificada de varejo R$ 9,15 e aviso de que não é promessa de lucro");
+  await page.fill('[data-sm="1"][data-k="markup"]', "150"); await page.waitForTimeout(80);
+  ok(await cell(1, "price") === "R$ 13,90", "markup do cenário é editável (150% → R$ 13,90)");
+  await page.fill('[data-sm="1"][data-k="markup"]', "90"); await page.waitForTimeout(80);
+  await page.fill("#rbPaid", "0"); await page.waitForTimeout(80);
+  ok((await page.locator("#rbErr").count()) === 1 && !/NaN|Infinity/.test(await page.locator("#view").textContent()), "sem latas pagas: mensagem clara, sem NaN");
+  await page.fill("#rbPaid", "96"); await page.waitForTimeout(80);
+  await page.screenshot({ path: SHOTS + "06_bonificacao_ganho_cliente.png", fullPage: true });
+
+  // 5c. proposta com bonificação e "quanto o cliente ganha"
+  await go("pipeline"); await page.click('.kcard[data-id="c1"] .n'); await page.waitForTimeout(150);
+  await page.click("#dpProp"); await page.waitForTimeout(150); await page.click("#ppNew"); await page.waitForTimeout(80);
+  const aca = (await prods()).find(p => p.sku === "BAMBA-ACA-269");
+  await page.selectOption("#ppAdd", aca.id); await page.waitForTimeout(80);
+  await page.fill('[data-q="0"]', "96"); await page.press('[data-q="0"]', "Tab"); await page.waitForTimeout(60);
+  await page.click('[data-bp="0"]'); await page.waitForTimeout(80);
+  await page.check("#ppCli"); await page.waitForTimeout(80);
+  await page.fill("#ppCVol", "96"); await page.press("#ppCVol", "Tab"); await page.waitForTimeout(80);
+  ok(await txt("#ppTot") === "R$ 512,64", "total da proposta não muda com a bonificação (R$ 512,64)");
+  await page.screenshot({ path: SHOTS + "07_proposta_nova_bonificacao.png" });
+  await page.click("#ppSave"); await page.waitForTimeout(150);
+  const doc = clean(await page.locator(".modal .prop-doc").textContent());
+  ok(doc.includes("+6 grátis") && doc.includes("R$ 5,03") && doc.includes("R$ 512,64"), "proposta mostra +6 grátis, preço efetivo R$ 5,03 e total R$ 512,64");
+  ok(doc.includes("Quanto o cliente ganha") && doc.includes("R$ 10,90") && doc.includes("R$ 35,22") && doc.includes("R$ 563,52") && doc.includes("Referência verificada"), "proposta traz preço sugerido, ganho por lata, por pack e por mês, com a referência verificada");
+  ok(doc.includes("promessa de lucro") && !doc.includes("R$ 3,00") && !doc.includes("206,64"), "aviso de premissa presente e custo/lucro interno do representante ausentes");
+  const accB = await page.evaluate(() => JSON.parse(JSON.stringify(window.M14.state.accounts.find(a => a.id === "c1"))));
+  const pB = accB.custom.propostas[accB.custom.propostas.length - 1];
+  ok(pB.items[0].bonus_qty === 6 && pB.client && pB.client.rows.length === 3 && pB.client.eff === 5.03 && pB.client.vol === 96, "proposta guarda bonificação e cenários congelados (versão)");
+  await page.screenshot({ path: SHOTS + "08_proposta_ganho_cliente.png" });
+  await page.click("#ppCopy"); await page.waitForTimeout(150);
+  const clipB = clean(await page.evaluate(() => navigator.clipboard.readText()));
+  ok(clipB.includes("Bonificação: 6 un. grátis") && clipB.includes("Quanto você pode ganhar") && clipB.includes("R$ 10,90") && !clipB.includes("3,00"), "texto copiado traz bonificação e ganho do cliente, sem custo interno");
 
   // 6. celular
   await page.keyboard.press("Escape"); await page.setViewportSize({ width: 390, height: 844 }); await go("produtos"); await page.click('[data-pt="revenda"]'); await page.waitForTimeout(150);
