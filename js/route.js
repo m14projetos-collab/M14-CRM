@@ -119,6 +119,17 @@ export function mapsLinks(n, ids, mode) {
   return out;
 }
 
+/** Roteirização simples: vizinho mais próximo a partir da sua posição (ou da 1ª parada). Paradas sem coordenada vão para o fim. */
+export function optimizeOrder(ids, from) {
+  const pts = ids.map(id => { const a = accountById(id); const c = (a && a.custom) || {}; return { id, lat: Number(c.lat), lon: Number(c.lon) }; });
+  const has = pts.filter(p => p.lat && p.lon), none = pts.filter(p => !(p.lat && p.lon));
+  if (has.length < 2) return { ids: ids.slice(), withCoords: has.length };
+  const d = (a, b) => { const k = Math.cos((a.lat + b.lat) / 2 * Math.PI / 180); return Math.hypot(a.lat - b.lat, (a.lon - b.lon) * k); };
+  let cur = from && from.lat ? from : has[0]; const left = has.slice(); const out = [];
+  while (left.length) { let bi = 0; left.forEach((p, i) => { if (d(cur, p) < d(cur, left[bi])) bi = i; }); cur = left.splice(bi, 1)[0]; out.push(cur.id); }
+  return { ids: out.concat(none.map(p => p.id)), withCoords: has.length };
+}
+
 // ---------------------------------------------------------------- tela
 function stageTag(a, n) {
   if (a.stage === 0) return `<span class="tag bad">Perdido</span>`;
@@ -196,6 +207,7 @@ export function renderRota(el, ctx) {
         ${plan.ids.length ? `<div class="panel-b" style="padding-bottom:8px"><div class="row" style="gap:8px">
             <div class="seg" aria-label="Como vai se deslocar">${[["walking", "A pé"], ["driving", "Carro"], ["bicycling", "Bike"]].map(([k, l]) => `<button class="${(state.routeMode || "walking") === k ? "on" : ""}" data-mode="${k}">${l}</button>`).join("")}</div>
             ${links.map(l => `<button class="btn pri" data-maps="${esc(l.url)}">${ic("external")}${links.length > 1 ? `Maps ${l.from}–${l.to}` : "Abrir no Google Maps"}</button>`).join("")}
+            ${plan.ids.length > 2 ? `<button class="btn" id="rtOpt" title="Ordena pela parada mais próxima, usando as coordenadas do mapa">${ic("route")}Otimizar ordem</button>` : ""}
             <button class="btn ghost" id="rtClear">Limpar</button></div>
             <div class="hint" style="margin-top:6px">Ordem das paradas = ordem abaixo. Sem endereço, o Maps busca pelo nome e bairro. A partida é onde você estiver.</div></div>
           <div class="panel-b flush">${plan.ids.map((id, i) => stopRow(accountById(id), i)).join("")}</div>`
@@ -213,6 +225,11 @@ export function renderRota(el, ctx) {
   $$("[data-open]", el).forEach(b => b.onclick = e => { e.preventDefault(); ctx.openAccount(b.dataset.open); });
   $$("[data-add]", el).forEach(b => b.onclick = () => { setPlan(n, plan.ids.concat(b.dataset.add)); rerender(); });
   const all = $("#rtAddAll", el); if (all) all.onclick = () => { const add = list.filter(a => !plan.ids.includes(a.id)).map(a => a.id); setPlan(n, plan.ids.concat(add)); toast(add.length + " pontos no roteiro."); rerender(); };
+  const op = $("#rtOpt", el); if (op) op.onclick = () => {
+    const start = pos => { const r = optimizeOrder(plan.ids, pos); setPlan(n, r.ids); toast(r.withCoords < plan.ids.length ? `Ordem otimizada para ${r.withCoords} paradas com localização; as sem localização ficaram no fim.` : "Ordem otimizada pela parada mais próxima."); rerender(); };
+    if (navigator.geolocation) navigator.geolocation.getCurrentPosition(p => start({ lat: p.coords.latitude, lon: p.coords.longitude }), () => start(null), { timeout: 4000, maximumAge: 300000 });
+    else start(null);
+  };
   const cl = $("#rtClear", el); if (cl) cl.onclick = () => { setPlan(n, []); rerender(); };
   $$("[data-rm]", el).forEach(b => b.onclick = () => { setPlan(n, plan.ids.filter(x => x !== b.dataset.rm)); rerender(); });
   const swap = (i, j) => { const ids = plan.ids.slice(); [ids[i], ids[j]] = [ids[j], ids[i]]; setPlan(n, ids); rerender(); };

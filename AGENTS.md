@@ -52,6 +52,8 @@ js/attendance.js      Turmas e presença (Escola): turmas, chamada, relatório d
 js/hub.js             Hub M14: visão do dono da plataforma (RPC m14_platform_overview; demonstração local por nicho); Nova empresa/Editar
 js/theme.js           marca do cliente: contraste WCAG (ensureContrast, brandTokens, applyBrand), leitura e redução do logo
 js/access.js          acessos: convites por papel, membros, mensagem de convite; modais do Hub (newOrgModal, editOrgModal)
+js/leads.js           Captar leads por área: Nominatim + Overpass (OpenStreetMap, ODbL) → banco de leads local (localStorage m14_leadpool_<nicho>), CNPJ colado/sugerido por IA (sempre conferido na BrasilAPI: cidade, bairro, nome), quadro societário público (nome + qualificação, sem CPF), importação para o funil; área fora da rota vira "Novas áreas captadas"
+js/metas.js           Metas do mês (localStorage m14_goals), atingimento e ritmo por dias úteis, gráficos semanais SVG, briefing por regras + "Sugestões da IA" (só totais), Roteiro de ligações (fila, resultado → próxima tarefa), roteiros de visita/ligação (n.visitScript/n.callScript)
 js/route.js           Rota de visitas (nichos com `route`, ex. Bamba): áreas/bairros, roteiro do dia, Maps/Waze, Visitei/Degustação/Pedido, recompra, metas
 js/ops-ui.js          peças comuns das telas de operação (escolher cliente, wa.me, moeda)
 js/studio.js          Estúdio de nichos · js/agent.js assistente (Gemini, chave só na aba) · js/ui.js utilidades
@@ -130,6 +132,7 @@ node tests/e2e/campanhas_cobrancas.cjs
 node tests/e2e/operacao.cjs          # agenda + link público, pedidos, financeiro/fiscal, alunos, celular
 node tests/e2e/equipe_presenca_hub.cjs  # equipe, turmas, chamada, relatório 75%/Conselho Tutelar, consentimento, Hub, papel professor
 node tests/e2e/bamba_rota.cjs           # nicho Bamba · Rota Zona Sul: roteiro, Maps/Waze, visita → degustação → pedido → recompra, importação por bairro, celular
+node tests/e2e/bamba_captacao.cjs      # Captar leads (mapa/Receita/IA simulados), sócios + LGPD, metas, briefing, ligações, otimizar rota, celular
 node tests/e2e/bamba_logo.cjs           # logo oficial da Bamba no menu e na troca de nicho; link direto ?nicho=bamba#rota
 node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
 ```
@@ -146,6 +149,7 @@ node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqu
 | Equipe, Turmas e presença, consentimento do responsável, Hub M14, papel professor (migração 07) | Telas prontas no modo local, testadas no navegador (50 verificações); banco testado no PostgreSQL local (27). **Não testado no Supabase real** |
 | Marca do cliente, tela de entrada, recuperação de senha, convites por papel, Hub Nova empresa/Editar (migração 08) | Banco testado no PostgreSQL local (55); telas testadas no navegador com banco simulado (65). **Não testado no Supabase real; envio de e-mail precisa de SMTP próprio** (ver docs/seguranca.md) |
 | Nicho Bamba · Rota Zona Sul + tela Rota de visitas (docs/bamba-rota-zona-sul.md) | Pronto no modo local, testado no navegador (46 verificações). Sem migração: usa atividades (`meeting` + `channel`) e `custom`. Roteiro do dia e metas só no aparelho. Condições comerciais da Bamba pendentes |
+| Captar leads (mapa + Receita), metas/briefing, Roteiro de ligações, otimizar ordem da rota (15/12/2026) | Testado no navegador com APIs simuladas (62 verificações, tests/e2e/bamba_captacao.cjs). Chamadas reais a Nominatim/Overpass/BrasilAPI dependem da rede do usuário. Banco de leads e metas só no aparelho |
 | App usa org do usuário sem seletor de empresa | Limitação: um login = uma empresa |
 
 ## 8. Backlog priorizado

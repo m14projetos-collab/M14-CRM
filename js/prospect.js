@@ -30,7 +30,10 @@ export async function lookupCnpj(cnpj) {
     return { ok: true, data: {
       cnpj: c, razao_social: d.razao_social || "", nome_fantasia: d.nome_fantasia || "", cnae: d.cnae_fiscal ? String(d.cnae_fiscal) + (d.cnae_fiscal_descricao ? " " + d.cnae_fiscal_descricao : "") : "",
       municipio: titleCase(d.municipio || ""), uf: d.uf || "", endereco: end + (d.cep ? " CEP " + d.cep : ""), telefone: tel, email: (d.email || "").toLowerCase(),
-      situacao: d.descricao_situacao_cadastral || "", porte: d.porte || d.descricao_porte || "", bairro: d.bairro || ""
+      situacao: d.descricao_situacao_cadastral || "", porte: d.porte || d.descricao_porte || "", bairro: d.bairro || "",
+      abertura: d.data_inicio_atividade || "",
+      // Quadro societário público da Receita: só nome e qualificação (o CPF vem mascarado e não é guardado).
+      socios: (Array.isArray(d.qsa) ? d.qsa : []).map(q => ({ nome: titleCase(q.nome_socio || ""), qualificacao: q.qualificacao_socio || "", desde: q.data_entrada_sociedade || "" })).filter(q => q.nome)
     } };
   } catch (e) { return { ok: false, error: "Sem conexão com a BrasilAPI" }; }
 }
@@ -189,7 +192,7 @@ const COLS = {
   address: ["endereco", "endereço", "logradouro"], neighborhood: ["bairro"], segment: ["segmento", "setor", "tipo"],
   contact_name: ["contato", "responsavel", "responsável", "decisor"], contact_role: ["cargo", "funcao", "função"],
   birth_date: ["data_nascimento", "nascimento", "birth_date"], consent: ["consentimento", "opt_in", "optin", "aceite"], consent_source: ["origem_consentimento", "origem do consentimento"],
-  porte: ["porte"], notes: ["observacoes", "observações", "notas"]
+  porte: ["porte"], notes: ["observacoes", "observações", "notas"], socios: ["socios", "sócios", "quadro_societario"]
 };
 function normH(h) { return String(h || "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, "_"); }
 function toIsoDate(v) {
@@ -229,6 +232,7 @@ export function importRows(n, text, opts) {
       phone: get(r, "phone").replace(/^p:/i, ""), email: get(r, "email").toLowerCase(), address: [get(r, "address"), get(r, "neighborhood")].filter(Boolean).join(" - "), segment: get(r, "segment"),
       contact_name: get(r, "contact_name"), contact_role: get(r, "contact_role"), notes: [get(r, "notes"), get(r, "porte") ? "Porte: " + get(r, "porte") : ""].filter(Boolean).join("\n"),
       stage: o.stage, source: o.source, custom: Object.assign({}, o.custom) };
+    if (!n.pf && get(r, "socios")) { acc.custom.socios = get(r, "socios"); acc.custom.socios_fonte = "Receita Federal (Dados Abertos do CNPJ), importado em " + todayIso(); }
     if (n.pf && get(r, "neighborhood")) acc.custom.bairro = get(r, "neighborhood");
     if (n.route && get(r, "neighborhood")) {   // nicho de rota: só entram os bairros da rota (o resto da cidade fica de fora)
       const b = matchBairro(get(r, "neighborhood"), n);

@@ -19,6 +19,8 @@ import { resetAccess } from "./access.js";
 import { renderRota, bairroOf, matchBairro } from "./route.js";
 import { nicheMarkHtml } from "./niches.js";
 import { applyBrand, brandTokens, readLogo, HEX } from "./theme.js";
+import { renderCaptar, partnersHtml, bindPartners } from "./leads.js";
+import { renderLigacoes, goalsPanelHtml, bindGoalsPanel, briefingHtml, callScript, visitScript } from "./metas.js";
 
 let view = "hoje";
 let accSort = { key: "updated_at", dir: -1 };
@@ -28,7 +30,7 @@ let accFilter = { q: "", stage: "open", segment: "", city: "", ageMin: "", ageMa
 const ctx = { render, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate };
 
 // ---------------------------------------------------------------- tema, rótulos e navegação
-const VIEW_LABEL = { hoje: "Hoje", contas: null, pipeline: "Pipeline", rota: "Rota de visitas", agenda: "Agenda", prospeccao: "Prospecção", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
+const VIEW_LABEL = { hoje: "Hoje", contas: null, pipeline: "Pipeline", rota: "Rota de visitas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
 
 function applyNiche() {
   const n = niche();
@@ -78,6 +80,8 @@ function render() {
   const n = niche();
   const views = { hoje: renderHoje, contas: renderContas, pipeline: renderPipeline, agenda: renderAgenda, playbook: renderPlaybook, relatorios: renderRelatorios, config: renderConfig };
   if (view === "prospeccao") renderProspeccao(el, ctx);
+  else if (view === "captar") renderCaptar(el, ctx);
+  else if (view === "ligacoes") renderLigacoes(el, ctx);
   else if (view === "nichos") renderNichos(el, ctx);
   else if (view === "campanhas") renderCampanhas(el, ctx);
   else if (view === "cobrancas") renderCobrancas(el, ctx);
@@ -94,6 +98,7 @@ function render() {
   const b = $("#badgeHoje"); b.textContent = late; b.classList.toggle("hidden", !late);
   $$('[data-view="alunos"],[data-view="presenca"]').forEach(b => b.classList.toggle("hidden", !n.students));
   $$('[data-view="rota"]').forEach(b => b.classList.toggle("hidden", !n.route));
+  $$('[data-view="captar"]').forEach(b => b.classList.toggle("hidden", !!n.pf));
   applyRole();
   const pend = nicheAppointments().filter(x => x.status === "pendente").length; const ba = $("#badgeAtend"); if (ba) { ba.textContent = pend; ba.classList.toggle("hidden", !pend); }
   const rq = reguaQueue().length; const bc = $("#badgeCob"); bc.textContent = rq; bc.classList.toggle("hidden", !rq);
@@ -186,7 +191,7 @@ function renderHoje(el, n) {
   const greet = state.profile.name ? `Olá, ${esc(state.profile.name.split(" ")[0])}` : "Hoje";
   el.innerHTML = `
     ${head(greet, `${esc(date.charAt(0).toUpperCase() + date.slice(1))}. ${due.length ? `${due.length} ${due.length === 1 ? "tarefa pede" : "tarefas pedem"} atenção.` : "Nenhuma tarefa atrasada."}`,
-      `${n.route ? `<button class="btn pri" data-go="rota">${ic("route")}Rota de hoje</button>` : ""}<button class="btn" data-go="prospeccao">${ic("target")}Buscar ${esc(n.entity.plural.toLowerCase())}</button>`)}
+      `${n.route ? `<button class="btn pri" data-go="rota">${ic("route")}Rota de hoje</button>` : ""}${n.pf ? "" : `<button class="btn" data-go="captar">${ic("pin")}Captar leads</button>`}<button class="btn" data-go="ligacoes">${ic("phone")}Ligações</button>`)}
     <div class="metrics">
       <div class="metric"><div class="l">${esc(n.entity.plural)} no funil</div><div class="v">${open.length}</div><div class="s">${accs.length} cadastrados</div></div>
       <div class="metric"><div class="l">${esc(n.value.resultLabel)} em aberto</div><div class="v">${moneyShort(pipe)}</div><div class="s">Ponderado ${moneyShort(weighted)}</div></div>
@@ -195,6 +200,7 @@ function renderHoje(el, n) {
     </div>
     ${nicheCharges().length ? (() => { const bs = billingSummary(); const rq = reguaQueue().length; return `<section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Financeiro</h3><button class="btn ghost sm" data-go="cobrancas">Abrir cobranças</button></div>
       <div class="panel-b"><div class="fin-row"><span>A receber no mês <b class="num">${money(bs.aReceberMes)}</b></span><span>Recebido <b class="num">${money(bs.recebidoMes)}</b></span><span class="${bs.vencidoQtd ? "bad-t" : ""}">Em atraso <b class="num">${money(bs.vencidoValor)}</b> (${bs.vencidoQtd})</span><span>${rq ? `<b>${rq}</b> ${rq === 1 ? "lembrete" : "lembretes"} para enviar hoje` : "Nenhum lembrete hoje"}</span></div></div></section>`; })() : ""}
+    <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Briefing do dia</h3><button class="btn ghost sm" data-go="relatorios">Metas e relatórios</button></div><div class="panel-b">${briefingHtml(n, 4)}</div></section>
     <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Funil em aberto</h3><button class="btn ghost sm" data-go="pipeline">Abrir pipeline</button></div><div class="panel-b">${railHtml(n, accs)}</div></section>
     <div class="grid g2" style="margin-top:16px">
       <section class="panel"><div class="panel-h"><h3>Para fazer agora</h3><span class="meta">${due.length}</span></div>
@@ -374,6 +380,7 @@ function openAccount(id, prefill) {
       <div class="field"><label class="f" for="a_contact_role">Cargo ou papel</label><input class="input" id="a_contact_role" data-k="contact_role" list="dlRole" value="${esc(a.contact_role || "")}"><datalist id="dlRole">${n.personas.map(s => `<option value="${esc(s)}">`).join("")}</datalist></div>
       ${inp("phone", "Telefone ou WhatsApp", "tel")}</div>
     <div class="grid g3" style="margin-top:12px">${inp("email", "E-mail", "email")}${inp("website", "Site")}${inp("instagram", "Instagram")}</div>
+    ${n.pf ? "" : partnersHtml(a)}
     ${sec("Negócio")}
     <div class="grid g3">
       ${inp("qty", n.value.qtyLabel, "number", 'min="0" step="any"')}${inp("unit_value", n.value.unitLabel, "number", 'min="0" step="any"')}
@@ -454,6 +461,7 @@ function openAccount(id, prefill) {
   if (del) del.onclick = async () => { if (await confirmBox("Excluir " + a.name + " e todo o histórico? Não dá para desfazer.", "Excluir", true)) { deleteAccount(a.id); m.close(); render(); toast("Excluído."); } };
 
   if (!existing) return;
+  bindPartners(m, a, render);
   const actBtn = (k, fn) => { const b = m.querySelector(`[data-act="${k}"]`); if (b) b.onclick = fn; };
   actBtn("wa", () => contact(a, "whatsapp", renderTemplate(n.waTemplates[a.stage <= 1 ? 0 : 1].text, a)));
   actBtn("call", () => contact(a, "call"));
@@ -617,6 +625,10 @@ function renderPlaybook(el, n) {
         <div class="form-sec">${esc(n.competitorLabel)}</div>${tags(n.competitors)}</div></section>
       <section class="panel"><div class="panel-h"><h3>Perguntas de descoberta</h3><span class="meta">${n.discovery.length}</span></div><div class="panel-b prose"><ol>${n.discovery.map(q => `<li>${esc(q)}</li>`).join("")}</ol></div></section>
     </div>
+    <div class="grid g2" style="margin-top:16px">
+      <section class="panel"><div class="panel-h"><h3>Roteiro de visita</h3></div><div class="panel-b prose"><ol>${visitScript(n).map(q => `<li>${esc(renderTemplate(q, null))}</li>`).join("")}</ol></div></section>
+      <section class="panel"><div class="panel-h"><h3>Roteiro de ligação</h3><button class="btn ghost sm" data-go="ligacoes">Abrir fila</button></div><div class="panel-b prose"><ol>${callScript(n).map(q => `<li>${esc(renderTemplate(q, null))}</li>`).join("")}</ol></div></section>
+    </div>
     <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Objeções e respostas</h3><span class="meta">${n.objections.length}</span></div><div class="panel-b">${n.objections.map((o, i) => `<details class="obj" ${i < 2 ? "open" : ""}><summary>${esc(o.q)}</summary><p>${esc(o.a)}</p></details>`).join("")}</div></section>
     <div class="grid g2" style="margin-top:16px">
       <section class="panel"><div class="panel-h"><h3>Cadência</h3></div><div class="panel-b flush">${n.cadence.map(c => `<div class="li"><span class="tag day">D+${c.day}</span><div class="grow">${esc(c.title)}</div><span class="s">${esc(c.channel)}</span></div>`).join("")}</div></section>
@@ -639,7 +651,8 @@ function renderRelatorios(el, n) {
   const panel = (t, body) => `<section class="panel"><div class="panel-h"><h3>${t}</h3></div><div class="panel-b">${body}</div></section>`;
   const neutral = "var(--ink-2)";
   el.innerHTML = `${head("Relatórios de " + esc(n.name), "Números calculados a partir dos dados cadastrados neste navegador ou no seu banco.", `<button class="btn no-print" id="btnPrint">${ic("printer")}Imprimir ou salvar PDF</button>`)}
-    <div class="metrics">
+    ${goalsPanelHtml(n)}
+    <div class="metrics" style="margin-top:16px">
       <div class="metric"><div class="l">Em aberto</div><div class="v">${open.length}</div><div class="s">${moneyShort(open.reduce((s, a) => s + accountValue(a), 0))}</div></div>
       <div class="metric"><div class="l">Previsão ponderada</div><div class="v">${moneyShort(weighted)}</div><div class="s">Valor vezes probabilidade da fase</div></div>
       <div class="metric"><div class="l">Ganhos</div><div class="v">${won.length}</div><div class="s">${moneyShort(won.reduce((s, a) => s + accountValue(a), 0))} em ${esc(n.value.resultLabel.toLowerCase())}</div></div>
@@ -655,6 +668,7 @@ function renderRelatorios(el, n) {
       ${panel("Motivos de perda", bars(groupBy("lost_reason", lost), "var(--bad)"))}
     </div>`;
   $("#btnPrint", el).onclick = () => window.print();
+  bindGoalsPanel(el, n, ctx);
 }
 
 // ---------------------------------------------------------------- CONFIGURAÇÕES
@@ -857,7 +871,7 @@ function init() {
     if (s === "online" && sync.invitesAccepted) { toast("Convite aceito. Você agora faz parte da equipe."); sync.invitesAccepted = 0; }
   });
   setSync("local");
-  const VIEWS = ["hoje", "contas", "pipeline", "rota", "agenda", "prospeccao", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
+  const VIEWS = ["hoje", "contas", "pipeline", "rota", "agenda", "prospeccao", "captar", "ligacoes", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
   // Link direto para um nicho: ?nicho=bamba (pode vir com #rota). Só troca para nichos que existem.
   const qn = new URLSearchParams(location.search).get("nicho");
   if (qn && getNiche(qn) && state.activeNiche !== qn) { state.activeNiche = qn; saveNow(); }
