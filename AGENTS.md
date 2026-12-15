@@ -49,6 +49,7 @@ js/agenda.js          Atendimentos: serviços, horários, semana, link de agenda
 js/booking-core.js    cálculo de horários livres (mesma regra de m14_public_slots no banco)
 js/students.js        Alunos (Escola): família = responsável financeiro, mensalidades por aluno, rematrícula
 js/relatorios.js      Relatórios em 5 abas (Visão geral, Prospecção, Clientes, Vendas, Pipeline): cada aba gera uma lista de linhas filtrada (período, região, segmento, clique no gráfico) e indicadores, gráficos, tabela e exportação saem dela. Exportar: CSV/XLSX (js/xlsx.js, sem biblioteca)/PDF/resumo; perfil externo bloqueia campos pessoais e internos
+js/automacoes.js      Automações e avisos (sino): follow-up vencido, negócio parado, sem próxima ação, recompra. Com banco: lê m14_notifications (geradas no servidor por m14_run_automations, pg_cron) e "Verificar agora" chama m14_run_automations_now. Sem banco: mesmas regras rodam com o app aberto (m14_auto_cfg, m14_notif_local, m14_auto_runs). Nunca envia mensagem
 js/xlsx.js            gerador .xlsx mínimo (zip sem compressão, texto inlineStr protegido contra fórmula)
 js/revenda.js         Calculadora de revenda (markup/margem/preço, validações) e proposta versionada (custom.propostas da conta, cópia congelada dos preços; PDF pela impressão; texto copiável; custo interno nunca aparece); catálogo do nicho sem preço (n.productCatalog, sem duplicar por código/nome)
 js/products.js        Produtos e pedidos: catálogo, pedido gera cobrança, entrega de infoproduto por wa.me
@@ -63,7 +64,8 @@ js/metas.js           Metas do mês (localStorage m14_goals), atingimento e ritm
 js/route.js           Rota de visitas (nichos com `route`, ex. Bamba): áreas/bairros, roteiro do dia, Maps/Waze, Visitei/Degustação/Pedido, recompra, metas
 js/ops-ui.js          peças comuns das telas de operação (escolher cliente, wa.me, moeda)
 js/studio.js          Estúdio de nichos · js/agent.js assistente (Gemini, chave só na aba) · js/ui.js utilidades
-supabase/migrations/  FONTE DA VERDADE do banco, em ordem (01 base · 02 campanhas/cobranças · 03 multiempresa · 04 módulos · 05 auditoria · 06 agenda pública · 07 equipe/presença/hub · 08 marca/convites/onboarding)
+supabase/migrations/  FONTE DA VERDADE do banco, em ordem (01 base · 02 campanhas/cobranças · 03 multiempresa · 04 módulos · 05 auditoria · 06 agenda pública · 07 equipe/presença/hub · 08 marca/convites/onboarding · 09 automações)
+supabase/opcional/    SQL que muda produção e só roda com autorização do Michel (agendar_automacoes.sql = pg_cron a cada 30 min)
 supabase/seed.sql     modelos por nicho (serviços, produtos, categorias), sem preços
 supabase/m14_plataforma_completo.sql  GERADO por scripts/montar_sql.sh (migrations + seed). Não edite à mão
 supabase/schema.sql, supabase/migracao_02_*.sql   LEGADO (banco de um usuário só). Não evoluir; use migrations/
@@ -131,6 +133,7 @@ sudo -u postgres psql -d m14plat -f tests/sql/10_teste_multiempresa.sql      # d
 sudo -u postgres psql -d m14plat -f tests/sql/20_teste_agenda_publica.sql    # depois do 10; "TODOS OS TESTES DA AGENDA PASSARAM"
 sudo -u postgres psql -d m14plat -f tests/sql/30_teste_equipe_presenca_hub.sql # depois do 20 (banco novo; não roda 2x)
 sudo -u postgres psql -d m14plat -f tests/sql/40_teste_marca_convites.sql      # depois do 30 (banco novo; não roda 2x)
+sudo -u postgres psql -d m14plat -f tests/sql/50_teste_automacoes.sql          # depois do 40; regras, fuso, sem repetir, RLS dos avisos
 # Edge Functions (Node 22, sem rede)
 node --experimental-strip-types --no-warnings tests/functions/test_functions.mjs "$PWD"
 # app no navegador (Playwright instalado)
@@ -143,6 +146,7 @@ node tests/e2e/bamba_logo.cjs           # logo oficial da Bamba no menu e na tro
 node tests/e2e/pipeline.cjs             # Kanban/Lista, prioridade, teclado, perda com motivo, reversão quando o banco recusa, painel lateral, celular
 node tests/e2e/revenda.cjs              # catálogo Bamba sem preço e sem duplicar, calculadora (caso R$ 5 + 100% = R$ 10), proposta versionada, preço muda e versão antiga fica
 node tests/e2e/relatorios.cjs           # 5 abas, filtros e clique no gráfico, exportação igual à tela (CSV/XLSX conferidos), perfil externo, fórmula bloqueada, resumo
+node tests/e2e/automacoes.cjs           # sino: 4 regras, sem repetir, marcar lido, abrir ficha, prazos/fuso, desligar, banco simulado chama o servidor, celular
 node tests/e2e/modernizacao.cjs         # tema claro/escuro/sistema, menu recolhível, Início com período, Carteira por abas, busca por telefone
 node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
 ```
@@ -160,6 +164,7 @@ node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqu
 | Marca do cliente, tela de entrada, recuperação de senha, convites por papel, Hub Nova empresa/Editar (migração 08) | Banco testado no PostgreSQL local (55); telas testadas no navegador com banco simulado (65). **Não testado no Supabase real; envio de e-mail precisa de SMTP próprio** (ver docs/seguranca.md) |
 | Nicho Bamba · Rota Zona Sul + tela Rota de visitas (docs/bamba-rota-zona-sul.md) | Pronto no modo local, testado no navegador (46 verificações). Sem migração: usa atividades (`meeting` + `channel`) e `custom`. Roteiro do dia e metas só no aparelho. Condições comerciais da Bamba pendentes |
 | Captar leads (mapa + Receita), metas/briefing, Roteiro de ligações, otimizar ordem da rota (15/12/2026) | Testado no navegador com APIs simuladas (62 verificações, tests/e2e/bamba_captacao.cjs). Chamadas reais a Nominatim/Overpass/BrasilAPI dependem da rede do usuário. Banco de leads e metas só no aparelho |
+| Automações (migração 09): avisos de follow-up vencido, negócio parado, sem próxima ação, recompra, com prazos e fuso por empresa | Banco testado no PostgreSQL local (36); tela testada no navegador (31). **Migração 09 e agendamento pg_cron NÃO aplicados no Supabase real**: sem eles os avisos só são gerados com o app aberto |
 | App usa org do usuário sem seletor de empresa | Limitação: um login = uma empresa |
 
 ## 8. Backlog priorizado

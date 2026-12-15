@@ -25,6 +25,7 @@ import { getPeriod, computeKpis, kpisHtml, openKpiRows, periodBarHtml, bindPerio
 import { TABS, STATUS_LABEL, classify, carteiraCfg, setCarteiraCfg, matchQuery, regionOf, isOpenDeal } from "./carteira.js";
 import { renderPipeline, closePanel } from "./pipeline.js";
 import { renderRelatorios } from "./relatorios.js";
+import { startAutomations, openBell, updateBell, autoPanelHtml, bindAutoPanel } from "./automacoes.js";
 
 let view = "hoje";
 let accSort = { key: "updated_at", dir: -1 };
@@ -123,6 +124,7 @@ function render() {
   else if (view === "hub") renderHub(el, ctx);
   else if (view === "rota" && n.route) renderRota(el, ctx);
   else (views[view] || renderHoje)(el, n);
+  updateBell();
   const late = openTasks().filter(t => (daysFromToday(t.due_date) ?? 1) <= 0).length;
   const b = $("#badgeHoje"); b.textContent = late; b.classList.toggle("hidden", !late);
   $$('[data-view="alunos"],[data-view="presenca"]').forEach(b => b.classList.toggle("hidden", !n.students));
@@ -704,6 +706,8 @@ function renderConfig(el) {
       <li>A prospecção B2B usa dados públicos de empresas (CNPJ). Ofereça sempre a opção de não receber mais contatos.</li>
       <li>Pessoa física só com consentimento registrado. O M14 CRM não tem, e não terá, filtro por restrição de CPF ou dados de crédito.</li>
       <li>Não guarde dados sensíveis (saúde, crédito, religião) nas observações.</li></ul></div></section>`;
+  el.insertAdjacentHTML("beforeend", `<div style="margin-top:16px">${autoPanelHtml()}</div>`);
+  bindAutoPanel(el, ctx, Object.fromEntries(allNiches().map(x => [x.id, x.route ? 5 : 6])));
   $("#pfSave", el).onclick = () => { state.profile.name = $("#pfName", el).value.trim(); state.profile.company = $("#pfCompany", el).value.trim(); save(); toast("Perfil salvo."); };
   $("#aiSave", el).onclick = () => { const k = $("#aiKey", el).value.trim(); if (k) agent.setKey(k); agent.setModel($("#aiModel", el).value); $("#aiKey", el).value = ""; toast("Assistente configurado."); render(); };
   $("#aiClear", el).onclick = () => { agent.setKey(""); toast("Chave removida."); render(); };
@@ -878,6 +882,9 @@ function init() {
     if (e.key === "[") { e.preventDefault(); setCollapsed(!document.documentElement.classList.contains("side-collapsed")); return; }
     const s = $("#globalSearch"); if (s && s.offsetParent) { e.preventDefault(); s.focus(); }
   });
+  $("#btnBell").onclick = () => openBell(ctx);
+  const autoTick = startAutomations();
+  sync.onChange(() => { autoTick(); });
   sync.onChange((s, err) => {
     if (s === "recovery") { recoveryModal(); return; }
     setSync(s, err);

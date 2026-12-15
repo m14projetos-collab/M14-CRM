@@ -94,3 +94,19 @@ Os prazos ficam neste aparelho (localStorage `m14_carteira_cfg`) e podem ser mud
 - Perfil "Compartilhar com terceiros": telefone, e-mail, contato, custo e margem internos não entram e não podem ser marcados. O resumo copiado leva só totais.
 - Planilhas: texto que começa com =, +, - ou @ recebe apóstrofo (CSV e XLSX). No XLSX texto é sempre célula de texto, nunca fórmula.
 - Permissão no servidor: a exportação usa só o que o login carregou do banco, que já passou pela RLS da empresa. Não há rota de exportação que leia o banco por fora.
+
+## Automações (avisos no sino)
+
+Regras iguais no servidor (`m14_run_automations_org`, migração 09) e no modo local (`js/automacoes.js`). "Hoje" é a data no fuso da empresa (padrão America/Sao_Paulo).
+
+| Regra | Dispara quando | Prazo padrão | Chave que impede repetir |
+|---|---|---|---|
+| Follow-up vencido | tarefa aberta com data < hoje − tolerância | tolerância 0 dias | `followup:<tarefa>` |
+| Negócio parado | conta em negociação (fase 1 até antes de cliente) sem contato há ≥ N dias | 14 dias | `stalled:<conta>:<data do último contato>` |
+| Sem próxima ação | conta em negociação sem tarefa aberta e último contato há ≥ N dias | 2 dias | `no_next:<conta>:<data do último contato>` |
+| Recompra | cliente com último pedido há ≥ N dias | 21 dias (premissa da Bamba) | `reorder:<conta>:<data do último pedido>` |
+
+- Último contato = maior data entre `last_touch_at`, atividades registradas (tarefas não contam) e criação da conta.
+- Um novo contato ou um novo pedido muda a chave, então o aviso volta a aparecer se o problema voltar.
+- Avisos são internos. Nada é enviado ao cliente: WhatsApp e e-mail só abrem com clique do usuário.
+- Sem a migração 09 e o agendamento (`supabase/opcional/agendar_automacoes.sql`), as regras só rodam com o app aberto (ao abrir e a cada 5 minutos).
