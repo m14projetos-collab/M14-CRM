@@ -44,6 +44,8 @@ export function calcBonus(o) {
   if (c > 0) { const costTotal = r2(c * units); out.internal = { costTotal, profit: r2(total - costTotal), margin: (total - costTotal) / total, noBonusProfit: r2(total - c * p) }; }
   return out;
 }
+/** Regra "compre X, ganhe Y": grátis = Y a cada X pagas (inteiro). Regra incompleta ou 0 = sem bonificação. */
+export function ruleFree(paid, buy, get) { const q = Math.floor(num(paid)), x = Math.floor(num(buy)), y = Math.floor(num(get)); return q > 0 && x > 0 && y > 0 ? Math.floor(q / x) * y : 0; }
 /** Próximo preço terminado em ,90 (preço de prateleira) igual ou acima de x. */
 export function shelfPrice(x) { let b = Math.floor(x) + 0.9; if (b < x - 1e-9) b += 1; return r2(b); }
 export const DEFAULT_SCEN = [{ name: "Conservador", markup: 70, volf: 50 }, { name: "Provável", markup: 90, volf: 100 }, { name: "Otimista", markup: 110, volf: 150 }];
@@ -83,7 +85,7 @@ export function seedNicheProducts(n) {
 
 // ---------------------------------------------------------------- calculadora (aba de Produtos)
 const calc = { cost: "", mode: "markup", value: "", qty: "" };
-const calcB = { unit: "", paid: "", bonus: "", cost: "", vol: "", retail: "", scen: JSON.parse(JSON.stringify(DEFAULT_SCEN)), niche: "" };
+const calcB = { unit: "", paid: "", bonus: "", ruleOn: false, buy: "5", get: "1", cost: "", vol: "", retail: "", scen: JSON.parse(JSON.stringify(DEFAULT_SCEN)), niche: "" };
 export function renderCalculadora(box, prods, n) {
   const res = calc.cost === "" || calc.value === "" ? null : calcResale(calc.cost, calc.mode, calc.value);
   const q = num(calc.qty);
@@ -121,14 +123,21 @@ export function renderCalculadora(box, prods, n) {
 function renderBonus(box, prods, n) {
   if (calcB.niche !== n.id) { calcB.niche = n.id; const p0 = prods.find(p => p.price != null && p.price !== ""); calcB.unit = p0 ? String(p0.price) : ""; calcB.retail = n.pack.consumerPrice ? String(r2(n.pack.consumerPrice / n.pack.size)) : ""; }
   const size = n.pack.size;
-  const b = calcBonus(calcB);
+  const fq = calcB.fq || (calcB.fq = {}), ff = calcB.ff || (calcB.ff = {});
+  const paidSum = prods.reduce((t, p) => t + (Math.max(0, Math.round(num(fq[p.id]) || 0))), 0);
+  calcB.paid = paidSum ? String(paidSum) : "";
+  const bonusN = calcB.ruleOn ? ruleFree(paidSum, calcB.buy, calcB.get) : 0;
+  const chosen = prods.reduce((t, p) => t + (calcB.ruleOn ? Math.max(0, Math.round(num(ff[p.id]) || 0)) : 0), 0);
+  const b = calcBonus(Object.assign({}, calcB, { bonus: bonusN }));
   const cs = b.ok ? clientScenarios({ list: calcB.unit, eff: b.eff, vol: calcB.vol, pack: size, retail: calcB.retail, scen: calcB.scen }) : null;
   const q = num(calcB.paid);
   box.innerHTML = `<section class="panel" style="margin-top:12px"><div class="panel-h"><h3>Bonificação e ganho do cliente</h3><span class="meta">simulação · ${esc(n.pack.label)} de ${size} latas</span></div><div class="panel-b">
     <div class="grid g2 calc-grid"><div class="stack">
       <div class="field"><label class="f" for="rbUnit">Preço por lata ao ponto (R$)</label><input class="input" id="rbUnit" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(calcB.unit)}"></div>
-      <div class="field"><label class="f" for="rbPaid">Latas que o cliente paga por mês</label><input class="input" id="rbPaid" type="number" min="0" step="1" value="${esc(calcB.paid)}" placeholder="ex.: ${size * 4} (${4} packs)"></div>
-      <div class="field"><label class="f" for="rbBonus">Latas bonificadas (grátis)</label><div class="row" style="gap:8px"><input class="input" id="rbBonus" type="number" min="0" step="1" value="${esc(calcB.bonus)}" placeholder="0"><button class="btn sm" id="rbPack" type="button">+1 ${esc(n.pack.label)} (${size})</button></div></div>
+      <div class="field"><span class="f">Latas que o cliente paga, por sabor</span><div class="stack" style="gap:6px">${prods.map((p, i) => `<div class="row" style="gap:8px;align-items:center"><span class="grow small">${esc(p.name)}</span><input class="input num" style="width:80px" type="number" min="0" step="1" data-fq="${p.id}" id="rbQ${i}" value="${esc(fq[p.id] || "")}" placeholder="0" aria-label="Latas pagas de ${esc(p.name)}">${calcB.ruleOn ? `<span class="faint small">grátis</span><input class="input num" style="width:70px" type="number" min="0" step="1" data-ff="${p.id}" id="rbF${i}" value="${esc(ff[p.id] || "")}" placeholder="0" aria-label="Latas grátis de ${esc(p.name)}">` : ""}</div>`).join("")}<div class="hint">Total pago: ${paidSum} latas.</div></div></div>
+      <div class="field"><label class="check"><input type="checkbox" id="rbRuleOn" ${calcB.ruleOn ? "checked" : ""}> Aplicar bonificação nesta simulação <span class="faint small">(desligada por padrão; você decide caso a caso)</span></label>
+        ${calcB.ruleOn ? `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="small">Compra</span><input class="input num" style="width:70px" id="rbBuy" type="number" min="1" step="1" value="${esc(calcB.buy)}" aria-label="Latas pagas por rodada"><span class="small">ganha</span><input class="input num" style="width:70px" id="rbGet" type="number" min="1" step="1" value="${esc(calcB.get)}" aria-label="Latas grátis por rodada"><button class="btn sm" type="button" data-rule="5,1">5 + 1</button><button class="btn sm" type="button" data-rule="3,1">3 + 1</button></div>
+        <div class="hint" id="rbRuleHint">Cada ${esc(calcB.buy || "?")} pagas, ${esc(calcB.get || "?")} grátis: ${bonusN} grátis neste pedido. O cliente escolhe os sabores: ${chosen === bonusN ? "todos escolhidos." : chosen < bonusN ? `faltam ${bonusN - chosen} a escolher (não muda o preço).` : `você distribuiu ${chosen - bonusN} a mais que a regra.`}</div>` : ""}</div>
       <div class="field"><label class="f" for="rbCost">Meu custo por lata (interno, opcional)</label><input class="input" id="rbCost" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(calcB.cost)}" placeholder="só você vê; não vai para a proposta"></div>
       <div class="field"><label class="f" for="rbRetail">Preço de varejo de referência por lata (R$)</label><input class="input" id="rbRetail" type="number" min="0" step="0.01" value="${esc(calcB.retail)}"><div class="hint">Dado verificado: ${esc(n.pack.label)} de ${size} latas a ${money(n.pack.consumerPrice)} no site da Bamba (${money(n.pack.consumerPrice / size)} por lata). ${esc(n.pack.source)}.</div></div>
     </div>
@@ -142,9 +151,12 @@ function renderBonus(box, prods, n) {
     ${cs && cs.ok ? scenHtml(cs, calcB, true) : ""}
     </div></section>`;
   const redraw = () => { const id = document.activeElement && document.activeElement.id; const pos = id && document.activeElement.selectionStart; renderBonus(box, prods, n); if (id) { const e = document.getElementById(id); if (e) { e.focus(); try { if (pos != null) e.setSelectionRange(pos, pos); } catch (er) { /* number inputs */ } } } };
-  [["rbUnit", "unit"], ["rbPaid", "paid"], ["rbBonus", "bonus"], ["rbCost", "cost"], ["rbRetail", "retail"], ["rbVol", "vol"]].forEach(([id, k]) => { const e = document.getElementById(id) && $("#" + id, box); if (e) e.oninput = ev => { calcB[k] = ev.target.value; redraw(); }; });
-  $("#rbPack", box).onclick = () => { calcB.bonus = String((num(calcB.bonus) || 0) + size); redraw(); };
+  [["rbUnit", "unit"], ["rbBuy", "buy"], ["rbGet", "get"], ["rbCost", "cost"], ["rbRetail", "retail"], ["rbVol", "vol"]].forEach(([id, k]) => { const e = document.getElementById(id) && $("#" + id, box); if (e) e.oninput = ev => { calcB[k] = ev.target.value; redraw(); }; });
+  const ro = document.getElementById("rbRuleOn") && $("#rbRuleOn", box); if (ro) ro.onchange = () => { calcB.ruleOn = ro.checked; redraw(); };
+  $$("[data-rule]", box).forEach(bt => bt.onclick = () => { const [x, y] = bt.dataset.rule.split(","); calcB.buy = x; calcB.get = y; redraw(); });
   $$("[data-sm]", box).forEach(i => i.oninput = () => { calcB.scen[i.dataset.sm][i.dataset.k] = num(i.value) || 0; redraw(); });
+  $$("[data-fq]", box).forEach(i => i.oninput = () => { calcB.fq[i.dataset.fq] = i.value; redraw(); });
+  $$("[data-ff]", box).forEach(i => i.oninput = () => { calcB.ff[i.dataset.ff] = i.value; redraw(); });
 }
 /** Tabela "quanto o cliente ganha" (calculadora e proposta). editable = com campos de premissa. */
 function scenHtml(cs, st, editable) {
@@ -165,16 +177,25 @@ function scenHtml(cs, st, editable) {
 
 // ---------------------------------------------------------------- proposta versionada
 export function proposalsOf(a) { return Array.isArray((a.custom || {}).propostas) ? a.custom.propostas : []; }
+/** Bonificação do pedido: grátis pela regra, pendentes de escolha de sabor, preço efetivo e desconto. */
+function bonusInfo(p) {
+  const r = p.bonus_rule; if (!r || !(r.total > 0)) return null;
+  const paidU = p.items.reduce((t, it) => t + it.qty, 0), total = propTotal(p), chosen = p.items.reduce((t, it) => t + (it.bonus_qty || 0), 0), units = paidU + r.total;
+  return { free: r.total, pending: Math.max(0, r.total - chosen), units, eff: r2(total / units), discount: r.total / units };
+}
 function propTotal(p) { return r2(p.items.reduce((t, it) => t + it.qty * it.unit_price, 0)); }
 export function proposalText(a, p) {
   const prof = state.profile || {};
   const lines = [`Proposta para ${a.name} (versão ${p.v}, ${fmtDate(p.at)})`, ""];
   p.items.forEach(it => {
     lines.push(`- ${it.qty} × ${it.name}: ${money(it.unit_price)} por unidade = ${money(r2(it.qty * it.unit_price))}`);
-    if (it.bonus_qty > 0) lines.push(`  Bonificação: ${it.bonus_qty} un. grátis (você recebe ${it.qty + it.bonus_qty}; preço efetivo ${money(r2(it.qty * it.unit_price / (it.qty + it.bonus_qty)))} por unidade)`);
+    if (it.bonus_qty > 0) lines.push(`  Bonificação: +${it.bonus_qty} grátis deste sabor`);
     if (it.resale_price) lines.push(`  Sugestão de revenda: ${money(it.resale_price)} (margem do ponto ${pct((it.resale_price - it.unit_price) / it.resale_price)})`);
   });
-  lines.push("", `Total: ${money(propTotal(p))}`, `Válida até ${fmtDate(p.valid_until)}.`);
+  lines.push("", `Total: ${money(propTotal(p))}`);
+  const bt = bonusInfo(p);
+  if (bt) lines.push(`Bonificação (compra ${p.bonus_rule.buy}, ganha ${p.bonus_rule.get}): ${bt.free} grátis${bt.pending > 0 ? ` (${bt.pending} a escolher o sabor pelo cliente)` : ""}. Você recebe ${bt.units} latas; preço efetivo ${money(bt.eff)} por lata (${pct(bt.discount)} de desconto).`);
+  lines.push(`Válida até ${fmtDate(p.valid_until)}.`);
   if (p.client && p.client.rows) {
     lines.push("", `Quanto você pode ganhar vendendo ao consumidor (simulação; custo por lata ${money(p.client.eff)}):`);
     p.client.rows.forEach(r => lines.push(`- ${r.name}: vendendo a ${money(r.price)}, ganho de ${money(r.profit_unit)} por lata (${pct(r.margin)}), ${money(r.profit_pack)} por pack de ${p.client.pack}${r.units ? `, ${money(r.profit_month)} em ${r.units} latas por mês` : ""}`));
@@ -188,9 +209,10 @@ export function proposalText(a, p) {
 function proposalHtml(a, p) {
   const prof = state.profile || {};
   return `<div class="prop-doc"><div class="prop-h"><div><div class="prop-t">Proposta comercial</div><div class="muted">${esc(a.name)}${a.contact_name ? " · " + esc(a.contact_name) : ""}</div></div><div class="r small muted">Versão ${p.v}<br>${esc(fmtDate(p.at))}</div></div>
-    ${(() => { const bo = p.items.some(it => it.bonus_qty > 0); return `<table class="tbl"><thead><tr><th>Item</th><th class="r">Qtd.</th>${bo ? '<th class="r">Bonificação</th>' : ""}<th class="r">Preço un.</th>${bo ? '<th class="r">Preço efetivo</th>' : ""}<th class="r">Total</th><th class="r">Revenda sugerida</th><th class="r">Margem do ponto</th></tr></thead><tbody>
-    ${p.items.map(it => `<tr><td>${esc(it.name)}</td><td class="r num">${it.qty}</td>${bo ? `<td class="r num">${it.bonus_qty > 0 ? "+" + it.bonus_qty + " grátis" : "–"}</td>` : ""}<td class="r num">${money(it.unit_price)}</td>${bo ? `<td class="r num">${money(r2(it.qty * it.unit_price / (it.qty + (it.bonus_qty || 0))))}</td>` : ""}<td class="r num">${money(r2(it.qty * it.unit_price))}</td><td class="r num">${it.resale_price ? money(it.resale_price) : "–"}</td><td class="r num">${it.resale_price ? pct((it.resale_price - it.unit_price) / it.resale_price) : "–"}</td></tr>`).join("")}
-    </tbody><tfoot><tr><td colspan="${bo ? 5 : 3}"><b>Total</b></td><td class="r num"><b>${money(propTotal(p))}</b></td><td colspan="2"></td></tr></tfoot></table>`; })()}
+    ${(() => { const bo = !!bonusInfo(p); return `<table class="tbl"><thead><tr><th>Item</th><th class="r">Qtd.</th>${bo ? '<th class="r">Bonificação</th>' : ""}<th class="r">Preço un.</th><th class="r">Total</th><th class="r">Revenda sugerida</th><th class="r">Margem do ponto</th></tr></thead><tbody>
+    ${p.items.map(it => `<tr><td>${esc(it.name)}</td><td class="r num">${it.qty}</td>${bo ? `<td class="r num">${it.bonus_qty > 0 ? "+" + it.bonus_qty + " grátis" : "–"}</td>` : ""}<td class="r num">${money(it.unit_price)}</td><td class="r num">${money(r2(it.qty * it.unit_price))}</td><td class="r num">${it.resale_price ? money(it.resale_price) : "–"}</td><td class="r num">${it.resale_price ? pct((it.resale_price - it.unit_price) / it.resale_price) : "–"}</td></tr>`).join("")}
+    </tbody><tfoot><tr><td colspan="${bo ? 4 : 3}"><b>Total</b></td><td class="r num"><b>${money(propTotal(p))}</b></td><td colspan="2"></td></tr></tfoot></table>`; })()}
+    ${(() => { const bt = bonusInfo(p); return bt ? `<p class="small" id="propBonus"><b>Bonificação</b> (compra ${p.bonus_rule.buy}, ganha ${p.bonus_rule.get}): ${bt.free} latas grátis${bt.pending > 0 ? `, sabor a escolher pelo cliente: ${bt.pending}` : ""}. Você recebe ${bt.units} latas; preço efetivo <b>${money(bt.eff)}</b> por lata (${pct(bt.discount)} de desconto).</p>` : ""; })()}
     ${p.client && p.client.rows ? scenHtml({ rows: p.client.rows, ref: p.client.ref, pack: p.client.pack, eff: p.client.eff, list: p.client.list }, null, false) : ""}
     <p class="small">Válida até <b>${esc(fmtDate(p.valid_until))}</b>.${p.notes ? `<br>${esc(p.notes)}` : ""}</p>
     ${prof.name ? `<p class="small muted">${esc(prof.name)}${prof.company ? " · " + esc(prof.company) : ""}</p>` : ""}</div>`;
@@ -232,11 +254,11 @@ export function proposalModal(accountId, ctx, products) {
     const prods = products.filter(p => p.active !== false);
     if (!prods.length) return `<div class="empty boxed">Cadastre os itens em Produtos e pedidos &gt; Catálogo${(n.productCatalog || []).length ? " (botão Carregar catálogo do nicho)" : ""} para montar a proposta.</div>`;
     return `<div class="stack">
-      <div class="tbl-wrap"><table class="tbl" id="ppRows"><thead><tr><th>Item</th><th class="r">Qtd.</th><th class="r">Preço un. (R$)</th>${n.pack ? '<th class="r">Bonificação (un.)</th>' : ""}<th class="r">Revenda sugerida</th><th></th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="tbl" id="ppRows"><thead><tr><th>Item</th><th class="r">Qtd.</th><th class="r">Preço un. (R$)</th>${n.pack && calc2.bon ? '<th class="r">Grátis (un.)</th>' : ""}<th class="r">Revenda sugerida</th><th></th></tr></thead><tbody>
       ${rows.map((r, i) => { const res = r.unit_price > 0 && calc2.mk !== "" ? calcResale(r.unit_price, "markup", calc2.mk) : null; return `<tr><td>${esc(r.name)}</td>
         <td class="r"><input class="input num" style="width:80px" type="number" min="1" step="1" data-q="${i}" value="${r.qty}" aria-label="Quantidade de ${esc(r.name)}"></td>
         <td class="r"><input class="input num" style="width:110px" type="number" min="0" step="0.01" data-u="${i}" value="${r.unit_price || ""}" placeholder="${r.pending ? "pendente" : ""}" aria-label="Preço unitário de ${esc(r.name)}"></td>
-        ${n.pack ? `<td class="r"><div class="row" style="gap:4px;justify-content:flex-end"><input class="input num" style="width:70px" type="number" min="0" step="1" data-b="${i}" value="${r.bonus || ""}" placeholder="0" aria-label="Bonificação de ${esc(r.name)}"><button class="btn sm" data-bp="${i}" type="button" title="Bonificar 1 ${esc(n.pack.label)}">+${n.pack.size}</button></div></td>` : ""}
+        ${n.pack && calc2.bon ? `<td class="r"><input class="input num" style="width:70px" type="number" min="0" step="1" data-b="${i}" value="${r.bonus || ""}" placeholder="0" aria-label="Grátis de ${esc(r.name)}"></td>` : ""}
         <td class="r num">${res && res.ok ? money(res.price) + ` <span class="faint small">(${pct(res.margin)})</span>` : "–"}</td><td class="r"><button class="icon-btn" data-rm="${i}" aria-label="Remover">${ic("x")}</button></td></tr>`; }).join("") || `<tr><td colspan="${n.pack ? 6 : 5}" class="muted small">Adicione itens abaixo.</td></tr>`}
       </tbody></table></div>
       <div class="row"><select class="input" id="ppAdd" aria-label="Adicionar item"><option value="">Adicionar item do catálogo</option>${prods.map(p => `<option value="${p.id}">${esc(p.name)}${p.price == null || p.price === "" ? " (preço pendente)" : ""}</option>`).join("")}</select></div>
@@ -244,6 +266,9 @@ export function proposalModal(accountId, ctx, products) {
       <div class="grid g3"><div class="field"><label class="f" for="ppMk">Markup sugerido ao ponto (%)</label><input class="input" id="ppMk" type="number" min="0" step="1" value="${esc(calc2.mk)}" placeholder="opcional"></div>
         <div class="field"><label class="f" for="ppVal">Validade (dias)</label><input class="input" id="ppVal" type="number" min="1" step="1" value="${calc2.days}"></div>
         <div class="field"><label class="f">Total</label><div class="input static num" id="ppTot">${money(r2(rows.reduce((t, r) => t + (r.qty || 0) * (r.unit_price || 0), 0)))}</div></div></div>
+      ${n.pack ? `<div class="stack" style="border:1px dashed var(--line);border-radius:10px;padding:10px"><label class="check"><input type="checkbox" id="ppBon" ${calc2.bon ? "checked" : ""}> Aplicar bonificação nesta proposta <span class="faint small">(desligada por padrão)</span></label>
+        ${calc2.bon ? `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span class="small">Compra</span><input class="input num" style="width:70px" id="ppBuy" type="number" min="1" step="1" value="${esc(calc2.buy)}" aria-label="Latas pagas por rodada"><span class="small">ganha</span><input class="input num" style="width:70px" id="ppGet" type="number" min="1" step="1" value="${esc(calc2.get)}" aria-label="Latas grátis por rodada"><button class="btn sm" type="button" data-prule="5,1">5 + 1</button><button class="btn sm" type="button" data-prule="3,1">3 + 1</button></div>
+        <div class="small muted" id="ppRuleHint">${(() => { const t = bonusTot(), c = rows.reduce((x, r) => x + bonusOf(r), 0); return `${t} grátis pela regra. O cliente escolhe o sabor: ${c === t ? "todos escolhidos." : c < t ? "faltam " + (t - c) + " a escolher (o preço efetivo não muda)." : "você distribuiu " + (c - t) + " a mais que a regra."}`; })()} Sem a regra ligada, vale o preço normal.</div>` : ""}</div>` : ""}
       ${n.pack ? `<div class="stack" style="border:1px dashed var(--line);border-radius:10px;padding:10px"><label class="check"><input type="checkbox" id="ppCli" ${calc2.cli ? "checked" : ""}> Mostrar quanto o cliente ganha vendendo ao consumidor (simulação)</label>
         ${calc2.cli ? `<div class="grid g2"><div class="field"><label class="f" for="ppCVol">Latas vendidas por mês (cenário provável)</label><input class="input" id="ppCVol" type="number" min="0" step="1" value="${esc(calc2.vol)}" placeholder="ex.: ${n.pack.size * 16}"></div>
           <div class="field"><span class="f">Markups dos cenários (%): conservador, provável, otimista</span><div class="row" style="gap:6px">${calc2.scen.map((x, i) => `<input class="input num" style="width:70px" type="number" min="0" step="5" data-cmk="${i}" value="${x.markup}" aria-label="Markup ${esc(x.name)}">`).join("")}</div></div></div>
@@ -251,14 +276,19 @@ export function proposalModal(accountId, ctx, products) {
       <div class="field"><label class="f" for="ppNotes">Condições e observações (aparecem na proposta)</label><textarea class="input" id="ppNotes" placeholder="Pagamento, entrega, pedido mínimo (só o que foi combinado)">${esc(calc2.notes)}</textarea></div>
       <div class="row"><div class="grow small muted">A proposta mostra preço, total e revenda sugerida. Custo e margem internos não aparecem.</div><button class="btn pri" id="ppSave">Salvar versão ${proposalsOf(a).length + 1}</button></div></div>`;
   };
-  const calc2 = { mk: "", days: 7, notes: "", cli: false, vol: "", scen: JSON.parse(JSON.stringify(DEFAULT_SCEN)) };
+  const bonusOf = r => calc2.bon ? Math.max(0, Math.round(num(r.bonus) || 0)) : 0;
+  const bonusTot = () => calc2.bon ? ruleFree(rows.reduce((t, r) => t + (r.qty || 0), 0), calc2.buy, calc2.get) : 0;
+  const calc2 = { bon: false, buy: "5", get: "1", mk: "", days: 7, notes: "", cli: false, vol: "", scen: JSON.parse(JSON.stringify(DEFAULT_SCEN)) };
   const bindForm = () => {
     const add = $("#ppAdd", body); if (!add) return;
     add.onchange = () => { const p = products.find(x => x.id === add.value); if (!p) return; if (rows.some(r => r.product_id === p.id)) return toast("Item já está na proposta."); rows.push({ product_id: p.id, name: p.name, qty: 1, unit_price: p.price == null || p.price === "" ? 0 : Number(p.price), pending: p.price == null || p.price === "" }); draw(); };
     $$("[data-q]", body).forEach(i => i.onchange = () => { rows[i.dataset.q].qty = Math.max(0, Math.round(num(i.value) || 0)); draw(); });
     $$("[data-u]", body).forEach(i => i.onchange = () => { rows[i.dataset.u].unit_price = Math.max(0, r2(num(i.value) || 0)); draw(); });
+    const pb = $("#ppBon", body); if (pb) pb.onchange = () => { calc2.bon = pb.checked; draw(); };
+    const pbb = $("#ppBuy", body); if (pbb) pbb.onchange = () => { calc2.buy = pbb.value; draw(); };
+    const pbg = $("#ppGet", body); if (pbg) pbg.onchange = () => { calc2.get = pbg.value; draw(); };
     $$("[data-b]", body).forEach(i => i.onchange = () => { rows[i.dataset.b].bonus = Math.max(0, Math.round(num(i.value) || 0)); draw(); });
-    $$("[data-bp]", body).forEach(b => b.onclick = () => { const r = rows[b.dataset.bp]; r.bonus = (r.bonus || 0) + n.pack.size; draw(); });
+    $$("[data-prule]", body).forEach(b => b.onclick = () => { const [x, y] = b.dataset.prule.split(","); calc2.buy = x; calc2.get = y; draw(); });
     const cli = $("#ppCli", body); if (cli) cli.onchange = () => { calc2.cli = cli.checked; draw(); };
     const cv = $("#ppCVol", body); if (cv) cv.onchange = () => { calc2.vol = cv.value; draw(); };
     $$("[data-cmk]", body).forEach(i => i.onchange = () => { calc2.scen[i.dataset.cmk].markup = Math.max(0, num(i.value) || 0); draw(); });
@@ -274,9 +304,10 @@ export function proposalModal(accountId, ctx, products) {
       const v = list.reduce((x, p) => Math.max(x, p.v), 0) + 1;
       const mk = calc2.mk === "" ? null : num(calc2.mk);
       const p = { v, at: nowIso(), valid_until: todayIso(calc2.days), notes: calc2.notes.trim().slice(0, 600), markup: mk,
-        items: rows.map(r => { const res = mk != null ? calcResale(r.unit_price, "markup", mk) : null; return Object.assign({ product_id: r.product_id, name: r.name, qty: r.qty, unit_price: r.unit_price, resale_price: res && res.ok ? res.price : null }, r.bonus > 0 ? { bonus_qty: r.bonus } : {}); }) };
+        items: rows.map(r => { const res = mk != null ? calcResale(r.unit_price, "markup", mk) : null; return Object.assign({ product_id: r.product_id, name: r.name, qty: r.qty, unit_price: r.unit_price, resale_price: res && res.ok ? res.price : null }, bonusOf(r) > 0 ? { bonus_qty: bonusOf(r) } : {}); }) };
+      if (n.pack && calc2.bon && num(calc2.buy) > 0 && num(calc2.get) > 0) p.bonus_rule = { buy: Math.floor(num(calc2.buy)), get: Math.floor(num(calc2.get)), total: bonusTot() };
       if (n.pack && calc2.cli) {
-        const paidU = rows.reduce((t, r) => t + r.qty, 0), allU = paidU + rows.reduce((t, r) => t + (r.bonus || 0), 0), paid = rows.reduce((t, r) => t + r.qty * r.unit_price, 0);
+        const paidU = rows.reduce((t, r) => t + r.qty, 0), allU = paidU + bonusTot(), paid = rows.reduce((t, r) => t + r.qty * r.unit_price, 0);
         const cs = clientScenarios({ list: paid / paidU, eff: paid / allU, vol: calc2.vol, pack: n.pack.size, retail: n.pack.consumerPrice ? n.pack.consumerPrice / n.pack.size : null, scen: calc2.scen });
         if (cs.ok) p.client = { list: r2(cs.list), eff: cs.eff, pack: cs.pack, vol: num(calc2.vol) > 0 ? num(calc2.vol) : null, rows: cs.rows, ref: cs.ref, ref_source: "preço de varejo público no site da Bamba", premissas: "markup e volume dos cenários" };
       }
