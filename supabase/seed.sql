@@ -17,6 +17,13 @@ insert into public.m14_niche_templates (niche, kind, name, data) values
   ('reparos','produto','Guia digital de cuidados com a casa','{"product_kind":"infoproduto"}'),
   ('reparos','categoria_despesa','Peças e materiais','{}'),
   ('reparos','categoria_despesa','Ferramentas e equipamentos','{}'),
+  -- Bamba · Rota Zona Sul (refri de fibra, lata 269 ml; preço ao ponto vem da Bamba)
+  ('bamba','produto','Bamba Guaraná lata 269 ml','{"product_kind":"produto"}'),
+  ('bamba','produto','Bamba Cola lata 269 ml','{"product_kind":"produto"}'),
+  ('bamba','produto','Bamba Açaí lata 269 ml','{"product_kind":"produto"}'),
+  ('bamba','servico','Degustação no ponto de venda','{"duration_min":30,"bookable":false}'),
+  ('bamba','categoria_receita','Comissão de vendas Bamba','{}'),
+  ('bamba','categoria_despesa','Deslocamento da rota','{}'),
   -- Escola
   ('escola','servico','Visita à escola','{"duration_min":60,"bookable":true}'),
   ('escola','servico','Entrevista de matrícula','{"duration_min":45,"bookable":true}'),

@@ -432,3 +432,26 @@ details.obj p { margin: 8px 0 0 22px; color: var(--ink-2); line-height: 1.55; ma
 .gate-foot { border-top: 1px solid var(--line); padding-top: 12px; text-align: center; }
 .role-sel { height: 30px; width: auto; }
 .niche-card .ws-mark { color: #fff; }
+
+/* Rota de visitas (nichos com rota: ex. Bamba · Rota Zona Sul) */
+.goal-of { font-size: 15px; color: var(--faint); font-weight: 500; margin-left: 2px; }
+.goal-bar { height: 4px; border-radius: 2px; background: var(--sunken); margin: 6px 0 4px; overflow: hidden; }
+.goal-bar i { display: block; height: 100%; background: var(--brand, var(--niche)); border-radius: 2px; }
+.route-areas { display: flex; gap: 6px; margin: 16px 0 12px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+.route-areas .area { flex: none; height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--surface); color: var(--ink-2); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.route-areas .area .num { color: var(--faint); margin-left: 4px; }
+.route-areas .area.on { border-color: var(--ink); background: var(--ink); color: var(--surface); font-weight: 500; }
+.route-areas .area.on .num { color: inherit; opacity: .75; }
+.route-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: start; }
+.li .s > * + * { margin-left: 10px; }
+.li .s .ico { width: 13px; height: 13px; vertical-align: -2px; margin-right: 3px; }
+.stop { align-items: flex-start; }
+.stop-n { flex: none; width: 24px; height: 24px; border-radius: 12px; background: var(--ink); color: var(--surface); display: grid; place-items: center; font-size: 12.5px; font-weight: 600; margin-top: 1px; }
+.stop-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+.stop-move { display: flex; flex-direction: column; gap: 2px; }
+.stop-move .icon-btn { width: 28px; height: 26px; }
+.stop-move .icon-btn[disabled] { opacity: .3; cursor: default; }
+.ico.rot-up { transform: rotate(180deg); }
+.ico.rot-down { transform: none; }
+@media (max-width: 960px) { .route-split { grid-template-columns: 1fr; } .route-plan { order: -1; } }
+@media (max-width: 600px) { .stop-acts .btn.sm { flex: 1 1 auto; } }

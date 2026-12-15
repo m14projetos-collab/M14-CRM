@@ -52,6 +52,7 @@ js/attendance.js      Turmas e presença (Escola): turmas, chamada, relatório d
 js/hub.js             Hub M14: visão do dono da plataforma (RPC m14_platform_overview; demonstração local por nicho); Nova empresa/Editar
 js/theme.js           marca do cliente: contraste WCAG (ensureContrast, brandTokens, applyBrand), leitura e redução do logo
 js/access.js          acessos: convites por papel, membros, mensagem de convite; modais do Hub (newOrgModal, editOrgModal)
+js/route.js           Rota de visitas (nichos com `route`, ex. Bamba): áreas/bairros, roteiro do dia, Maps/Waze, Visitei/Degustação/Pedido, recompra, metas
 js/ops-ui.js          peças comuns das telas de operação (escolher cliente, wa.me, moeda)
 js/studio.js          Estúdio de nichos · js/agent.js assistente (Gemini, chave só na aba) · js/ui.js utilidades
 supabase/migrations/  FONTE DA VERDADE do banco, em ordem (01 base · 02 campanhas/cobranças · 03 multiempresa · 04 módulos · 05 auditoria · 06 agenda pública · 07 equipe/presença/hub · 08 marca/convites/onboarding)
@@ -102,7 +103,7 @@ docs/                 plano, pagamentos, passo a passo do Supabase, seguranca.md
 - Sem build, sem framework, sem CDN de CSS. ES modules. `node --check js/*.js` precisa passar (o deploy checa).
 - Visual: sem emojis na interface; ícones via `ic("nome")` (sprite em index.html); cor só para fases e marca do nicho.
 - Nicho novo: só dados em `js/niches.js` (+ modelos em `supabase/seed.sql`). Flags: `pf` (pessoa física, esconde CNPJ),
-  `consentRequired`, `catalog`.
+  `consentRequired`, `catalog`, `route` (áreas/bairros + metas; liga a tela Rota de visitas e o filtro por bairro na importação).
 - Objeto novo no store: depois de `Object.assign(defaults, patch)` faça `if (!x.id) x.id = uid()` (patch com `id: undefined` apaga o id).
 - Banco: mudança = **nova** migração `supabase/migrations/AAAAMMDDHHMMSS_nome.sql`, idempotente
   (`if not exists`, `drop policy if exists`), depois `bash scripts/montar_sql.sh`. Toda tabela nova: `org_id`, gatilho
@@ -128,6 +129,7 @@ node --experimental-strip-types --no-warnings tests/functions/test_functions.mjs
 node tests/e2e/campanhas_cobrancas.cjs
 node tests/e2e/operacao.cjs          # agenda + link público, pedidos, financeiro/fiscal, alunos, celular
 node tests/e2e/equipe_presenca_hub.cjs  # equipe, turmas, chamada, relatório 75%/Conselho Tutelar, consentimento, Hub, papel professor
+node tests/e2e/bamba_rota.cjs           # nicho Bamba · Rota Zona Sul: roteiro, Maps/Waze, visita → degustação → pedido → recompra, importação por bairro, celular
 node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
 ```
 
@@ -142,6 +144,7 @@ node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqu
 | Página agendar.html com banco | Chama as funções m14_public_* (testadas no PostgreSQL local); a chamada HTTP real ao Supabase **não foi testada** |
 | Equipe, Turmas e presença, consentimento do responsável, Hub M14, papel professor (migração 07) | Telas prontas no modo local, testadas no navegador (50 verificações); banco testado no PostgreSQL local (27). **Não testado no Supabase real** |
 | Marca do cliente, tela de entrada, recuperação de senha, convites por papel, Hub Nova empresa/Editar (migração 08) | Banco testado no PostgreSQL local (55); telas testadas no navegador com banco simulado (65). **Não testado no Supabase real; envio de e-mail precisa de SMTP próprio** (ver docs/seguranca.md) |
+| Nicho Bamba · Rota Zona Sul + tela Rota de visitas (docs/bamba-rota-zona-sul.md) | Pronto no modo local, testado no navegador (46 verificações). Sem migração: usa atividades (`meeting` + `channel`) e `custom`. Roteiro do dia e metas só no aparelho. Condições comerciais da Bamba pendentes |
 | App usa org do usuário sem seletor de empresa | Limitação: um login = uma empresa |
 
 ## 8. Backlog priorizado
