@@ -608,3 +608,15 @@ button.kpi:hover { border-color: var(--line-strong); transform: translateY(-1px)
   html.printing-doc #printDoc { display: block; padding: 0; color: #000; }
   html.printing-doc .prop-doc { border: 0; }
 }
+
+/* Relatórios por abas (etapa 4) */
+.bar-btn { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 4px 6px; margin: 0 -6px; border-radius: 6px; cursor: pointer; color: inherit; font: inherit; }
+.bar-btn:hover { background: var(--sunken); }
+.bar-btn.on { background: color-mix(in srgb, var(--brand) 10%, transparent); }
+.bar-btn:focus-visible { outline: 2px solid var(--brand); }
+.barrow .bar > i { background: var(--c, var(--brand-text, var(--brand))); }
+.rep-kpis .kpi.static { cursor: default; }
+.rep-kpis .kpi .v { font-size: 22px; }
+.linechart { width: 100%; height: auto; display: block; }
+.linechart .ax { font-size: 11px; fill: var(--muted); }
+#repTable tr[data-open] { cursor: pointer; }

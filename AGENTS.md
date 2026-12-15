@@ -48,6 +48,8 @@ js/capture.js         lógica da captura.html (consentimento obrigatório, honey
 js/agenda.js          Atendimentos: serviços, horários, semana, link de agendamento, concluir e cobrar
 js/booking-core.js    cálculo de horários livres (mesma regra de m14_public_slots no banco)
 js/students.js        Alunos (Escola): família = responsável financeiro, mensalidades por aluno, rematrícula
+js/relatorios.js      Relatórios em 5 abas (Visão geral, Prospecção, Clientes, Vendas, Pipeline): cada aba gera uma lista de linhas filtrada (período, região, segmento, clique no gráfico) e indicadores, gráficos, tabela e exportação saem dela. Exportar: CSV/XLSX (js/xlsx.js, sem biblioteca)/PDF/resumo; perfil externo bloqueia campos pessoais e internos
+js/xlsx.js            gerador .xlsx mínimo (zip sem compressão, texto inlineStr protegido contra fórmula)
 js/revenda.js         Calculadora de revenda (markup/margem/preço, validações) e proposta versionada (custom.propostas da conta, cópia congelada dos preços; PDF pela impressão; texto copiável; custo interno nunca aparece); catálogo do nicho sem preço (n.productCatalog, sem duplicar por código/nome)
 js/products.js        Produtos e pedidos: catálogo, pedido gera cobrança, entrega de infoproduto por wa.me
 js/finance.js         Financeiro e fiscal: lançamentos, categorias, fluxo 6 meses, resultado, NFS-e registrada, CSV
@@ -140,6 +142,7 @@ node tests/e2e/bamba_captacao.cjs      # Captar leads (mapa/Receita/IA simulados
 node tests/e2e/bamba_logo.cjs           # logo oficial da Bamba no menu e na troca de nicho; link direto ?nicho=bamba#rota
 node tests/e2e/pipeline.cjs             # Kanban/Lista, prioridade, teclado, perda com motivo, reversão quando o banco recusa, painel lateral, celular
 node tests/e2e/revenda.cjs              # catálogo Bamba sem preço e sem duplicar, calculadora (caso R$ 5 + 100% = R$ 10), proposta versionada, preço muda e versão antiga fica
+node tests/e2e/relatorios.cjs           # 5 abas, filtros e clique no gráfico, exportação igual à tela (CSV/XLSX conferidos), perfil externo, fórmula bloqueada, resumo
 node tests/e2e/modernizacao.cjs         # tema claro/escuro/sistema, menu recolhível, Início com período, Carteira por abas, busca por telefone
 node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
 ```

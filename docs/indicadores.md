@@ -78,3 +78,19 @@ Os prazos ficam neste aparelho (localStorage `m14_carteira_cfg`) e podem ser mud
 - Proposta: cada versão guarda itens, quantidades e preços do momento (custom.propostas, até 20 versões). Mudar o catálogo não altera versões salvas.
 - A proposta mostra preço ao ponto, total, revenda sugerida e margem do ponto. O custo do catálogo (interno) nunca entra no texto, no PDF nem no WhatsApp.
 - Catálogo Bamba: só sabores e lata (deck oficial). Preço ao ponto fica pendente até a Bamba enviar a tabela.
+
+## Relatórios por abas (etapa 4)
+
+| Aba | Registros (linhas da tabela e da exportação) | Depende do período? |
+|---|---|---|
+| Visão geral | Funil: contas por fase hoje, valor e ponderado. Indicadores "no período": novos leads, pedidos (rota) ou vendas, conversão | Funil não; indicadores sim |
+| Prospecção | Contas cadastradas no período; contatos = interações (sem tarefas e mudanças de fase) no período | Sim |
+| Clientes | Contas na fase de cliente (rota: 1º pedido ou mais), com situação da Carteira | Não (retrato de hoje) |
+| Vendas | Rota: registros de Pedido no período (valor = latas × preço por lata da ficha). Outros nichos: ganhos no período (valor da ficha) | Sim |
+| Pipeline | Oportunidades em aberto, valor, probabilidade, ponderado, próxima ação, dias na fase | Não |
+
+- Filtros de região e segmento e o clique numa barra do gráfico valem para indicadores, tabela e exportação ao mesmo tempo.
+- Custo interno = média do custo dos produtos do nicho com custo cadastrado; margem interna = (preço por unidade − custo médio) ÷ preço. Sem custo cadastrado, fica em branco. São colunas internas.
+- Perfil "Compartilhar com terceiros": telefone, e-mail, contato, custo e margem internos não entram e não podem ser marcados. O resumo copiado leva só totais.
+- Planilhas: texto que começa com =, +, - ou @ recebe apóstrofo (CSV e XLSX). No XLSX texto é sempre célula de texto, nunca fórmula.
+- Permissão no servidor: a exportação usa só o que o login carregou do banco, que já passou pela RLS da empresa. Não há rota de exportação que leia o banco por fora.

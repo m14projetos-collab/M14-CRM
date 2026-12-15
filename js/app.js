@@ -24,6 +24,7 @@ import { renderLigacoes, goalsPanelHtml, bindGoalsPanel, briefingHtml, callScrip
 import { getPeriod, computeKpis, kpisHtml, openKpiRows, periodBarHtml, bindPeriodBar, formulasHtml } from "./dashboard.js";
 import { TABS, STATUS_LABEL, classify, carteiraCfg, setCarteiraCfg, matchQuery, regionOf, isOpenDeal } from "./carteira.js";
 import { renderPipeline, closePanel } from "./pipeline.js";
+import { renderRelatorios } from "./relatorios.js";
 
 let view = "hoje";
 let accSort = { key: "updated_at", dir: -1 };
@@ -103,9 +104,10 @@ function render() {
   $$(".nav").forEach(b => b.classList.toggle("on", b.dataset.view === view));
   const el = $("#view");
   const n = niche();
-  const views = { hoje: renderHoje, contas: renderContas, agenda: renderAgenda, playbook: renderPlaybook, relatorios: renderRelatorios, config: renderConfig };
+  const views = { hoje: renderHoje, contas: renderContas, agenda: renderAgenda, playbook: renderPlaybook, config: renderConfig };
   if (view !== "pipeline") closePanel();
   if (view === "pipeline") renderPipeline(el, ctx);
+  else if (view === "relatorios") renderRelatorios(el, ctx);
   else if (view === "prospeccao") renderProspeccao(el, ctx);
   else if (view === "captar") renderCaptar(el, ctx);
   else if (view === "ligacoes") renderLigacoes(el, ctx);
@@ -673,38 +675,6 @@ function renderPlaybook(el, n) {
 }
 
 // ---------------------------------------------------------------- RELATÓRIOS
-function renderRelatorios(el, n) {
-  const accs = nicheAccounts();
-  const won = accs.filter(a => a.stage === 6), lost = accs.filter(a => a.stage === 0), open = accs.filter(a => a.stage >= 1 && a.stage <= 5);
-  const conv = won.length + lost.length ? Math.round(won.length / (won.length + lost.length) * 100) : null;
-  const weighted = open.reduce((s, a) => s + accountValue(a) * stageProb(a, n) / 100, 0);
-  const maxCount = Math.max(1, ...n.stages.map((s, i) => accs.filter(a => a.stage === i + 1).length));
-  const groupBy = (key, list) => { const m = {}; list.forEach(a => { const k = (key === "lost_reason" ? a.lost_reason : a[key]) || "Não informado"; m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 8); };
-  const bars = (rows, color) => { const mx = Math.max(1, ...rows.map(r => r[1])); return rows.length ? rows.map(([k, v]) => `<div class="barrow"><div class="row between small"><span>${esc(k)}</span><b class="num">${v}</b></div><div class="bar"><i style="width:${v / mx * 100}%;background:${color}"></i></div></div>`).join("") : '<div class="hint">Sem dados ainda.</div>'; };
-  const acts30 = state.activities.filter(x => x.niche === n.id && x.kind !== "task" && x.kind !== "stage" && daysFromToday(x.created_at) >= -30);
-  const panel = (t, body) => `<section class="panel"><div class="panel-h"><h3>${t}</h3></div><div class="panel-b">${body}</div></section>`;
-  const neutral = "var(--ink-2)";
-  el.innerHTML = `${head("Relatórios de " + esc(n.name), "Números calculados a partir dos dados cadastrados neste navegador ou no seu banco.", `<button class="btn no-print" id="btnPrint">${ic("printer")}Imprimir ou salvar PDF</button>`)}
-    ${goalsPanelHtml(n)}
-    <div class="metrics" style="margin-top:16px">
-      <div class="metric"><div class="l">Em aberto</div><div class="v">${open.length}</div><div class="s">${moneyShort(open.reduce((s, a) => s + accountValue(a), 0))}</div></div>
-      <div class="metric"><div class="l">Previsão ponderada</div><div class="v">${moneyShort(weighted)}</div><div class="s">Valor vezes probabilidade da fase</div></div>
-      <div class="metric"><div class="l">Ganhos</div><div class="v">${won.length}</div><div class="s">${moneyShort(won.reduce((s, a) => s + accountValue(a), 0))} em ${esc(n.value.resultLabel.toLowerCase())}</div></div>
-      <div class="metric"><div class="l">Conversão</div><div class="v">${conv === null ? "–" : conv + "%"}</div><div class="s">Ganhos sobre ganhos e perdidos</div></div>
-    </div>
-    <div class="grid g2" style="margin-top:16px">
-      ${panel("Funil por fase", n.stages.map((s, i) => { const c = accs.filter(a => a.stage === i + 1); return `<div class="barrow"><div class="row between small"><span class="stage"><i class="sw" style="background:${s.color}"></i>${esc(s.name)}</span><span class="num muted">${c.length}, ${moneyShort(c.reduce((t, a) => t + accountValue(a), 0))}</span></div><div class="bar"><i style="width:${c.length / maxCount * 100}%;background:${s.color}"></i></div></div>`; }).join("") + `<div class="hint" style="margin-top:8px">Perdidos: ${lost.length}</div>`)}
-      ${panel("Atividade nos últimos 30 dias", bars(Object.entries(acts30.reduce((m, x) => { const k = { whatsapp: "WhatsApp", call: "Ligações", email: "E-mails", meeting: "Reuniões", note: "Notas" }[x.kind] || x.kind; m[k] = (m[k] || 0) + 1; return m; }, {})), neutral))}
-      ${panel("Por segmento", bars(groupBy("segment", accs), neutral))}
-      ${panel("Por origem do lead", bars(groupBy("source", accs), neutral))}
-      ${n.route ? panel("Por bairro", bars(Object.entries(accs.reduce((mm, a) => { const k = bairroOf(a, n) || "Sem bairro"; mm[k] = (mm[k] || 0) + 1; return mm; }, {})).sort((x, y) => y[1] - x[1]).slice(0, 10), neutral)) : panel("Por cidade", bars(groupBy("city", accs), neutral))}
-      ${n.route ? panel(esc(n.competitorLabel), bars(groupBy("competitor", accs), neutral)) : ""}
-      ${panel("Motivos de perda", bars(groupBy("lost_reason", lost), "var(--bad)"))}
-    </div>`;
-  $("#btnPrint", el).onclick = () => window.print();
-  bindGoalsPanel(el, n, ctx);
-}
-
 // ---------------------------------------------------------------- CONFIGURAÇÕES
 function renderConfig(el) {
   const cfg = sync.cfg();
