@@ -37,7 +37,9 @@ agendar.html          página pública de autoagendamento (js/agendar.js; funç�
 css/app.css           visual "premium": IBM Plex, sem emojis, ícones de linha, tema claro/escuro
 js/niches.js          SÓ DADOS dos nichos (fases, campos, modelos de mensagem, cadência, objeções, catálogo)
 js/store.js           estado (localStorage m14_crm_v1) + sincronização Supabase (upsert por tabela)
-js/app.js             telas: Hoje, Kanban, Contas, ficha, Configurações
+js/app.js             telas: Início, Kanban, Carteira, ficha, Configurações; tema claro/escuro/sistema (m14_crm_theme) e menu recolhível (m14_side_collapsed)
+js/dashboard.js       Início: período (hoje/semana/mês/trimestre/ano/personalizado), indicadores com comparação e clique para ver registros; fórmulas em docs/indicadores.md
+js/carteira.js        Carteira: situação (ativo/prospect/inativo/perdido/reativação), prazos ajustáveis (m14_carteira_cfg), busca com telefone normalizado
 js/prospect.js        prospecção (Receita/BrasilAPI) e importação CSV (importRows)
 js/campaigns.js       Campanhas: links UTM, página de captura, métricas (CPL, CAC, conversão)
 js/billing.js         Cobranças: parcelas, régua d-3/d0/d+1/d+5, Pix BR Code, WhatsApp 1 clique, recibo
@@ -134,6 +136,7 @@ node tests/e2e/equipe_presenca_hub.cjs  # equipe, turmas, chamada, relatório 75
 node tests/e2e/bamba_rota.cjs           # nicho Bamba · Rota Zona Sul: roteiro, Maps/Waze, visita → degustação → pedido → recompra, importação por bairro, celular
 node tests/e2e/bamba_captacao.cjs      # Captar leads (mapa/Receita/IA simulados), sócios + LGPD, metas, briefing, ligações, otimizar rota, celular
 node tests/e2e/bamba_logo.cjs           # logo oficial da Bamba no menu e na troca de nicho; link direto ?nicho=bamba#rota
+node tests/e2e/modernizacao.cjs         # tema claro/escuro/sistema, menu recolhível, Início com período, Carteira por abas, busca por telefone
 node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
 ```
 

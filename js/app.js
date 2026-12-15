@@ -21,20 +21,24 @@ import { nicheMarkHtml } from "./niches.js";
 import { applyBrand, brandTokens, readLogo, HEX } from "./theme.js";
 import { renderCaptar, partnersHtml, bindPartners } from "./leads.js";
 import { renderLigacoes, goalsPanelHtml, bindGoalsPanel, briefingHtml, callScript, visitScript } from "./metas.js";
+import { getPeriod, computeKpis, kpisHtml, openKpiRows, periodBarHtml, bindPeriodBar, formulasHtml } from "./dashboard.js";
+import { TABS, STATUS_LABEL, classify, carteiraCfg, setCarteiraCfg, matchQuery, regionOf, isOpenDeal } from "./carteira.js";
 
 let view = "hoje";
 let accSort = { key: "updated_at", dir: -1 };
-let accFilter = { q: "", stage: "open", segment: "", city: "", ageMin: "", ageMax: "" };
+let accFilter = { q: "", tab: "todos", stage: "", segment: "", city: "", region: "", ageMin: "", ageMax: "", page: 0 };
+const PAGE = 50;
 
 // ---------------------------------------------------------------- contexto compartilhado
 const ctx = { render, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate };
 
 // ---------------------------------------------------------------- tema, rótulos e navegação
-const VIEW_LABEL = { hoje: "Hoje", contas: null, pipeline: "Pipeline", rota: "Rota de visitas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
+const VIEW_LABEL = { hoje: "Início", contas: "Carteira", pipeline: "Pipeline", rota: "Rota de visitas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
 
 function applyNiche() {
   const n = niche();
   document.documentElement.style.setProperty("--niche", n.color || "#5B6472");
+  document.documentElement.dataset.niche = n.id;
   const b = currentBrand();
   applyBrand(b.color || n.color, document.documentElement.dataset.theme);
   const mk = $("#nicheMark");
@@ -51,11 +55,31 @@ function applyNiche() {
   document.title = (VIEW_LABEL[view] || n.entity.plural) + " · " + (b.name || "M14 CRM");
 }
 
-function setTheme(t) {
-  document.documentElement.dataset.theme = t;
-  try { localStorage.setItem("m14_crm_theme", t); } catch (e) { /* ignore */ }
-  const b = $("#btnTheme"); if (b) b.innerHTML = ic(t === "dark" ? "sun" : "moon");
+/** Tema: "light", "dark" ou "system" (segue o sistema operacional). Preferência fica em localStorage m14_crm_theme. */
+const DARK_MQ = window.matchMedia ? matchMedia("(prefers-color-scheme: dark)") : null;
+function themePref() { const p = document.documentElement.dataset.themePref; return p === "light" || p === "dark" ? p : "system"; }
+function resolveTheme(pref) { return pref === "light" || pref === "dark" ? pref : (DARK_MQ && DARK_MQ.matches ? "dark" : "light"); }
+function setTheme(pref, persist) {
+  const p = pref === "light" || pref === "dark" ? pref : "system";
+  const t = resolveTheme(p);
+  const d = document.documentElement; d.dataset.theme = t; d.dataset.themePref = p;
+  if (persist !== false) { try { localStorage.setItem("m14_crm_theme", p); } catch (e) { /* ignore */ } }
+  const b = $("#btnTheme"); if (b) { b.innerHTML = ic(p === "system" ? "monitor" : t === "dark" ? "moon" : "sun"); b.setAttribute("aria-label", "Tema: " + { light: "claro", dark: "escuro", system: "do sistema" }[p] + ". Trocar tema"); }
+  $$("#themeMenu [data-theme-pref]").forEach(x => x.setAttribute("aria-checked", String(x.dataset.themePref === p)));
+  const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = t === "dark" ? "#121418" : "#F3F4F6";
   applyBrand(currentBrand().color || niche().color, t);
+}
+function toggleThemeMenu(open) {
+  const menu = $("#themeMenu"), b = $("#btnTheme"); if (!menu) return;
+  const on = open ?? menu.classList.contains("hidden");
+  menu.classList.toggle("hidden", !on); b.setAttribute("aria-expanded", String(on));
+  if (on) { const cur = menu.querySelector('[aria-checked="true"]') || menu.querySelector("button"); cur.focus(); }
+}
+/** Menu lateral recolhível (computador). Preferência em localStorage m14_side_collapsed. */
+function setCollapsed(on) {
+  document.documentElement.classList.toggle("side-collapsed", on);
+  try { localStorage.setItem("m14_side_collapsed", on ? "1" : "0"); } catch (e) { /* ignore */ }
+  const b = $("#btnCollapse"); if (b) { b.setAttribute("aria-expanded", String(!on)); b.setAttribute("aria-label", on ? "Expandir menu" : "Recolher menu"); b.title = (on ? "Expandir menu" : "Recolher menu") + " ( [ )"; }
 }
 
 function toggleMenu(open) {
@@ -98,6 +122,7 @@ function render() {
   const b = $("#badgeHoje"); b.textContent = late; b.classList.toggle("hidden", !late);
   $$('[data-view="alunos"],[data-view="presenca"]').forEach(b => b.classList.toggle("hidden", !n.students));
   $$('[data-view="rota"]').forEach(b => b.classList.toggle("hidden", !n.route));
+  $$(".nav-campo").forEach(g => g.classList.toggle("hidden", !n.route));
   $$('[data-view="captar"]').forEach(b => b.classList.toggle("hidden", !!n.pf));
   applyRole();
   const pend = nicheAppointments().filter(x => x.status === "pendente").length; const ba = $("#badgeAtend"); if (ba) { ba.textContent = pend; ba.classList.toggle("hidden", !pend); }
@@ -178,26 +203,20 @@ function contact(acc, channel, text, subject) {
 // ---------------------------------------------------------------- HOJE
 const WEEK = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" });
 function renderHoje(el, n) {
+  const per = getPeriod(); const kp = computeKpis(n, per);
   const accs = nicheAccounts();
   const open = accs.filter(a => a.stage >= 1 && a.stage <= 5);
-  const pipe = open.reduce((s, a) => s + accountValue(a), 0);
-  const weighted = open.reduce((s, a) => s + accountValue(a) * stageProb(a, n) / 100, 0);
-  const month = todayIso().slice(0, 7);
-  const wonMonth = accs.filter(a => a.stage === 6 && String(a.won_at || "").slice(0, 7) === month);
   const tasks = openTasks().sort((a, b) => String(a.due_date || "9").localeCompare(String(b.due_date || "9")));
   const due = tasks.filter(t => (daysFromToday(t.due_date) ?? 99) <= 0);
-  const noNext = open.filter(a => !nextTask(a.id));
+  const noNext = accs.filter(a => isOpenDeal(a, n) && !nextTask(a.id));
   const date = WEEK.format(new Date());
   const greet = state.profile.name ? `Olá, ${esc(state.profile.name.split(" ")[0])}` : "Hoje";
   el.innerHTML = `
     ${head(greet, `${esc(date.charAt(0).toUpperCase() + date.slice(1))}. ${due.length ? `${due.length} ${due.length === 1 ? "tarefa pede" : "tarefas pedem"} atenção.` : "Nenhuma tarefa atrasada."}`,
       `${n.route ? `<button class="btn pri" data-go="rota">${ic("route")}Rota de hoje</button>` : ""}${n.pf ? "" : `<button class="btn" data-go="captar">${ic("pin")}Captar leads</button>`}<button class="btn" data-go="ligacoes">${ic("phone")}Ligações</button>`)}
-    <div class="metrics">
-      <div class="metric"><div class="l">${esc(n.entity.plural)} no funil</div><div class="v">${open.length}</div><div class="s">${accs.length} cadastrados</div></div>
-      <div class="metric"><div class="l">${esc(n.value.resultLabel)} em aberto</div><div class="v">${moneyShort(pipe)}</div><div class="s">Ponderado ${moneyShort(weighted)}</div></div>
-      <div class="metric"><div class="l">Ganhos no mês</div><div class="v">${wonMonth.length}</div><div class="s">${moneyShort(wonMonth.reduce((s, a) => s + accountValue(a), 0))}</div></div>
-      <div class="metric"><div class="l">Tarefas vencidas</div><div class="v ${due.length ? "bad" : ""}">${due.length}</div><div class="s">${tasks.length} abertas</div></div>
-    </div>
+    ${periodBarHtml(per)}
+    ${kpisHtml(kp, n)}
+    <div style="margin-top:10px">${formulasHtml()}</div>
     ${nicheCharges().length ? (() => { const bs = billingSummary(); const rq = reguaQueue().length; return `<section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Financeiro</h3><button class="btn ghost sm" data-go="cobrancas">Abrir cobranças</button></div>
       <div class="panel-b"><div class="fin-row"><span>A receber no mês <b class="num">${money(bs.aReceberMes)}</b></span><span>Recebido <b class="num">${money(bs.recebidoMes)}</b></span><span class="${bs.vencidoQtd ? "bad-t" : ""}">Em atraso <b class="num">${money(bs.vencidoValor)}</b> (${bs.vencidoQtd})</span><span>${rq ? `<b>${rq}</b> ${rq === 1 ? "lembrete" : "lembretes"} para enviar hoje` : "Nenhum lembrete hoje"}</span></div></div></section>`; })() : ""}
     <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Briefing do dia</h3><button class="btn ghost sm" data-go="relatorios">Metas e relatórios</button></div><div class="panel-b">${briefingHtml(n, 4)}</div></section>
@@ -214,6 +233,8 @@ function renderHoje(el, n) {
       <li>Em <b>Prospecção</b>, escolha CNAE, cidade e porte e importe a lista, ou cadastre pelo CNPJ.</li>
       <li>Use WhatsApp, ligação e e-mail pela ficha. O contato fica registrado e o follow-up é agendado.</li></ol></div></section>`}`;
   bindCommon(el);
+  bindPeriodBar(el, per, () => render());
+  $$("[data-kpi]", el).forEach(b => b.onclick = () => openKpiRows(b.dataset.kpi, kp, n, ctx));
   $$("[data-plan]", el).forEach(b => b.onclick = () => { ensureTask(b.dataset.plan, "Próximo contato", 2, "WhatsApp"); toast("Tarefa criada para daqui a 2 dias."); render(); });
 }
 
@@ -261,72 +282,130 @@ function ageOf(birth) {
   if (t.getMonth() < b.getMonth() || (t.getMonth() === b.getMonth() && t.getDate() < b.getDate())) a--;
   return a;
 }
-function filteredAccounts(n) {
-  const q = (accFilter.q || "").toLowerCase().trim();
-  const qd = onlyDigits(q);
+function filteredAccounts(n, ignoreTab) {
+  const cfg = carteiraCfg(n);
+  const tabF = (TABS.find(t => t[0] === accFilter.tab) || TABS[0])[2];
   let list = nicheAccounts().filter(a => {
-    if (accFilter.stage === "open" && !(a.stage >= 1 && a.stage <= 5)) return false;
-    if (accFilter.stage === "won" && a.stage !== 6) return false;
-    if (accFilter.stage === "lost" && a.stage !== 0) return false;
+    a._k = classify(a, n, cfg);
+    if (!ignoreTab && !tabF(a._k)) return false;
     if (/^\d$/.test(accFilter.stage) && String(a.stage) !== accFilter.stage) return false;
     if (accFilter.segment && a.segment !== accFilter.segment) return false;
     if (accFilter.city && (a.city || "") !== accFilter.city) return false;
+    if (accFilter.region && regionOf(a, n) !== accFilter.region) return false;
     if (n.b2c && (accFilter.ageMin || accFilter.ageMax)) {
       const age = ageOf(a.birth_date); if (age === null) return false;
       if (accFilter.ageMin && age < Number(accFilter.ageMin)) return false;
       if (accFilter.ageMax && age > Number(accFilter.ageMax)) return false;
     }
-    if (q) {
-      const hay = [a.name, a.legal_name, a.contact_name, a.email, a.city, a.segment, a.notes].join(" ").toLowerCase();
-      if (!hay.includes(q) && !(qd.length >= 4 && (normCnpj(a.cnpj).includes(q.toUpperCase().replace(/[^0-9A-Z]/g, "")) || onlyDigits(a.cnpj).includes(qd) || onlyDigits(a.phone).includes(qd)))) return false;
-    }
-    return true;
+    return matchQuery(a, accFilter.q, n);
   });
   const k = accSort.key, d = accSort.dir;
-  const val = a => k === "value" ? accountValue(a) : k === "next" ? ((nextTask(a.id) || {}).due_date || "9999") : (a[k] ?? "");
+  const val = a => k === "value" ? accountValue(a) : k === "next" ? ((nextTask(a.id) || {}).due_date || "9999") : k === "region" ? regionOf(a, n) : k === "status" ? a._k.status : (a[k] ?? "");
   list.sort((x, y) => { const a = val(x), b = val(y); return (typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "pt-BR")) * d; });
   return list;
 }
+function statusChip(k) {
+  const st = k.reativar && accFilter.tab === "reativacao" ? "reativacao" : k.status;
+  return `<span class="chip ${st}" title="${esc(k.motivo || "")}">${esc(STATUS_LABEL[st])}</span>`;
+}
 function renderContas(el, n) {
   const all = nicheAccounts();
-  const cities = [...new Set(all.map(a => a.city).filter(Boolean))].sort();
+  const base = filteredAccounts(n, true);
+  const counts = {}; TABS.forEach(([k, , f]) => { counts[k] = base.filter(a => f(a._k)).length; });
   const list = filteredAccounts(n);
-  const th = (k, l, cls) => `<th data-sort="${k}" class="${cls || ""}" aria-sort="${accSort.key === k ? (accSort.dir > 0 ? "ascending" : "descending") : "none"}">${l}${accSort.key === k ? `<span class="faint">${accSort.dir > 0 ? " ↑" : " ↓"}</span>` : ""}</th>`;
-  const scopes = [["open", "Em aberto"], ["all", "Todos"], ["won", "Ganhos"], ["lost", "Perdidos"]];
+  const pages = Math.max(1, Math.ceil(list.length / PAGE)); if (accFilter.page >= pages) accFilter.page = pages - 1;
+  const shown = list.slice(accFilter.page * PAGE, accFilter.page * PAGE + PAGE);
+  const cities = [...new Set(all.map(a => a.city).filter(Boolean))].sort();
+  const regions = [...new Set(all.map(a => regionOf(a, n)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const cfg = carteiraCfg(n);
+  const th = (k, l, cls) => `<th data-sort="${k}" class="${cls || ""}" aria-sort="${accSort.key === k ? (accSort.dir > 0 ? "ascending" : "descending") : "none"}" tabindex="0">${l}${accSort.key === k ? `<span class="faint">${accSort.dir > 0 ? " ↑" : " ↓"}</span>` : ""}</th>`;
+  const tabHint = { todos: "", ativos: `Clientes com compra nos últimos ${cfg.inativoDias} dias.`, prospects: "Negócios em aberto, antes do primeiro pedido ou fechamento.",
+    inativos: `Clientes sem compra há mais de ${cfg.inativoDias} dias e negócios perdidos.`, reativacao: `Clientes inativos${cfg.recompraDias ? `, com recompra vencida (${cfg.recompraDias} dias)` : ""} e perdidos há mais de ${cfg.reativarPerdidoDias} dias.` }[accFilter.tab];
   el.innerHTML = `
-    ${head(esc(n.entity.plural), `${list.length} de ${all.length} ${esc(all.length === 1 ? n.entity.singular.toLowerCase() : n.entity.plural.toLowerCase())}`,
-      `<button class="btn" id="btnCsv">${ic("download")}Exportar CSV</button><button class="btn pri" data-new>${ic("plus")}Adicionar</button>`)}
+    ${head("Carteira", `${esc(n.entity.plural)}: ${list.length} de ${all.length}${tabHint ? ". " + esc(tabHint) : ""}`,
+      `<button class="btn ghost" id="btnCartCfg" title="Prazos da carteira">${ic("settings")}Prazos</button><button class="btn" id="btnCsv">${ic("download")}Exportar CSV</button><button class="btn pri" data-new>${ic("plus")}Adicionar</button>`)}
+    <div class="tabsbar" role="tablist" aria-label="Situação na carteira">${TABS.map(([k, l]) => `<button role="tab" id="tab-${k}" aria-selected="${accFilter.tab === k}" data-tab2="${k}">${l}<span class="n">${counts[k]}</span></button>`).join("")}</div>
     <div class="toolbar">
-      <div class="seg" role="tablist">${scopes.map(([k, l]) => `<button data-scope="${k}" class="${accFilter.stage === k ? "on" : ""}">${l}</button>`).join("")}</div>
-      <label class="search" style="width:260px">${ic("search")}<input id="fQ" placeholder="Nome, CNPJ, telefone, contato" value="${esc(accFilter.q)}"></label>
+      <label class="search" style="width:300px">${ic("search")}<input id="fQ" placeholder="Empresa, contato, telefone, e-mail, CNPJ, bairro" value="${esc(accFilter.q)}" aria-label="Buscar na carteira"></label>
       <select class="input" id="fStage" aria-label="Fase"><option value="">Qualquer fase</option>${n.stages.map((s, i) => `<option value="${i + 1}">${esc(s.name)}</option>`).join("")}</select>
       <select class="input" id="fSeg" aria-label="Segmento"><option value="">Todos os segmentos</option>${n.segments.map(s => `<option ${accFilter.segment === s ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
-      <select class="input" id="fCity" aria-label="Cidade"><option value="">Todas as cidades</option>${cities.map(c => `<option ${accFilter.city === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+      ${regions.length ? `<select class="input" id="fReg" aria-label="Região"><option value="">Todas as regiões</option>${regions.map(c => `<option ${accFilter.region === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>` : ""}
+      ${!n.route && cities.length > 1 ? `<select class="input" id="fCity" aria-label="Cidade"><option value="">Todas as cidades</option>${cities.map(c => `<option ${accFilter.city === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>` : ""}
       ${n.b2c ? `<span class="small muted">Idade</span><input class="input" id="fAgeMin" type="number" min="0" placeholder="de" value="${esc(accFilter.ageMin)}" style="width:72px"><input class="input" id="fAgeMax" type="number" min="0" placeholder="até" value="${esc(accFilter.ageMax)}" style="width:72px">` : ""}
+      ${accFilter.q || accFilter.stage || accFilter.segment || accFilter.region || accFilter.city ? `<button class="btn ghost sm" id="fClear">${ic("x")}Limpar filtros</button>` : ""}
     </div>
     ${n.b2c ? `<div class="hint" style="margin:-4px 0 12px">O filtro de idade vale só para leads da sua base com consentimento registrado.</div>` : ""}
     ${list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>
-      ${th("name", "Nome")}${th("stage", "Fase")}${th("city", "Cidade")}${th("segment", "Segmento")}${th("value", esc(n.value.resultLabel), "r")}${th("next", "Próximo passo")}<th class="r"><span class="hidden">Ações</span></th></tr></thead><tbody>
-      ${list.map(a => { const t = nextTask(a.id); const d = t ? daysFromToday(t.due_date) : null; return `<tr>
-        <td class="name" data-open="${a.id}"><b>${esc(a.name)}</b>${a.cnpj ? `<div class="sub num">${esc(fmtCnpj(a.cnpj))}</div>` : a.contact_name ? `<div class="sub">${esc(a.contact_name)}</div>` : ""}</td>
-        <td>${stageTag(a, n)}</td><td>${esc(a.city || "")}${a.uf ? `<span class="faint">/${esc(a.uf)}</span>` : ""}</td><td>${esc(a.segment || "")}</td>
+      ${th("name", "Nome")}${th("status", "Situação")}${th("stage", "Fase")}${th("region", "Região")}${th("segment", "Segmento")}${th("value", esc(n.value.resultLabel), "r")}${th("next", "Próximo passo")}<th class="r"><span class="hidden">Ações</span></th></tr></thead><tbody>
+      ${shown.map(a => { const t = nextTask(a.id); const d = t ? daysFromToday(t.due_date) : null; return `<tr>
+        <td class="name" data-open="${a.id}"><b>${esc(a.name)}</b>${a.contact_name ? `<div class="sub">${esc(a.contact_name)}${a.phone ? ` · <span class="num">${esc(a.phone)}</span>` : ""}</div>` : a.cnpj ? `<div class="sub num">${esc(fmtCnpj(a.cnpj))}</div>` : a.phone ? `<div class="sub num">${esc(a.phone)}</div>` : ""}</td>
+        <td>${statusChip(a._k)}${a._k.motivo ? `<div class="sub">${esc(a._k.motivo)}</div>` : ""}</td>
+        <td>${stageTag(a, n)}</td><td>${esc(regionOf(a, n))}</td><td>${esc(a.segment || "")}</td>
         <td class="r num">${accountValue(a) ? money(accountValue(a)) : '<span class="faint">–</span>'}</td>
-        <td>${t ? `<div>${esc(t.title)}</div><div class="sub due ${d < 0 ? "late" : d === 0 ? "today" : ""}">${esc(relDay(t.due_date))}</div>` : '<span class="tag warn">Sem próximo passo</span>'}</td>
-        <td class="r"><div class="row" style="flex-wrap:nowrap;justify-content:flex-end;gap:2px">${a.phone ? `<button class="icon-btn wa" data-wa="${a.id}" title="WhatsApp" aria-label="WhatsApp">${ic("chat")}</button><button class="icon-btn" data-call="${a.id}" title="Ligar" aria-label="Ligar">${ic("phone")}</button>` : ""}${a.email ? `<button class="icon-btn" data-mail="${a.id}" title="E-mail" aria-label="E-mail">${ic("mail")}</button>` : ""}</div></td></tr>`; }).join("")}
-      </tbody></table></div>` : `<div class="empty boxed">${all.length ? "Nenhum resultado para esses filtros." : `Nenhum ${esc(n.entity.singular.toLowerCase())} neste nicho ainda. Importe uma lista em <b>Prospecção</b> ou clique em <b>Adicionar</b>.`}</div>`}`;
+        <td>${t ? `<div>${esc(t.title)}</div><div class="sub due ${d < 0 ? "late" : d === 0 ? "today" : ""}">${esc(relDay(t.due_date))}</div>` : (a.stage === 0 ? '<span class="faint">–</span>' : '<span class="tag warn">Sem próximo passo</span>')}</td>
+        <td class="r"><div class="row-acts">
+          <button class="icon-btn" data-log="${a.id}" title="Registrar contato" aria-label="Registrar contato com ${esc(a.name)}">${ic("note")}</button>
+          <button class="icon-btn" data-ret="${a.id}" title="Agendar retorno" aria-label="Agendar retorno com ${esc(a.name)}">${ic("calendar")}</button>
+          ${a.phone ? `<button class="icon-btn wa" data-wa="${a.id}" title="WhatsApp" aria-label="WhatsApp">${ic("chat")}</button><button class="icon-btn" data-call="${a.id}" title="Ligar" aria-label="Ligar">${ic("phone")}</button>` : ""}${a.email ? `<button class="icon-btn" data-mail="${a.id}" title="E-mail" aria-label="E-mail">${ic("mail")}</button>` : ""}</div></td></tr>`; }).join("")}
+      </tbody></table>${pages > 1 ? `<div class="pager"><span>${accFilter.page * PAGE + 1}–${Math.min(list.length, (accFilter.page + 1) * PAGE)} de ${list.length}</span><span class="row"><button class="btn sm" id="pgPrev" ${accFilter.page ? "" : "disabled"}>Anterior</button><button class="btn sm" id="pgNext" ${accFilter.page < pages - 1 ? "" : "disabled"}>Próxima</button></span></div>` : ""}</div>`
+      : `<div class="empty boxed">${all.length ? "Nenhum resultado para esta aba e filtros." : `Nenhum ${esc(n.entity.singular.toLowerCase())} neste nicho ainda. Importe uma lista em <b>Prospecção</b>${n.pf ? "" : " ou <b>Captar leads</b>"}, ou clique em <b>Adicionar</b>.`}</div>`}`;
   $("#fStage", el).value = /^\d$/.test(accFilter.stage) ? accFilter.stage : "";
-  const upd = () => { accFilter.q = $("#fQ", el).value; const st = $("#fStage", el).value; if (st) accFilter.stage = st; else if (/^\d$/.test(accFilter.stage)) accFilter.stage = "all";
-    accFilter.segment = $("#fSeg", el).value; accFilter.city = $("#fCity", el).value;
-    if (n.b2c) { accFilter.ageMin = $("#fAgeMin", el).value; accFilter.ageMax = $("#fAgeMax", el).value; } };
-  $("#fQ", el).oninput = () => { upd(); clearTimeout(renderContas.t); renderContas.t = setTimeout(() => { const pos = $("#fQ").selectionStart; render(); const i = $("#fQ"); i.focus(); i.setSelectionRange(pos, pos); }, 200); };
+  const val = id => { const i = $(id, el); return i ? i.value : ""; };
+  const upd = () => { accFilter.q = $("#fQ", el).value; accFilter.stage = val("#fStage"); accFilter.segment = val("#fSeg"); accFilter.city = val("#fCity"); accFilter.region = val("#fReg"); accFilter.page = 0;
+    if (n.b2c) { accFilter.ageMin = val("#fAgeMin"); accFilter.ageMax = val("#fAgeMax"); } };
+  $("#fQ", el).oninput = () => { upd(); clearTimeout(renderContas.t); renderContas.t = setTimeout(() => { const pos = $("#fQ").selectionStart; render(); const i = $("#fQ"); i.focus(); i.setSelectionRange(pos, pos); }, 250); };
   $$("select, input[type=number]", el).forEach(s => s.onchange = () => { upd(); render(); });
-  $$("[data-scope]", el).forEach(b => b.onclick = () => { accFilter.stage = b.dataset.scope; render(); });
-  $$("[data-sort]", el).forEach(h => h.onclick = () => { const k = h.dataset.sort; accSort = { key: k, dir: accSort.key === k ? -accSort.dir : 1 }; render(); });
+  $$("[data-tab2]", el).forEach(b => b.onclick = () => { accFilter.tab = b.dataset.tab2; accFilter.page = 0; render(); $("#tab-" + accFilter.tab).focus(); });
+  const tabsEl = $(".tabsbar", el); tabsEl.addEventListener("keydown", e => { if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; const i = TABS.findIndex(t => t[0] === accFilter.tab); const j = (i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length; accFilter.tab = TABS[j][0]; accFilter.page = 0; render(); $("#tab-" + accFilter.tab).focus(); });
+  const fc = $("#fClear", el); if (fc) fc.onclick = () => { Object.assign(accFilter, { q: "", stage: "", segment: "", city: "", region: "", page: 0 }); render(); };
+  $$("[data-sort]", el).forEach(h => { const go = () => { const k = h.dataset.sort; accSort = { key: k, dir: accSort.key === k ? -accSort.dir : 1 }; render(); }; h.onclick = go; h.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; });
   $$("[data-new]", el).forEach(b => b.onclick = () => newAccount());
   $$("[data-call]", el).forEach(b => b.onclick = () => contact(accountById(b.dataset.call), "call"));
   $$("[data-mail]", el).forEach(b => b.onclick = () => { const a = accountById(b.dataset.mail); const t = n.emailTemplates[0]; contact(a, "email", renderTemplate(t.body, a), renderTemplate(t.subject, a)); });
+  $$("[data-log]", el).forEach(b => b.onclick = () => logContactModal(accountById(b.dataset.log)));
+  $$("[data-ret]", el).forEach(b => b.onclick = () => returnModal(accountById(b.dataset.ret)));
+  const pp = $("#pgPrev", el), pn = $("#pgNext", el); if (pp) pp.onclick = () => { accFilter.page--; render(); }; if (pn) pn.onclick = () => { accFilter.page++; render(); };
+  $("#btnCartCfg", el).onclick = () => carteiraCfgModal(n);
   $("#btnCsv", el).onclick = () => exportCsv(list, n);
   bindCommon(el);
+}
+/** Registrar contato sem abrir WhatsApp/telefone (o contato já aconteceu). Não muda a fase. */
+function logContactModal(a) {
+  const m = openModal({ title: "Registrar contato", size: "sm", body: `<div class="stack"><div class="muted small">${esc(a.name)}</div>
+    <div class="field"><label class="f" for="lcCh">Canal</label><select class="input" id="lcCh">${[["call", "Ligação"], ["whatsapp", "WhatsApp"], ["email", "E-mail"], ["meeting", "Reunião ou visita"], ["note", "Nota"]].map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></div>
+    <div class="field"><label class="f" for="lcTx">O que aconteceu</label><textarea class="input" id="lcTx" placeholder="Resumo e o que ficou combinado"></textarea></div>
+    <label class="check"><input type="checkbox" id="lcNext" checked> Agendar próximo contato em <input class="input" type="number" id="lcDays" value="2" min="0" style="width:64px;height:28px"> dias</label></div>`,
+    footer: `<button class="btn" data-x>Cancelar</button><button class="btn pri" id="lcOk">Registrar</button>` });
+  m.querySelector("[data-x]").onclick = () => m.close();
+  $("#lcOk", m).onclick = () => {
+    const k = $("#lcCh", m).value; const tx = $("#lcTx", m).value.trim();
+    const label = { call: "Ligação", whatsapp: "WhatsApp", email: "E-mail", meeting: "Reunião ou visita", note: "Nota" }[k];
+    addActivity({ account_id: a.id, niche: a.niche, kind: k, title: label + " registrada", channel: k === "note" ? "" : label, notes: tx, done_at: nowIso() });
+    if ($("#lcNext", m).checked) ensureTask(a.id, "Próximo contato", Math.max(0, Number($("#lcDays", m).value) || 0), k === "meeting" ? "Visita" : label);
+    m.close(); toast("Contato registrado na ficha."); render();
+  };
+}
+/** Agendar retorno: cria tarefa com data e canal. */
+function returnModal(a) {
+  const m = openModal({ title: "Agendar retorno", size: "sm", body: `<div class="stack"><div class="muted small">${esc(a.name)}</div>
+    <input class="input" id="rtTitle" value="Retorno" aria-label="Título"><div class="row"><input class="input" type="date" id="rtDate" value="${todayIso(2)}" style="max-width:170px" aria-label="Data">
+    <select class="input" id="rtCh" style="max-width:160px" aria-label="Canal">${["WhatsApp", "Ligação", "E-mail", "Visita", "Reunião"].map(c => `<option>${c}</option>`).join("")}</select></div></div>`,
+    footer: `<button class="btn" data-x>Cancelar</button><button class="btn pri" id="rtOk">Agendar</button>` });
+  m.querySelector("[data-x]").onclick = () => m.close();
+  $("#rtOk", m).onclick = () => { const d = $("#rtDate", m).value; if (!d) return toast("Escolha a data.");
+    addActivity({ account_id: a.id, niche: a.niche, kind: "task", title: $("#rtTitle", m).value.trim() || "Retorno", due_date: d, channel: $("#rtCh", m).value }); m.close(); toast("Retorno agendado para " + fmtDate(d) + "."); render(); };
+}
+function carteiraCfgModal(n) {
+  const c = carteiraCfg(n);
+  const f = (k, l, h) => `<div class="field"><label class="f" for="cc_${k}">${l}</label><input class="input" type="number" min="1" id="cc_${k}" value="${esc(c[k])}"><div class="hint">${h}</div></div>`;
+  const m = openModal({ title: "Prazos da carteira", size: "sm", body: `<div class="stack">
+    ${f("inativoDias", "Cliente fica inativo após (dias sem compra)", n.route ? "Padrão: 2 × o prazo de recompra da rota." : "Padrão: 90 dias.")}
+    ${f("reativarPerdidoDias", "Perdido entra em Reativação após (dias)", "Padrão: 90 dias.")}
+    ${f("paradoDias", "Negócio parado após (dias sem interação)", "Padrão: 14 dias. Usado no Início e nos alertas.")}
+    ${n.route ? `<div class="hint">O prazo de recompra (${c.recompraDias} dias) é ajustado na Rota de visitas, em Metas.</div>` : ""}</div>`,
+    footer: `<button class="btn" data-x>Cancelar</button><button class="btn pri" id="ccOk">Salvar</button>` });
+  m.querySelector("[data-x]").onclick = () => m.close();
+  $("#ccOk", m).onclick = () => { const patch = {}; ["inativoDias", "reativarPerdidoDias", "paradoDias"].forEach(k => { const v = Number($("#cc_" + k, m).value); if (v >= 1) patch[k] = Math.round(v); }); setCarteiraCfg(n, patch); m.close(); toast("Prazos salvos neste aparelho."); render(); };
 }
 
 function exportCsv(list, n) {
@@ -850,17 +929,28 @@ function setSync(status, err) {
 
 function init() {
   load();
-  setTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
-  $$(".nav").forEach(b => b.onclick = () => switchView(b.dataset.view));
+  setTheme(themePref(), false);
+  if (DARK_MQ && DARK_MQ.addEventListener) DARK_MQ.addEventListener("change", () => { if (themePref() === "system") { setTheme("system", false); render(); } });
+  setCollapsed(document.documentElement.classList.contains("side-collapsed"));
+  $$(".nav").forEach(b => { b.onclick = () => switchView(b.dataset.view); const t = b.querySelector("span"); if (t && !b.title) b.title = t.textContent.trim(); });
+  $("#btnCollapse").onclick = () => setCollapsed(!document.documentElement.classList.contains("side-collapsed"));
   $("#nichePill").onclick = pickNiche;
   $("#btnNewAccount").onclick = () => newAccount();
   $("#btnMenu").onclick = () => toggleMenu();
-  $("#btnTheme").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+  $("#btnTheme").onclick = e => { e.stopPropagation(); toggleThemeMenu(); };
+  $$("#themeMenu [data-theme-pref]").forEach(x => x.onclick = () => { setTheme(x.dataset.themePref); toggleThemeMenu(false); $("#btnTheme").focus(); render(); });
+  $("#themeMenu").addEventListener("keydown", e => {
+    const items = $$("#themeMenu button"); const i = items.indexOf(document.activeElement);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
+    if (e.key === "Escape") { toggleThemeMenu(false); $("#btnTheme").focus(); }
+  });
+  document.addEventListener("click", e => { if (!e.target.closest(".theme-pick")) toggleThemeMenu(false); });
   $("#syncDot").onclick = () => switchView("config");
-  $("#globalSearch").addEventListener("keydown", e => { if (e.key === "Enter") { accFilter.q = e.target.value; accFilter.stage = "all"; switchView("contas"); } });
+  $("#globalSearch").addEventListener("keydown", e => { if (e.key === "Enter") { Object.assign(accFilter, { q: e.target.value, tab: "todos", stage: "", segment: "", city: "", region: "", page: 0 }); switchView("contas"); } });
   document.addEventListener("keydown", e => {
-    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+    if ((e.key !== "/" && e.key !== "[") || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target.closest("input,textarea,select,[contenteditable]") || $(".modal-bg")) return;
+    if (e.key === "[") { e.preventDefault(); setCollapsed(!document.documentElement.classList.contains("side-collapsed")); return; }
     const s = $("#globalSearch"); if (s && s.offsetParent) { e.preventDefault(); s.focus(); }
   });
   sync.onChange((s, err) => {

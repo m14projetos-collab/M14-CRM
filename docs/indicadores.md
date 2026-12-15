@@ -1,0 +1,55 @@
+# Indicadores do Início e regras da Carteira
+
+Tudo é calculado na hora, no navegador, a partir do que está cadastrado (contas, atividades e cobranças).
+Nenhum número é estimado pelo sistema além do que a própria ficha diz (quantidade × valor unitário).
+Datas no fuso do aparelho. O período padrão é o mês corrente; a comparação usa o período anterior de mesmo tamanho.
+
+## Período
+
+| Opção | Início | Fim (exclusivo) | Período anterior |
+|---|---|---|---|
+| Hoje | 00:00 de hoje | 00:00 de amanhã | ontem |
+| Semana | segunda-feira | segunda seguinte | semana anterior |
+| Mês | dia 1 | dia 1 do mês seguinte | mês anterior |
+| Trimestre | 1º dia do trimestre | 1º dia do trimestre seguinte | trimestre anterior |
+| Ano | 1º de janeiro | 1º de janeiro seguinte | ano anterior |
+| Período | data inicial | dia seguinte à data final | mesmo número de dias antes |
+
+## Indicadores
+
+| Indicador | Fórmula | Data de referência | Observação |
+|---|---|---|---|
+| Vendas fechadas (Bamba: pontos que viraram clientes) | Σ (quantidade × valor unitário) das contas que viraram cliente no período | `won_at` | Valor é a estimativa da ficha. Sem preço cadastrado, mostra só a contagem |
+| Pedidos no período (nichos de rota) | nº de registros "Pedido" da Rota de visitas | `done_at` | |
+| Meta do mês | realizado ÷ meta mensal | mês corrente | Só no período Mês. Bamba: meta de pedidos (premissa editável em Relatórios) |
+| Pipeline aberto | Σ valor das oportunidades em aberto | hoje (foto) | Em aberto = antes de virar cliente (Bamba: fases 1 a 4; demais: 1 a 5) |
+| Previsão ponderada | Σ valor × probabilidade da fase | hoje (foto) | Estimativa, não garantia. Só aparece se as fases têm probabilidade |
+| Follow-ups vencidos | nº de tarefas abertas com data < hoje | `due_date` | As de hoje aparecem à parte |
+| Sem próxima atividade | nº de oportunidades em aberto sem tarefa aberta | hoje | |
+| Negócios parados | oportunidades em aberto sem interação nem mudança de fase há N dias | última atividade | N = 14 (ajustável em Carteira > Prazos) |
+| Carteira ativa | clientes com compra dentro do prazo de inatividade | `custom.ultimo_pedido` ou `won_at` | |
+| Recompra vencida (rota) | clientes com último pedido há ≥ prazo de recompra | `custom.ultimo_pedido` | Bamba: 21 dias (premissa) |
+| Novos leads | nº de contas cadastradas | `created_at` | |
+| Taxa de conversão | ganhos ÷ (ganhos + perdidos) | `won_at` / `lost_at` | Denominador = negócios decididos no período |
+| Faturado | Σ cobranças não canceladas | `due_date` | Só quando há cobranças |
+| Recebido | Σ valor pago (ou valor) das cobranças pagas | `paid_at` | Só quando há cobranças |
+
+Fechado, faturado e recebido são eventos diferentes: um fechamento de dezembro pode ser faturado em janeiro.
+
+## Carteira: situação de cada conta
+
+| Situação | Regra |
+|---|---|
+| Prospect | negócio em aberto (antes de virar cliente) |
+| Ativo | cliente com compra (último pedido ou ganho) há até X dias. X = 2 × prazo de recompra em nicho de rota (Bamba: 42), 90 nos demais |
+| Inativo | cliente sem compra há mais de X dias |
+| Perdido | marcado como perdido (aparece na aba Inativos) |
+| Reativação (lista de ação) | cliente inativo, cliente com recompra vencida, ou perdido há 90+ dias |
+
+Os prazos ficam neste aparelho (localStorage `m14_carteira_cfg`) e podem ser mudados em Carteira > Prazos.
+
+## Limitações conhecidas
+
+- As contas ainda não têm "responsável": os números são da empresa inteira. Filtro por responsável fica para quando a base guardar isso.
+- Valor de venda da Bamba depende do preço por lata ao ponto, que a Bamba ainda não confirmou. Sem preço, o valor fica zerado e a tela avisa.
+- Busca por telefone ignora máscara, `+55` e zero inicial (`(21) 98888-1234` = `21988881234` = `+55 21 98888-1234`).

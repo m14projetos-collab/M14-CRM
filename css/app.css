@@ -479,3 +479,94 @@ details.obj p { margin: 8px 0 0 22px; color: var(--ink-2); line-height: 1.55; ma
 .lead-row .s .ico { width: 13px; height: 13px; vertical-align: -2px; }
 .call-row.calling { background: color-mix(in srgb, var(--ok) 8%, transparent); }
 @media (max-width: 900px) { #callGrid { grid-template-columns: minmax(0, 1fr) !important; } }
+
+/* =====================================================================
+   Modernização (dez/2026): menu recolhível, seletor de tema, Início com período, Carteira por abas.
+   Só acrescenta regras; nada acima foi removido.
+   ===================================================================== */
+:root { --side-w: 236px; --side-w-min: 64px; --shadow-card: 0 1px 2px rgba(21,24,30,.04), 0 1px 1px rgba(21,24,30,.03); --ease: cubic-bezier(.2,.7,.2,1); }
+[data-theme="dark"] { --shadow-card: 0 1px 2px rgba(0,0,0,.35); }
+.app { grid-template-columns: var(--side-w) minmax(0, 1fr); transition: grid-template-columns .18s var(--ease); }
+.side-head { display: flex; align-items: center; gap: 4px; }
+.side-head .ws { flex: 1; min-width: 0; }
+.side-collapse { flex: none; color: var(--muted); }
+.nav:hover { transition: background .12s ease; }
+.nav-title { text-transform: uppercase; letter-spacing: .06em; font-size: 10.5px; font-weight: 600; padding-top: 2px; }
+.panel, .metrics, .tbl-wrap, .kcol { box-shadow: var(--shadow-card); }
+.btn { transition: box-shadow .12s ease; }
+/* recolhido: só ícones (computador) */
+@media (min-width: 961px) {
+  .side-collapsed .app { grid-template-columns: var(--side-w-min) minmax(0, 1fr); }
+  .side-collapsed .side { padding: 10px 8px 8px; overflow-x: hidden; }
+  .side-collapsed .side-head { flex-direction: column; gap: 6px; }
+  .side-collapsed .ws { justify-content: center; padding: 4px; }
+  .side-collapsed .ws-text, .side-collapsed .ws-chev, .side-collapsed .nav > span:not(.count), .side-collapsed #sideStatus { display: none; }
+  .side-collapsed .nav { justify-content: center; padding: 0; position: relative; }
+  .side-collapsed .nav .count { position: absolute; top: 1px; right: 4px; padding: 0 4px; line-height: 14px; font-size: 10px; }
+  .side-collapsed .nav-title { font-size: 0; height: 1px; padding: 0; margin: 4px 10px 6px; background: var(--line); }
+  .side-collapsed .side-foot { flex-direction: column; padding: 8px 0 2px; }
+  .side-collapsed .theme-menu { left: 52px; bottom: 0; }
+}
+/* seletor de tema */
+.theme-pick { position: relative; }
+.theme-menu { position: absolute; right: 0; bottom: 40px; z-index: 30; min-width: 150px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow-pop); display: flex; flex-direction: column; }
+.theme-menu button { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink-2); cursor: pointer; text-align: left; font-size: 13px; }
+.theme-menu button:hover, .theme-menu button:focus-visible { background: var(--sunken); color: var(--ink); }
+.theme-menu button[aria-checked="true"] { color: var(--brand-text); font-weight: 600; }
+.theme-menu button[aria-checked="true"]::after { content: ""; margin-left: auto; width: 6px; height: 6px; border-radius: 3px; background: var(--brand); }
+
+/* barra de período e filtros contextuais */
+.periodbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -6px 0 16px; }
+.periodbar .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.periodbar .seg button { min-width: 0; flex: none; }
+@media (max-width: 560px) { .periodbar .seg button { padding: 0 9px; } }
+.periodbar .dates { display: flex; gap: 6px; align-items: center; }
+.periodbar .dates .input { width: 150px; height: 32px; }
+.periodbar .ref { margin-left: auto; font-size: 12px; color: var(--muted); }
+/* cartões de indicador (Início) */
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.kpi { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px 12px; box-shadow: var(--shadow-card); min-width: 0; display: flex; flex-direction: column; gap: 2px; transition: border-color .12s ease, transform .12s var(--ease); }
+button.kpi { font: inherit; color: inherit; text-align: left; cursor: pointer; }
+button.kpi:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+.kpi .l { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.kpi .v { font-family: "IBM Plex Sans Condensed", sans-serif; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi .v.bad { color: var(--bad); } .kpi .v.ok { color: var(--ok); }
+.kpi .s { font-size: 12px; color: var(--faint); }
+.kpi .s b { color: var(--ink-2); font-weight: 600; }
+.kpi.lead { grid-column: span 2; }
+.kpi .bar { height: 6px; border-radius: 3px; background: var(--sunken); overflow: hidden; margin: 6px 0 2px; }
+.kpi .bar i { display: block; height: 100%; background: var(--brand); border-radius: 3px; transition: width .4s var(--ease); }
+.kpi.na .v { color: var(--faint); font-size: 18px; padding: 5px 0; }
+.delta { font-size: 11.5px; font-weight: 600; border-radius: 10px; padding: 0 6px; line-height: 17px; }
+.delta.up { color: var(--ok); background: var(--ok-bg); } .delta.down { color: var(--bad); background: var(--bad-bg); } .delta.flat { color: var(--muted); background: var(--sunken); }
+@media (max-width: 1100px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .kpis { gap: 8px; } .kpi { padding: 10px 12px; } .kpi .v { font-size: 21px; } .kpi .s { font-size: 11.5px; } .periodbar .ref { margin-left: 0; width: 100%; } }
+[data-theme="dark"] .kpi .bar i { background: var(--brand-text); }
+.tbl .sub .num { white-space: nowrap; }
+.formula { font-size: 12px; color: var(--muted); }
+.formula summary { cursor: pointer; color: var(--ink-2); font-weight: 500; }
+.formula dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 0; }
+.formula dt { font-weight: 600; color: var(--ink-2); }
+.formula dd { margin: 0; }
+
+/* Carteira: abas com contagem, chips de status */
+.tabsbar { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 0 0 14px; overflow-x: auto; scrollbar-width: none; }
+.tabsbar button { flex: none; height: 38px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: 13.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; margin-bottom: -1px; }
+.tabsbar button:hover { color: var(--ink); }
+.tabsbar button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--brand); font-weight: 600; }
+.tabsbar .n { font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; font-weight: 500; background: var(--sunken); border-radius: 9px; padding: 0 6px; line-height: 17px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; border-radius: 10px; padding: 0 7px; line-height: 18px; white-space: nowrap; }
+.chip.ativo { color: var(--ok); background: var(--ok-bg); }
+.chip.prospect { color: var(--ink-2); background: var(--sunken); }
+.chip.inativo { color: var(--warn); background: var(--warn-bg); }
+.chip.reativacao, .chip.perdido { color: var(--bad); background: var(--bad-bg); }
+.tbl tbody tr { transition: background .1s ease; }
+.tbl tbody tr:hover { background: var(--surface-2); }
+.row-acts { display: flex; flex-wrap: nowrap; justify-content: flex-end; gap: 2px; }
+.skeleton { background: linear-gradient(90deg, var(--sunken) 0%, var(--surface-2) 50%, var(--sunken) 100%); background-size: 200% 100%; animation: sk 1.2s linear infinite; border-radius: 6px; min-height: 14px; }
+@keyframes sk { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); }
+/* Identidade Bamba: acento verde e rosa da marca em detalhes (o azul-marinho já vem da cor do nicho) */
+[data-niche="bamba"] { --accent-2: #49AE53; --accent-3: #FFAABF; }
+[data-niche="bamba"] .kpi.lead { border-top: 3px solid var(--brand); }
+[data-niche="bamba"] .side-head { border-bottom: 2px solid var(--accent-2); padding-bottom: 8px; }
