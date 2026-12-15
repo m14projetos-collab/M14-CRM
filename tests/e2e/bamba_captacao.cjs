@@ -70,7 +70,7 @@ const OSM = {
   const leadKey = name => pool().then(p => Object.values(p.leads).find(l => l.name === name).key);
 
   await page.goto(BASE);
-  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("m14_crm_v1", JSON.stringify({ activeNiche: "bamba", profile: { name: "Michel Alessandro", company: "Bamba", phone: "" }, accounts: [], activities: [] })); });
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("m14_cnpj_auto_bamba", JSON.stringify({ on: false })); localStorage.setItem("m14_crm_v1", JSON.stringify({ activeNiche: "bamba", profile: { name: "Michel Alessandro", company: "Bamba", phone: "" }, accounts: [], activities: [] })); });
   await page.reload(); await page.waitForTimeout(300);
 
   // 1. tela e menu

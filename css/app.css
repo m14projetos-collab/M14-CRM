@@ -844,3 +844,11 @@ h3 { font-size: 14.5px; letter-spacing: -.005em; }
 .ag-auto-r { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; }
 .ag-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--faint); flex: none; }
 .ag-dot.on { background: var(--ok); box-shadow: 0 0 0 4px var(--ok-bg); }
+
+/* CNPJ automático (Captar leads) */
+.cnpj-auto{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--panel-2, var(--panel));display:flex;flex-direction:column;gap:8px}
+.cnpj-auto .progress{height:6px;border-radius:99px;background:var(--line);overflow:hidden}
+.cnpj-auto .progress span{display:block;height:100%;background:var(--brand, var(--accent));transition:width .3s}
+.cand-list{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.cand{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;padding:6px 8px;border:1px dashed var(--line);border-radius:8px}
+@media (prefers-reduced-motion: reduce){.cnpj-auto .progress span{transition:none}}

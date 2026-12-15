@@ -13,6 +13,7 @@ import { esc, $, $$, toast, openExternal, download, csvCell, ic, fmtDate, confir
 import { lookupCnpj } from "./prospect.js";
 import { matchBairro } from "./route.js";
 import * as agent from "./agent.js";
+import { autoFindLeads, autoJob } from "./cnpj_auto.js";
 
 // ---------------------------------------------------------------- categorias de estabelecimento (tags do OpenStreetMap)
 export const LEAD_CATS = [
@@ -213,10 +214,11 @@ export async function verifyLeadCnpj(n, key, cnpj, src) {
   const c = normCnpj(cnpj);
   if (!isValidCnpj(c)) return { ok: false, error: "CNPJ inválido (dígitos verificadores)" };
   const r = await lookupCnpj(c);
-  if (!r.ok) { if (src !== "ia") { lead.cnpj = c; lead.cnpj_src = src; lead.receita = null; lead.match = null; savePool(n.id, pool); } return r; }
-  if (src === "ia") { // sugestão da IA só entra se a Receita confirmar
+  const strict = src === "ia" || src === "base"; // sugestão da IA ou da base só entra se a Receita confirmar
+  if (!r.ok) { if (!strict) { lead.cnpj = c; lead.cnpj_src = src; lead.receita = null; lead.match = null; savePool(n.id, pool); } return r; }
+  if (strict) {
     const m = checkMatch(lead, r.data);
-    if (!m.ok) { lead.ia_rejeitado = (lead.ia_rejeitado || []).concat(c).slice(-3); savePool(n.id, pool); return { ok: false, error: "sugestão da IA não confere: " + m.why.join(", ") }; }
+    if (!m.ok) { lead.ia_rejeitado = (lead.ia_rejeitado || []).concat(c).slice(-3); savePool(n.id, pool); return { ok: false, error: (src === "ia" ? "sugestão da IA" : "CNPJ da base") + " não confere: " + m.why.join(", ") }; }
   }
   const m = applyReceita(lead, r.data, src); savePool(n.id, pool);
   return { ok: true, match: m, data: r.data };
@@ -298,7 +300,9 @@ export function importLeads(n, keys) {
 }
 
 // ---------------------------------------------------------------- tela
-const CNPJ_TAG = l => !l.cnpj ? `<span class="tag">Sem CNPJ</span>`
+const BUSCA = { nao_encontrado: ["Não encontrado", "Não está na base da Receita com nome, endereço ou telefone parecidos"], ambiguo: ["Escolher CNPJ", "Mais de uma empresa parecida na base; escolha abaixo"],
+  nao_confere: ["Não confere", "O CNPJ achado não bate com a Receita"], erro: ["Tentar de novo", "A consulta à Receita falhou"], sem_base: ["Sem base da cidade", "A base da Receita desta cidade ainda não está no site"] };
+const CNPJ_TAG = l => !l.cnpj ? (l.cnpj_busca && BUSCA[l.cnpj_busca.status] ? `<span class="tag ${l.cnpj_busca.status === "ambiguo" ? "warn" : ""}" title="${esc(BUSCA[l.cnpj_busca.status][1] + (l.cnpj_busca.why ? ": " + l.cnpj_busca.why : ""))}">${BUSCA[l.cnpj_busca.status][0]}</span>` : `<span class="tag">Sem CNPJ</span>`)
   : l.match ? (l.match.ok ? `<span class="tag ok" title="Cidade, bairro ou nome conferem com a Receita">CNPJ conferido</span>` : `<span class="tag warn" title="${esc(l.match.why.join(", "))}">Não confere</span>`)
   : `<span class="tag">CNPJ a conferir</span>`;
 
@@ -344,6 +348,7 @@ export function renderCaptar(el, ctx) {
     </div>
     <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Leads captados</h3><span class="meta">${list.length}</span></div>
       <div class="panel-b stack">
+        ${autoPanelHtml(n, all, prefs)}
         <div class="toolbar" style="margin:0">
           <div class="seg">${[["novo", "Novos", cnt("novo")], ["importado", "No funil", cnt("importado")], ["descartado", "Descartados", cnt("descartado")], ["", "Todos", null]].map(([k, l, c]) => `<button data-st="${k}" class="${filt.status === k ? "on" : ""}">${l}${c !== null ? ` <span class="faint">${c}</span>` : ""}</button>`).join("")}</div>
           <select class="input" id="cpFArea" aria-label="Área"><option value="">Todas as áreas</option>${areasSeen.map(a => `<option ${filt.area === a ? "selected" : ""}>${esc(a)}</option>`).join("")}</select>
@@ -380,8 +385,9 @@ export function renderCaptar(el, ctx) {
     try {
       const r = await captureAreas(n, areas, p.city, p.uf, p.cats, t => { msg.textContent = t; });
       filt = Object.assign(filt, { status: "novo", area: areas.length === 1 ? areas[0] : "" });
-      toast(r.found ? `${r.found} estabelecimentos no mapa, ${r.fresh} novos.` : r.errors.length ? "Não foi possível captar: " + r.errors[0] : "Nenhum estabelecimento desses tipos no mapa dessa área.");
+      toast(r.found ? `${r.found} estabelecimentos no mapa, ${r.fresh} novos.` + (autoOn(n) && r.fresh ? " Achando os CNPJs…" : "") : r.errors.length ? "Não foi possível captar: " + r.errors[0] : "Nenhum estabelecimento desses tipos no mapa dessa área.");
     } finally { busy = false; renderCaptar(el, ctx); }
+    if (autoOn(n)) startAuto(n, el, ctx, false);
   };
   $("#cpGo", el).onclick = () => go($("#cpArea", el).value.split(",").map(s => s.trim()).filter(Boolean));
   $("#cpArea", el).addEventListener("keydown", e => { if (e.key === "Enter") $("#cpGo", el).click(); });
@@ -414,7 +420,71 @@ export function renderCaptar(el, ctx) {
     renderCaptar(el, ctx);
   };
   const dis = $("#cpDiscard", el); if (dis) dis.onclick = () => { const ks = marked(); if (!ks.length) return toast("Marque o que quer descartar."); setStatus(n, ks, "descartado"); toast(ks.length + " descartados. Não voltam nas próximas captações."); renderCaptar(el, ctx); };
+  bindAuto(el, n, ctx);
   bindRows(el, n, ctx);
+}
+
+// ---------------------------------------------------------------- CNPJ automático (base da Receita + conferência)
+const autoPrefKey = n => "m14_cnpj_auto_" + n.id;
+function autoPrefs(n) { try { return Object.assign({ on: true, ai: false }, JSON.parse(localStorage.getItem(autoPrefKey(n)) || "{}")); } catch (e) { return { on: true, ai: false }; } }
+function setAutoPrefs(n, p) { try { localStorage.setItem(autoPrefKey(n), JSON.stringify(Object.assign(autoPrefs(n), p))); } catch (e) { /* ignore */ } }
+const autoOn = n => autoPrefs(n).on;
+const isConf = l => !!(l.cnpj && l.match && l.match.ok);
+/** Leads novos ainda sem CNPJ conferido (empates ficam para você escolher). */
+export function pendingAutoKeys(n) {
+  return Object.values(loadPool(n.id).leads).filter(l => l.status === "novo" && !isConf(l) && !(l.cnpj_busca && l.cnpj_busca.status === "ambiguo" && !l.cnpj)).map(l => l.key);
+}
+function autoPanelHtml(n, all, prefs) {
+  const novos = all.filter(l => l.status === "novo");
+  const conf = novos.filter(isConf).length;
+  const amb = novos.filter(l => !l.cnpj && l.cnpj_busca && l.cnpj_busca.status === "ambiguo").length;
+  const nf = novos.filter(l => !isConf(l) && l.cnpj_busca && /nao_encontrado|nao_confere|sem_base/.test(l.cnpj_busca.status)).length;
+  const todo = novos.length - conf - amb - nf;
+  const ap = autoPrefs(n); const last = autoJob.last;
+  return `<div class="cnpj-auto" id="cpAutoBox">
+    <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center">
+      <b>CNPJ automático</b>
+      <span class="tag ok">${conf} conferidos</span><span class="tag">${todo} a procurar</span>${amb ? `<span class="tag warn">${amb} para escolher</span>` : ""}${nf ? `<span class="tag">${nf} não encontrados</span>` : ""}
+      <span class="grow"></span>
+      <button class="btn pri sm" id="cpAutoAll" ${autoJob.running ? "disabled" : ""}>${ic("check")}Achar e conferir todos</button>
+    </div>
+    <div class="row small" style="gap:14px;flex-wrap:wrap">
+      <label class="check"><input type="checkbox" id="cpAutoOn" ${ap.on ? "checked" : ""}> Achar sozinho depois de captar</label>
+      ${agent.hasKey() ? `<label class="check"><input type="checkbox" id="cpAutoAI" ${ap.ai ? "checked" : ""}> Usar a IA nos que a base não achar</label>` : ""}
+    </div>
+    <div id="cpAutoProg" role="status" aria-live="polite">${autoProgHtml()}</div>
+    ${last && !autoJob.running ? `<div class="small muted" id="cpAutoLast">Última rodada (${esc(fmtDate(last.at))}): ${last.found} conferidos na Receita${last.ai ? ` (${last.ai} pela IA)` : ""}, ${last.amb} para escolher, ${last.notFound} não encontrados${last.errors ? `, ${last.errors} com erro de consulta` : ""}${last.cancelled ? ", interrompida" : ""}.${last.noBase && last.noBase.length ? ` A base da Receita ainda não tem ${esc(last.noBase.join(", "))}.` : ""}</div>` : ""}
+    <div class="hint">Como acha: compara nome, endereço e telefone do mapa com a base oficial da Receita (dados abertos, atualizada todo mês) e confere cada CNPJ na Receita. Só fica o que bate (cidade, bairro ou nome e situação ativa). O que não bater fica como está.</div>
+  </div>`;
+}
+function autoProgHtml() {
+  if (!autoJob.running) return "";
+  const pct = autoJob.total ? Math.round(autoJob.done / autoJob.total * 100) : 0;
+  return `<div class="progress"><span style="width:${pct}%"></span></div>
+    <div class="row small" style="gap:10px"><span class="grow">${esc(autoJob.text || "")} · ${autoJob.done} de ${autoJob.total} · ${autoJob.found} conferidos</span><button class="btn sm ghost" id="cpAutoStop">Parar</button></div>`;
+}
+function paintAuto() {
+  const box = document.getElementById("cpAutoProg"); if (!box) return;
+  box.innerHTML = autoProgHtml();
+  const stop = document.getElementById("cpAutoStop"); if (stop) stop.onclick = () => { autoJob.cancel = true; stop.disabled = true; stop.textContent = "Parando…"; };
+  const all = document.getElementById("cpAutoAll"); if (all) all.disabled = autoJob.running;
+}
+async function startAuto(n, el, ctx, manual) {
+  if (autoJob.running) return;
+  const keys = pendingAutoKeys(n);
+  if (!keys.length) { if (manual) toast("Todos os leads novos já têm CNPJ conferido ou estão esperando sua escolha."); return; }
+  const r = await autoFindLeads(n, keys, { loadPool, savePool, verifyLeadCnpj, suggestAI: suggestCnpjsAI }, {
+    useAI: agent.hasKey() && autoPrefs(n).ai,
+    onStep: () => paintAuto()
+  });
+  if (document.getElementById("cpForm")) renderCaptar(el, ctx);
+  if (r) toast(`CNPJ: ${r.found} conferidos na Receita, ${r.amb} para você escolher, ${r.notFound} não encontrados.`);
+}
+function bindAuto(el, n, ctx) {
+  const b = $("#cpAutoAll", el); if (b) b.onclick = () => startAuto(n, el, ctx, true);
+  const on = $("#cpAutoOn", el); if (on) on.onchange = () => setAutoPrefs(n, { on: on.checked });
+  const ai = $("#cpAutoAI", el); if (ai) ai.onchange = () => setAutoPrefs(n, { ai: ai.checked });
+  paintAuto();
 }
 
 function leadRow(l) {
@@ -427,7 +497,8 @@ function leadRow(l) {
       <div class="row" style="gap:8px"><b class="t">${esc(l.name)}</b><span class="tag">${esc((LEAD_CATS.find(c => c.id === l.cat) || {}).label || "")}</span>${CNPJ_TAG(l)}
         ${l.brand ? `<span class="tag" title="Pode ter compra centralizada">Rede: ${esc(l.brand)}</span>` : ""}${l.status === "importado" ? `<span class="tag ok">No funil</span>` : ""}${l.status === "descartado" ? `<span class="tag bad">Descartado</span>` : ""}</div>
       <div class="s"><span>${esc([l.address, l.bairro].filter(Boolean).join(", ") || l.bairro)}</span>${contact}</div>
-      ${l.cnpj ? `<div class="s"><span class="num">${esc(fmtCnpj(l.cnpj))}</span>${rc ? `<span>${esc(rc.razao_social)}</span><span>${esc(rc.situacao)}</span>${rc.telefone ? `<span>Tel. Receita ${esc(rc.telefone)}</span>` : ""}` : ""}${l.cnpj_src === "ia" ? `<span>sugerido pela IA</span>` : ""}</div>` : ""}
+      ${l.cnpj ? `<div class="s"><span class="num">${esc(fmtCnpj(l.cnpj))}</span>${rc ? `<span>${esc(rc.razao_social)}</span><span>${esc(rc.situacao)}</span>${rc.telefone ? `<span>Tel. Receita ${esc(rc.telefone)}</span>` : ""}` : ""}${l.cnpj_src === "ia" ? `<span>sugerido pela IA</span>` : l.cnpj_src === "base" ? `<span>achado na base da Receita</span>` : ""}</div>` : ""}
+      ${!l.cnpj && l.status === "novo" && l.cnpj_busca && l.cnpj_busca.status === "ambiguo" ? `<div class="cand-list">${(l.cnpj_busca.cands || []).map(c => `<div class="cand"><span class="num">${esc(fmtCnpj(c.cnpj))}</span><span>${esc(c.nome || "sem nome fantasia")}</span><span class="faint">${esc([c.endereco, c.bairro].filter(Boolean).join(" · "))}</span><button class="btn sm" data-usecand="${esc(l.key)}" data-cnpj="${esc(c.cnpj)}">Usar e conferir</button></div>`).join("")}</div>` : ""}
       ${l.match && !l.match.ok ? `<div class="s" style="color:var(--warn)">Não confere: ${esc(l.match.why.join(", "))}. Confira antes de usar.</div>` : ""}
       ${rc && rc.socios && rc.socios.length ? `<div class="s"><span>Sócios (Receita): ${esc(rc.socios.map(s => s.nome + (s.qualificacao ? " · " + s.qualificacao : "")).join("; "))}</span></div>` : rc ? `<div class="s"><span>Quadro societário não informado na Receita</span></div>` : ""}
       ${l.status === "novo" ? `<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">
@@ -449,6 +520,13 @@ function bindRows(el, n, ctx) {
     const r = await verifyLeadCnpj(n, k, v, "manual");
     if (!r.ok) toast(r.error); else toast(r.match.ok ? "Confere com a Receita." : "Atenção: " + r.match.why.join(", "));
     re();
+  });
+  $$("[data-usecand]", el).forEach(b => b.onclick = async () => {
+    b.disabled = true; b.textContent = "Conferindo…";
+    const r = await verifyLeadCnpj(n, b.dataset.usecand, b.dataset.cnpj, "base");
+    const p = loadPool(n.id); const l = p.leads[b.dataset.usecand];
+    if (l) { l.cnpj_busca = Object.assign({}, l.cnpj_busca, r.ok ? { status: "conferido", fonte: "escolha" } : {}); savePool(n.id, p); }
+    toast(r.ok ? "Confere com a Receita." : r.error); re();
   });
   $$("[data-find]", el).forEach(b => b.onclick = () => { const l = loadPool(n.id).leads[b.dataset.find]; openExternal("https://www.google.com/search?q=" + encodeURIComponent(`"${l.name}" ${l.bairro} ${l.city} CNPJ`)); });
   $$("[data-map]", el).forEach(b => b.onclick = () => { const l = loadPool(n.id).leads[b.dataset.map]; openExternal(l.lat ? `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lon}` : "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([l.name, l.address, l.bairro, l.city].join(", "))); });

@@ -2,7 +2,7 @@
 // Regra: só atualiza quando a Receita confirma (cidade + bairro ou nome + situação ATIVA, mesma regra da Captação).
 // O que não for encontrado ou não conferir NÃO é alterado; aparece no relatório com o motivo.
 // Origem dos candidatos para quem está sem CNPJ: (1) CNPJ já conferido na Captação de leads (mesmo nome/telefone),
-// (2) sugestão da IA com busca na web, só se houver chave do usuário e ele marcar a opção. Toda sugestão é conferida na Receita.
+// (2) base da Receita do município (dados abertos, js/cnpj_auto.js), (3) sugestão da IA com busca na web, só se houver chave do usuário e ele marcar a opção. Toda sugestão é conferida na Receita.
 // Campos preenchidos: só os vazios (razão social, CNAE, endereço, UF, telefone, e-mail). Nada é sobrescrito.
 // Resultado de cada conta fica em localStorage m14_cnpj_lote_<nicho> para a próxima rodada pular quem já foi conferido.
 import { state, nicheAccounts, accountById, upsertAccount, normCnpj, isValidCnpj, onlyDigits, nowIso } from "./store.js";
@@ -10,6 +10,7 @@ import { esc, ic, toast, openModal, fmtDate } from "./ui.js";
 import { lookupCnpj } from "./prospect.js";
 import { checkMatch, loadPool } from "./leads.js";
 import * as agent from "./agent.js";
+import { baseCandidateForAccount } from "./cnpj_auto.js";
 
 const LOG = n => "m14_cnpj_lote_" + n.id;
 export const CNPJ_DELAY = { ms: 1100 };   // BrasilAPI: uma consulta por ~1 s (teste pode reduzir)
@@ -63,7 +64,7 @@ export async function runCnpjBatch(n, opts) {
     if (o.cancel && o.cancel()) break;
     const a0 = list[i]; const a = accountById(a0.id); if (!a) continue;
     step(`Conferindo ${i + 1} de ${list.length}: ${a.name}`, i, list.length);
-    let cand = isValidCnpj(normCnpj(a.cnpj)) ? { cnpj: normCnpj(a.cnpj), src: "cadastro" } : (fromLeadPool(n, a) || ai[a.id] || null);
+    let cand = isValidCnpj(normCnpj(a.cnpj)) ? { cnpj: normCnpj(a.cnpj), src: "cadastro" } : (fromLeadPool(n, a) || await baseCandidateForAccount(a).catch(() => null) || ai[a.id] || null);
     if (!cand) { res.notFound.push({ a, why: a.cnpj ? "CNPJ do cadastro é inválido" : "sem CNPJ e nenhuma fonte confiável encontrada" }); log[a.id] = { at: nowIso(), status: "sem_fonte" }; continue; }
     const r = await lookupCnpj(cand.cnpj);
     if (!r.ok) {
