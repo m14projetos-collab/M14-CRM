@@ -570,3 +570,27 @@ button.kpi:hover { border-color: var(--line-strong); transform: translateY(-1px)
 [data-niche="bamba"] { --accent-2: #49AE53; --accent-3: #FFAABF; }
 [data-niche="bamba"] .kpi.lead { border-top: 3px solid var(--brand); }
 [data-niche="bamba"] .side-head { border-bottom: 2px solid var(--accent-2); padding-bottom: 8px; }
+
+/* Pipeline: prioridade, painel lateral (etapa 2) */
+.kcard:focus-visible, .tbl tr[data-row]:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.kcard .kc-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.kcard .kc-age { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; color: var(--muted); font-weight: 500; margin-left: auto; }
+.kcard .kc-age .ico { width: 12px; height: 12px; }
+.kcard.prio-alta { border-left: 3px solid var(--bad); }
+.kcard.prio-media { border-left: 3px solid var(--warn); }
+.chip.prio.alta { color: var(--bad); background: var(--bad-bg); }
+.chip.prio.media { color: var(--warn); background: var(--warn-bg); }
+.tbl tr[data-row] { cursor: pointer; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); background: var(--surface); border-left: 1px solid var(--line); box-shadow: -12px 0 32px rgba(0,0,0,.14); z-index: 60; display: flex; flex-direction: column; }
+.drawer-h { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.drawer-h .t { font-weight: 600; font-size: 15px; line-height: 1.3; }
+.drawer-h .sub { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--muted); margin-top: 4px; align-items: center; }
+.drawer-h .icon-btn { margin-left: auto; flex: none; }
+.drawer-b { flex: 1; overflow-y: auto; padding: 12px 16px 16px; }
+.drawer-b .actions-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+.drawer-b .kv { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 5px 0; }
+.drawer-b .kv span { color: var(--muted); }
+.drawer-f { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.tl.compact li { padding-bottom: 8px; }
+.toolbar .seg button { display: inline-flex; align-items: center; gap: 6px; }
+.toolbar .seg .ico { width: 15px; height: 15px; }

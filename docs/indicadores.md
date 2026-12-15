@@ -53,3 +53,13 @@ Os prazos ficam neste aparelho (localStorage `m14_carteira_cfg`) e podem ser mud
 - As contas ainda não têm "responsável": os números são da empresa inteira. Filtro por responsável fica para quando a base guardar isso.
 - Valor de venda da Bamba depende do preço por lata ao ponto, que a Bamba ainda não confirmou. Sem preço, o valor fica zerado e a tela avisa.
 - Busca por telefone ignora máscara, `+55` e zero inicial (`(21) 98888-1234` = `21988881234` = `+55 21 98888-1234`).
+
+## Pipeline (etapa 2)
+
+| Regra | Como é calculada |
+|---|---|
+| Tempo na fase | Dias desde o último registro "Fase: …" da conta; sem registro, desde o cadastro |
+| Prioridade Alta | Próxima ação atrasada, ou sem interação há N dias (Carteira > Prazos, padrão 14), ou sem próxima ação e valor no quartil mais alto das oportunidades abertas (só com 4+ valores) |
+| Prioridade Média | Sem próxima ação, ou próxima ação para hoje |
+| Previsão ponderada | Soma de valor × probabilidade da fase, só oportunidades abertas e filtradas |
+| Mudança de fase | Grava na tela na hora; com login, espera a confirmação do banco. Se o banco recusar, a fase, as datas de ganho/perda e o registro de histórico voltam ao que eram e aparece um aviso |

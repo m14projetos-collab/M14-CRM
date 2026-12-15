@@ -23,6 +23,7 @@ import { renderCaptar, partnersHtml, bindPartners } from "./leads.js";
 import { renderLigacoes, goalsPanelHtml, bindGoalsPanel, briefingHtml, callScript, visitScript } from "./metas.js";
 import { getPeriod, computeKpis, kpisHtml, openKpiRows, periodBarHtml, bindPeriodBar, formulasHtml } from "./dashboard.js";
 import { TABS, STATUS_LABEL, classify, carteiraCfg, setCarteiraCfg, matchQuery, regionOf, isOpenDeal } from "./carteira.js";
+import { renderPipeline, closePanel } from "./pipeline.js";
 
 let view = "hoje";
 let accSort = { key: "updated_at", dir: -1 };
@@ -30,7 +31,7 @@ let accFilter = { q: "", tab: "todos", stage: "", segment: "", city: "", region:
 const PAGE = 50;
 
 // ---------------------------------------------------------------- contexto compartilhado
-const ctx = { render, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate };
+const ctx = { render, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate, niche: () => niche(), logContact: a => logContactModal(a), scheduleReturn: a => returnModal(a) };
 
 // ---------------------------------------------------------------- tema, rótulos e navegação
 const VIEW_LABEL = { hoje: "Início", contas: "Carteira", pipeline: "Pipeline", rota: "Rota de visitas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
@@ -102,8 +103,10 @@ function render() {
   $$(".nav").forEach(b => b.classList.toggle("on", b.dataset.view === view));
   const el = $("#view");
   const n = niche();
-  const views = { hoje: renderHoje, contas: renderContas, pipeline: renderPipeline, agenda: renderAgenda, playbook: renderPlaybook, relatorios: renderRelatorios, config: renderConfig };
-  if (view === "prospeccao") renderProspeccao(el, ctx);
+  const views = { hoje: renderHoje, contas: renderContas, agenda: renderAgenda, playbook: renderPlaybook, relatorios: renderRelatorios, config: renderConfig };
+  if (view !== "pipeline") closePanel();
+  if (view === "pipeline") renderPipeline(el, ctx);
+  else if (view === "prospeccao") renderProspeccao(el, ctx);
   else if (view === "captar") renderCaptar(el, ctx);
   else if (view === "ligacoes") renderLigacoes(el, ctx);
   else if (view === "nichos") renderNichos(el, ctx);
@@ -629,55 +632,7 @@ function scheduleMeeting(a, n) {
     register(ev); m.close(); };
 }
 
-// ---------------------------------------------------------------- PIPELINE
-function renderPipeline(el, n) {
-  const accs = nicheAccounts();
-  const lost = accs.filter(a => a.stage === 0);
-  const cols = n.stages.map((s, i) => {
-    const items = accs.filter(a => a.stage === i + 1).sort((x, y) => accountValue(y) - accountValue(x));
-    const tot = items.reduce((t, a) => t + accountValue(a), 0);
-    return `<section class="kcol" style="--c:${s.color}" data-stage="${i + 1}"><div class="khead"><div class="t"><span>${esc(s.name)}</span><span class="n">${items.length}</span></div><div class="s">${moneyShort(tot)}, ${s.prob}%</div></div>
-      <div class="kbody">${items.map(a => { const t = nextTask(a.id); const d = t ? daysFromToday(t.due_date) : null; return `<article class="kcard" draggable="true" data-id="${a.id}">
-        <div class="n">${esc(a.name)}</div>${[a.segment, n.route ? bairroOf(a, n) || a.city : a.city].filter(Boolean).length ? `<div class="m">${esc([a.segment, n.route ? bairroOf(a, n) || a.city : a.city].filter(Boolean).join(", "))}</div>` : ""}
-        <div class="v"><span>${accountValue(a) ? moneyShort(accountValue(a)) : '<span class="faint">Sem valor</span>'}</span>${a.phone ? `<button class="icon-btn wa" data-wa="${a.id}" draggable="false" title="WhatsApp" aria-label="WhatsApp">${ic("chat")}</button>` : ""}</div>
-        ${a.stage === 6 ? `<div class="next">${ic("check")}<span>Ganho${a.won_at ? " em " + esc(fmtDate(a.won_at)) : ""}</span></div>` : `<div class="next ${t ? (d < 0 ? "late" : "") : "none"}">${t ? ic("clock") + `<span>${esc(t.title)}, ${esc(relDay(t.due_date))}</span>` : ic("alert") + "<span>Sem próximo passo</span>"}</div>`}
-        <select class="input kmove" data-move="${a.id}" aria-label="Mover para"><option value="">Mover para</option>${n.stages.map((s2, j) => j + 1 === a.stage ? "" : `<option value="${j + 1}">${esc(s2.name)}</option>`).join("")}<option value="0">Perdido</option></select></article>`; }).join("") || '<div class="kdrop">Arraste para cá</div>'}</div></section>`;
-  }).join("");
-  const weighted = accs.filter(a => a.stage >= 1 && a.stage <= 5).reduce((s, a) => s + accountValue(a) * stageProb(a, n) / 100, 0);
-  el.innerHTML = `${head("Pipeline", `Previsão ponderada <b class="num" style="color:var(--ink)">${money(weighted)}</b>. Arraste os cards para mudar de fase.`,
-      `<button class="btn" id="btnLost">Perdidos <span class="faint num">${lost.length}</span></button><button class="btn pri" data-new>${ic("plus")}Adicionar</button>`)}
-    <div class="kanban">${cols}</div>`;
-  $$("[data-new]", el).forEach(b => b.onclick = () => newAccount());
-  $("#btnLost", el).onclick = () => openLost(n, lost);
-  $$(".kcard", el).forEach(c => {
-    c.addEventListener("click", e => { if (e.target.closest("button,select")) return; openAccount(c.dataset.id); });
-    c.addEventListener("dragstart", e => { e.dataTransfer.setData("text/plain", c.dataset.id); c.classList.add("dragging"); });
-    c.addEventListener("dragend", () => c.classList.remove("dragging"));
-  });
-  $$(".kcol", el).forEach(col => {
-    col.addEventListener("dragover", e => { e.preventDefault(); col.classList.add("over"); });
-    col.addEventListener("dragleave", () => col.classList.remove("over"));
-    col.addEventListener("drop", e => { e.preventDefault(); col.classList.remove("over"); const id = e.dataTransfer.getData("text/plain"); if (id) applyMove(id, Number(col.dataset.stage), n); });
-  });
-  $$("[data-move]", el).forEach(s => s.onchange = () => { if (s.value !== "") applyMove(s.dataset.move, Number(s.value), n); });
-  bindCommon(el);
-}
-function applyMove(id, stage, n) {
-  const a = accountById(id); if (!a || a.stage === stage) return;
-  if (stage === 0) {
-    const m = openModal({ title: "Marcar como perdido", size: "sm", body: `<label class="f" for="lr">Motivo</label><select class="input" id="lr">${n.lostReasons.map(r => `<option>${esc(r)}</option>`).join("")}</select>`, footer: `<button class="btn danger" id="lrOk">Marcar perdido</button>` });
-    $("#lrOk", m).onclick = () => { moveStage(id, 0, { lost_reason: $("#lr", m).value }); m.close(); render(); };
-    return;
-  }
-  moveStage(id, stage);
-  if (stage === 4) ensureTask(id, "Follow-up da proposta", 2, "WhatsApp");
-  if (stage === 6) toast("Ganho registrado: " + a.name);
-  render();
-}
-function openLost(n, lost) {
-  const m = openModal({ title: "Perdidos (" + lost.length + ")", body: lost.length ? `<div style="margin:-8px -20px">${lost.map(a => `<div class="li"><div class="grow" style="min-width:0"><div class="t">${esc(a.name)}</div><div class="s">${esc(a.lost_reason || "Sem motivo")}, ${esc(fmtDate(a.lost_at))}</div></div><button class="btn sm" data-react="${a.id}">Reativar</button></div>`).join("")}</div>` : '<div class="empty">Nenhum perdido.</div>' });
-  $$("[data-react]", m).forEach(b => b.onclick = () => { moveStage(b.dataset.react, 2); ensureTask(b.dataset.react, "Reativação", 0, "WhatsApp"); m.close(); render(); toast("Reativado em " + n.stages[1].name + "."); });
-}
+// ---------------------------------------------------------------- PIPELINE: js/pipeline.js
 
 // ---------------------------------------------------------------- AGENDA
 function renderAgenda(el, n) {
