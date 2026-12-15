@@ -28,7 +28,11 @@ jobs:
         with:
           python-version: "3.12"
       - name: Gerar base (baixa, filtra e apaga um arquivo por vez)
-        run: python3 scripts/base_receita.py --uf ${{ github.event.inputs.uf || 'RJ' }} --saida data/receita
+        env:
+          UFS: ${{ github.event.inputs.uf || 'RJ' }}
+        run: |
+          UFS_OK=$(echo "$UFS" | tr -cd 'A-Za-z ' )
+          python3 scripts/base_receita.py --uf $UFS_OK --saida data/receita
       - uses: actions/upload-artifact@v4
         with:
           name: base-receita
