@@ -9,7 +9,7 @@ let pass = 0, fail = 0; const errors = [];
 const ok = (c, m) => { if (c) { pass++; console.log("ok  ", m); } else { fail++; console.log("FAIL", m); } };
 function cnpj(base12) { const d = base12.split("").map(Number); const dv = w => { const s = w.reduce((t, x, i) => t + x * d[i], 0) % 11; return s < 2 ? 0 : 11 - s; };
   d.push(dv([5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2])); d.push(dv([6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2])); return d.join(""); }
-const C_BAR = cnpj("101010100001"), C_SAB1 = cnpj("202020200001"), C_SAB2 = cnpj("303030300001"), C_TEL = cnpj("404040400001"), C_PAD = cnpj("505050500001"), C_ACC = cnpj("606060600001"), C_OUTRO = cnpj("707070700001");
+const C_BAR = cnpj("101010100001"), C_SAB1 = cnpj("202020200001"), C_SAB2 = cnpj("303030300001"), C_TEL = cnpj("404040400001"), C_PAD = cnpj("505050500001"), C_ACC = cnpj("606060600001"), C_OUTRO = cnpj("707070700001"), C_CAFE = cnpj("808080800001");
 const rj = (c, fantasia, razao, bairro, extra) => Object.assign({ cnpj: c, razao_social: razao, nome_fantasia: fantasia, cnae_fiscal: 5611204, municipio: "RIO DE JANEIRO", uf: "RJ", bairro, descricao_situacao_cadastral: "ATIVA", qsa: [{ nome_socio: "SOCIO EXEMPLO", qualificacao_socio: "Sócio-Administrador" }] }, extra || {});
 const receita = {
   [C_BAR]: rj(C_BAR, "BAR EXEMPLO", "BAR EXEMPLO IPANEMA LTDA", "IPANEMA"),
@@ -17,6 +17,7 @@ const receita = {
   [C_SAB2]: rj(C_SAB2, "EXEMPLO SABOR", "EXEMPLO SABOR DOIS LTDA", "IPANEMA"),
   [C_TEL]: { cnpj: C_TEL, razao_social: "EMPRESA DE OUTRA CIDADE LTDA", nome_fantasia: "", cnae_fiscal: 4711302, municipio: "SAO PAULO", uf: "SP", bairro: "PINHEIROS", descricao_situacao_cadastral: "ATIVA", qsa: [] },
   [C_PAD]: rj(C_PAD, "PADARIA EXEMPLO", "PADARIA EXEMPLO PAES LTDA", "IPANEMA"),
+  [C_CAFE]: rj(C_CAFE, "CAFE SEM CADASTRO", "CAFE SEM CADASTRO LTDA", "IPANEMA"),
   [C_ACC]: rj(C_ACC, "EMPORIO EXEMPLO", "EMPORIO EXEMPLO LTDA", "LEBLON")
 };
 // base da Receita simulada (mesmo formato do scripts/base_receita.py)
@@ -44,12 +45,17 @@ const OSM = [
   await new Promise(r => setTimeout(r, 800));
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
-  const calls = { brasil: [], base: [] };
+  const calls = { brasil: [], base: [], gemini: [] };
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|ibge\.gov\.br/, r => r.abort());
   await ctx.route(/nominatim\.openstreetmap\.org/, r => r.fulfill({ contentType: "application/json", body: JSON.stringify([{ osm_type: "relation", osm_id: 1001, display_name: "Ipanema, Rio de Janeiro", boundingbox: ["-23", "-22.9", "-43.3", "-43.1"] }]) }));
   await ctx.route(/overpass-api\.de|maps\.mail\.ru|private\.coffee|kumi\.systems/, r => r.fulfill({ contentType: "application/json", body: JSON.stringify({ elements: OSM }) }));
   await ctx.route(/\/data\/receita\//, r => { const u = r.request().url(); calls.base.push(u); r.fulfill(u.endsWith("index.json") ? { contentType: "application/json", body: JSON.stringify(INDEX) } : u.endsWith("RJ/rio-de-janeiro.json") ? { contentType: "application/json", body: JSON.stringify(BASE_RIO) } : { status: 404, body: "" }); });
   await ctx.route(/brasilapi\.com\.br\/api\/cnpj/, r => { const c = r.request().url().split("/").pop(); calls.brasil.push(c); const d = receita[c]; r.fulfill(d ? { contentType: "application/json", body: JSON.stringify(d) } : { status: 404, body: "{}" }); });
+  await ctx.route(/generativelanguage\.googleapis\.com/, r => { const body = JSON.parse(r.request().postData() || "{}"); calls.gemini.push(body);
+    const prompt = (body.contents || []).map(c => (c.parts || []).map(x => x.text).join("")).join("\n");
+    const lines = prompt.split("\n").filter(l => /^\d+: /.test(l)); const iCafe = lines.findIndex(l => l.includes("Café Sem Cadastro")), iBar = lines.findIndex(l => /^\d+: Bar —/.test(l));
+    const txt = JSON.stringify([iCafe >= 0 ? { i: iCafe, cnpj: C_CAFE, fonte: "https://exemplo.com" } : null, iBar >= 0 ? { i: iBar, cnpj: C_CAFE, fonte: "https://exemplo.com" } : null].filter(Boolean));
+    r.fulfill({ contentType: "application/json", body: JSON.stringify({ candidates: [{ content: { parts: [{ text: txt }] } }] }) }); });
   await ctx.addInitScript(() => { window.open = () => ({ opener: 1 }); try { sessionStorage.setItem("m14_gate_skip", "1"); } catch (e) {} });
   const page = await ctx.newPage();
   page.on("pageerror", e => errors.push("pageerror: " + e.message + " @ " + (e.stack || "").split("\n").slice(1, 3).join(" | ")));
@@ -89,7 +95,8 @@ const OSM = [
   // 2. captar: acha e confere sozinho
   await go("captar");
   ok(await page.locator("#cpAutoBox").isVisible(), "painel CNPJ automático visível");
-  ok(await page.locator("#cpAutoOn").isChecked(), "\"Achar sozinho depois de captar\" vem ligado");
+  ok(!(await page.locator("#cpAutoOn").isChecked()), "\"Achar sozinho depois de captar\" vem desligado (você escolhe quando buscar)");
+  await page.check("#cpAutoOn");
   await page.screenshot({ path: SHOTS + "01_painel_antes.png" });
   await page.fill("#cpArea", "Ipanema"); await page.click("#cpGo");
   await page.waitForTimeout(400); await waitIdle(); await page.waitForTimeout(300);
@@ -119,6 +126,7 @@ const OSM = [
 
   // 4. botão "Achar e conferir todos" com o automático desligado
   await page.uncheck("#cpAutoOn");
+  ok(calls.gemini.length === 0, "sem chave de IA, nada vai para a IA");
   ok((await page.evaluate(() => JSON.parse(localStorage.getItem("m14_cnpj_auto_bamba")))).on === false, "preferência desligada é guardada");
   await page.evaluate(() => { const p = JSON.parse(localStorage.getItem("m14_leadpool_bamba")); Object.values(p.leads).forEach(l => { if (l.name === "Bar Exemplo") { l.cnpj = ""; l.cnpj_src = ""; l.match = null; l.receita = null; l.cnpj_busca = null; } }); localStorage.setItem("m14_leadpool_bamba", JSON.stringify(p)); });
   await go("hoje"); await go("captar");
@@ -126,6 +134,18 @@ const OSM = [
   await page.click("#cpAutoAll"); await page.waitForTimeout(200); await waitIdle(); await page.waitForTimeout(300);
   ok((await lead("Bar Exemplo")).match.ok && calls.brasil.length > before, "Achar e conferir todos refaz e confere de novo");
   ok((await lead("Café Sem Cadastro")).cnpj === "" , "o que não foi achado continua intacto");
+
+  // 4b. selecionar alguns e "Buscar CNPJ dos marcados" (online pela IA, conferido na Receita)
+  await page.evaluate(() => sessionStorage.setItem("m14_crm_gemini_key", "chave-ficticia")); await go("hoje"); await go("captar");
+  const kCafe = (await lead("Café Sem Cadastro")).key, kGen = (await lead("Bar")).key;
+  await page.check(`[data-pick="${kCafe}"]`); await page.check(`[data-pick="${kGen}"]`);
+  const b4 = calls.brasil.length;
+  await page.click("#cpFind"); await page.waitForTimeout(300); await waitIdle(); await page.waitForTimeout(1500);
+  const cafe2 = await lead("Café Sem Cadastro"), gen2 = await lead("Bar");
+  ok(calls.gemini.some(b => b.tools && JSON.stringify(b).includes("Café Sem Cadastro")) && !JSON.stringify(calls.gemini).includes("Boteco Qualquer"), "Buscar CNPJ dos marcados só procura os marcados (IA com busca na web)");
+  ok(cafe2.cnpj === C_CAFE && cafe2.cnpj_src === "ia" && cafe2.match.ok && cafe2.cnpj_busca.status === "conferido", "CNPJ achado online pela IA e conferido na Receita");
+  ok(!gen2.cnpj && (gen2.ia_rejeitado || []).includes(C_CAFE), "CNPJ que a IA deu para o lead errado (nome não bate) é recusado");
+  await page.screenshot({ path: SHOTS + "05_buscar_marcados.png" });
 
   // 5. Carteira: Achar CNPJs usa a mesma base
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem("m14_crm_v1")); s.accounts.push({ id: "accEmp", niche: "bamba", name: "Empório Exemplo", city: "Rio de Janeiro", uf: "RJ", address: "Avenida Exemplo, 50", stage: 2, custom: { bairro: "Leblon" } }); localStorage.setItem("m14_crm_v1", JSON.stringify(s)); });

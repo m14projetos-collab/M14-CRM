@@ -13,7 +13,7 @@ import { esc, $, $$, toast, openExternal, download, csvCell, ic, fmtDate, confir
 import { lookupCnpj } from "./prospect.js";
 import { matchBairro } from "./route.js";
 import * as agent from "./agent.js";
-import { autoFindLeads, autoJob } from "./cnpj_auto.js";
+import { autoFindLeads, autoJob, baseIndex } from "./cnpj_auto.js";
 
 // ---------------------------------------------------------------- categorias de estabelecimento (tags do OpenStreetMap)
 export const LEAD_CATS = [
@@ -218,6 +218,7 @@ export async function verifyLeadCnpj(n, key, cnpj, src) {
   if (!r.ok) { if (!strict) { lead.cnpj = c; lead.cnpj_src = src; lead.receita = null; lead.match = null; savePool(n.id, pool); } return r; }
   if (strict) {
     const m = checkMatch(lead, r.data);
+    if (src === "ia" && m.ok && m.why.includes("nome não bate")) { m.ok = false; } // da IA, o nome também tem que bater
     if (!m.ok) { lead.ia_rejeitado = (lead.ia_rejeitado || []).concat(c).slice(-3); savePool(n.id, pool); return { ok: false, error: (src === "ia" ? "sugestão da IA" : "CNPJ da base") + " não confere: " + m.why.join(", ") }; }
   }
   const m = applyReceita(lead, r.data, src); savePool(n.id, pool);
@@ -358,7 +359,7 @@ export function renderCaptar(el, ctx) {
         </div>
         ${filt.status === "novo" && list.length ? `<div class="row" style="gap:6px"><label class="check"><input type="checkbox" id="cpAll"> Marcar todos da lista</label>
           <button class="btn pri sm" id="cpImport">${ic("plus")}Mandar marcados para o funil</button>
-          <button class="btn sm" id="cpVerify" title="Consulta na Receita os marcados que já têm CNPJ">${ic("check")}Conferir CNPJs na Receita</button>
+          <button class="btn sm" id="cpFind" title="Procura o CNPJ dos marcados e confere cada um na Receita">${ic("search")}Buscar CNPJ dos marcados</button>
           <button class="btn sm" id="cpAI" title="${agent.hasKey() ? "A IA busca na web e cada CNPJ sugerido é conferido na Receita" : "Precisa da chave de IA em Configurações"}" ${agent.hasKey() ? "" : "disabled"}>${ic("assist")}Sugerir CNPJ com IA</button>
           <button class="btn sm ghost" id="cpDiscard">${ic("trash")}Descartar marcados</button></div>` : ""}
         <div class="small muted" id="cpBulkMsg" role="status"></div>
@@ -406,11 +407,9 @@ export function renderCaptar(el, ctx) {
     const ks = marked(); if (!ks.length) return toast("Marque os leads que vão para o funil.");
     const r = importLeads(n, ks); toast(`${r.added} no funil em "${niche().stages[0].name}"${r.skipped ? `, ${r.skipped} já estavam no CRM` : ""}.`); renderCaptar(el, ctx);
   };
-  const ver = $("#cpVerify", el); if (ver) ver.onclick = async () => {
-    const ks = marked().filter(k => (loadPool(n.id).leads[k] || {}).cnpj); if (!ks.length) return toast("Nenhum marcado tem CNPJ. Cole o CNPJ na linha ou use a IA.");
-    const bm = $("#cpBulkMsg", el); ver.disabled = true;
-    for (let i = 0; i < ks.length; i++) { bm.textContent = `Conferindo ${i + 1} de ${ks.length} na Receita…`; await verifyLeadCnpj(n, ks[i], loadPool(n.id).leads[ks[i]].cnpj, loadPool(n.id).leads[ks[i]].cnpj_src || "manual"); if (i + 1 < ks.length) await new Promise(r => setTimeout(r, 1100)); }
-    renderCaptar(el, ctx);
+  const fnd = $("#cpFind", el); if (fnd) fnd.onclick = () => {
+    const ks = marked(); if (!ks.length) return toast("Marque os leads que quer buscar.");
+    startAuto(n, el, ctx, true, ks);
   };
   const ai = $("#cpAI", el); if (ai) ai.onclick = async () => {
     const ks = marked().filter(k => !(loadPool(n.id).leads[k] || {}).cnpj); if (!ks.length) return toast("Marque leads sem CNPJ (até 8 por vez).");
@@ -426,7 +425,7 @@ export function renderCaptar(el, ctx) {
 
 // ---------------------------------------------------------------- CNPJ automático (base da Receita + conferência)
 const autoPrefKey = n => "m14_cnpj_auto_" + n.id;
-function autoPrefs(n) { try { return Object.assign({ on: true, ai: false }, JSON.parse(localStorage.getItem(autoPrefKey(n)) || "{}")); } catch (e) { return { on: true, ai: false }; } }
+function autoPrefs(n) { try { return Object.assign({ on: false, ai: false }, JSON.parse(localStorage.getItem(autoPrefKey(n)) || "{}")); } catch (e) { return { on: false, ai: false }; } }
 function setAutoPrefs(n, p) { try { localStorage.setItem(autoPrefKey(n), JSON.stringify(Object.assign(autoPrefs(n), p))); } catch (e) { /* ignore */ } }
 const autoOn = n => autoPrefs(n).on;
 const isConf = l => !!(l.cnpj && l.match && l.match.ok);
@@ -454,7 +453,7 @@ function autoPanelHtml(n, all, prefs) {
     </div>
     <div id="cpAutoProg" role="status" aria-live="polite">${autoProgHtml()}</div>
     ${last && !autoJob.running ? `<div class="small muted" id="cpAutoLast">Última rodada (${esc(fmtDate(last.at))}): ${last.found} conferidos na Receita${last.ai ? ` (${last.ai} pela IA)` : ""}, ${last.amb} para escolher, ${last.notFound} não encontrados${last.errors ? `, ${last.errors} com erro de consulta` : ""}${last.cancelled ? ", interrompida" : ""}.${last.noBase && last.noBase.length ? ` A base da Receita ainda não tem ${esc(last.noBase.join(", "))}.` : ""}</div>` : ""}
-    <div class="hint">Como acha: compara nome, endereço e telefone do mapa com a base oficial da Receita (dados abertos, atualizada todo mês) e confere cada CNPJ na Receita. Só fica o que bate (cidade, bairro ou nome e situação ativa). O que não bater fica como está.</div>
+    <div class="hint">Marque os leads e use <b>Buscar CNPJ dos marcados</b>, ou <b>Achar e conferir todos</b>. Como acha: pela base oficial da Receita (dados abertos, quando disponível no site) e, ${agent.hasKey() ? "com a sua chave de IA, pela busca na web" : "se você colocar a chave de IA em Configurações, pela busca na web"}. Todo CNPJ achado é conferido na Receita e só fica o que bate (cidade, bairro ou nome e situação ativa). O que não bater fica como está.</div>
   </div>`;
 }
 function autoProgHtml() {
@@ -469,12 +468,14 @@ function paintAuto() {
   const stop = document.getElementById("cpAutoStop"); if (stop) stop.onclick = () => { autoJob.cancel = true; stop.disabled = true; stop.textContent = "Parando…"; };
   const all = document.getElementById("cpAutoAll"); if (all) all.disabled = autoJob.running;
 }
-async function startAuto(n, el, ctx, manual) {
-  if (autoJob.running) return;
-  const keys = pendingAutoKeys(n);
-  if (!keys.length) { if (manual) toast("Todos os leads novos já têm CNPJ conferido ou estão esperando sua escolha."); return; }
+async function startAuto(n, el, ctx, manual, only) {
+  if (autoJob.running) return toast("Já tem uma busca em andamento.");
+  const keys = only ? only.filter(k => { const l = loadPool(n.id).leads[k]; return l && !isConf(l); }) : pendingAutoKeys(n);
+  if (!keys.length) { if (manual) toast(only ? "Os marcados já têm CNPJ conferido." : "Todos os leads novos já têm CNPJ conferido ou estão esperando sua escolha."); return; }
+  const base = await baseIndex();
+  if (!base && !agent.hasKey() && manual) toast("Sem a base da Receita e sem chave de IA, só dá para conferir quem já tem CNPJ. Para buscar pelo nome, coloque sua chave de IA em Configurações.");
   const r = await autoFindLeads(n, keys, { loadPool, savePool, verifyLeadCnpj, suggestAI: suggestCnpjsAI }, {
-    useAI: agent.hasKey() && autoPrefs(n).ai,
+    useAI: agent.hasKey() && (!!only || autoPrefs(n).ai),
     onStep: () => paintAuto()
   });
   if (document.getElementById("cpForm")) renderCaptar(el, ctx);
