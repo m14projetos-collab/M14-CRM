@@ -2,6 +2,7 @@
 // pedido com itens, cobrança do pedido em 1 clique e entrega (link do infoproduto pelo WhatsApp).
 import { state, niche, items, itemById, putItem, delItem, accountById, upsertCharge, chargeById, chargeStatus, todayIso, nowIso, addActivity, uid } from "./store.js";
 import { esc, $, $$, fmtDate, toast, openModal, confirmBox, ic, moneyShort, safeUrl, download, csvCell } from "./ui.js";
+import { renderCalculadora, seedNicheProducts } from "./revenda.js";
 import { accountPicker, bindAccountPicker, resolveAccount, brl, num, sendWa, firstName, company } from "./ops-ui.js";
 
 export const KINDS = { produto: "Produto", servico: "Serviço avulso", infoproduto: "Infoproduto", mensalidade: "Mensalidade", assinatura: "Assinatura" };
@@ -33,12 +34,13 @@ export function renderProdutos(el, ctx) {
       <div class="metric"><div class="l">Ticket médio</div><div class="v">${moneyShort(ticket)}</div><div class="s">pedidos pagos no mês</div></div>
       <div class="metric"><div class="l">Catálogo</div><div class="v">${prods.filter(p => p.active !== false).length}</div><div class="s">${lowStock.length ? lowStock.length + " com estoque baixo" : "itens ativos"}</div></div>
     </div>
-    <div class="seg" style="margin-top:16px">${[["pedidos", "Pedidos"], ["catalogo", "Catálogo"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-pt="${k}">${l}</button>`).join("")}</div>
-    ${tab === "catalogo" ? `<section class="panel" style="margin-top:12px"><div class="panel-h"><h3>Catálogo</h3><span class="meta">${prods.length}</span></div><div class="panel-b flush">
+    <div class="seg" style="margin-top:16px">${[["pedidos", "Pedidos"], ["catalogo", "Catálogo"], ["revenda", "Calculadora de revenda"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-pt="${k}">${l}</button>`).join("")}</div>
+    ${tab === "revenda" ? `<div id="rvBox"></div>` : tab === "catalogo" ? `<section class="panel" style="margin-top:12px"><div class="panel-h"><h3>Catálogo</h3><div class="row" style="gap:8px"><span class="meta">${prods.length}</span>${(n.productCatalog || []).length ? `<button class="btn sm" id="prSeed">Carregar catálogo do nicho</button>` : ""}</div></div>
+      ${(n.productCatalog || []).length && prods.some(p => p.price == null || p.price === "") ? `<div class="notice" style="margin:0 16px 12px">Itens com preço pendente${n.id === "bamba" ? ": a Bamba ainda não enviou a tabela de preço ao ponto" : ""}. Não invente valores; preencha quando houver fonte.</div>` : ""}<div class="panel-b flush">
       ${prods.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Item</th><th>Tipo</th><th class="r">Preço</th><th class="r">Custo</th><th class="r">Margem</th><th class="r">Estoque</th><th></th></tr></thead><tbody>
         ${prods.map(p => { const mg = num(p.price) > 0 && p.cost != null && p.cost !== "" ? (num(p.price) - num(p.cost)) / num(p.price) : null;
           return `<tr><td>${esc(p.name)}${p.sku ? ` <span class="faint small">${esc(p.sku)}</span>` : ""}${p.active === false ? ' <span class="tag">Inativo</span>' : ""}</td><td>${esc(KINDS[p.kind] || p.kind)}</td>
-          <td class="r num">${p.price != null && p.price !== "" ? brl(p.price) : '<span class="faint">a definir</span>'}</td><td class="r num">${p.cost != null && p.cost !== "" ? brl(p.cost) : ""}</td>
+          <td class="r num">${p.price != null && p.price !== "" ? brl(p.price) : '<span class="tag warn">pendente</span>'}</td><td class="r num">${p.cost != null && p.cost !== "" ? brl(p.cost) : ""}</td>
           <td class="r num">${mg != null ? Math.round(mg * 100) + "%" : ""}</td><td class="r num ${p.stock != null && p.stock !== "" && num(p.stock) <= 2 ? "bad-t" : ""}">${p.stock != null && p.stock !== "" ? num(p.stock) : '<span class="faint">—</span>'}</td>
           <td class="r"><button class="icon-btn" data-pe="${p.id}" aria-label="Editar">${ic("note")}</button></td></tr>`; }).join("")}</tbody></table></div>`
         : `<div class="empty">Nenhum item no catálogo. Cadastre produtos físicos, serviços avulsos, infoprodutos (com link de acesso) ou planos.</div>`}</div></section>`
@@ -53,6 +55,8 @@ export function renderProdutos(el, ctx) {
   $("#prNewP", el).onclick = () => productModal(null, ctx);
   $("#prNewO", el).onclick = () => orderModal(null, {}, ctx);
   $$("[data-pt]", el).forEach(b => b.onclick = () => { tab = b.dataset.pt; ctx.render(); });
+  const rv = $("#rvBox", el); if (rv) renderCalculadora(rv, prods.filter(p => p.active !== false));
+  const sd = $("#prSeed", el); if (sd) sd.onclick = () => { const k = seedNicheProducts(n); toast(k ? k + (k === 1 ? " item adicionado" : " itens adicionados") + " sem preço." : "Catálogo já carregado: nada duplicado."); ctx.render(); };
   $$("[data-of]", el).forEach(b => b.onclick = () => { oflt = b.dataset.of; ctx.render(); });
   $$("[data-pe]", el).forEach(b => b.onclick = () => productModal(b.dataset.pe, ctx));
   $$("[data-oe]", el).forEach(b => b.onclick = e => { e.preventDefault(); orderModal(b.dataset.oe, {}, ctx); });

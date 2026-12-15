@@ -70,12 +70,13 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR
   ok(/Redilar Reparos/.test(await page.title()), "título da aba usa o nome da marca");
   await page.screenshot({ path: SHOTS + "01-marca-config.png" });
   // tema escuro mantém contraste
-  await page.click("#btnTheme"); await page.waitForTimeout(150);
+  await page.click("#btnTheme"); await page.click('[data-theme-pref="dark"]'); await page.waitForTimeout(150);
+  ok((await page.evaluate(() => document.documentElement.dataset.theme)) === "dark", "seletor de tema: Escuro aplica o tema");
   ok((await btnContrast(".btn.pri")) >= 4.5, "tema escuro: botão principal com marca passa AA");
   const navC = await btnContrast(".nav.on");
   ok(navC >= 4.5, `tema escuro: item ativo do menu legível (${navC.toFixed(2)}:1)`);
   await page.screenshot({ path: SHOTS + "02-marca-escuro.png" });
-  await page.click("#btnTheme"); await page.waitForTimeout(100);
+  await page.click("#btnTheme"); await page.click('[data-theme-pref="light"]'); await page.waitForTimeout(100);
   ok((await btnContrast(".nav.on")) >= 4.5, "tema claro: item ativo do menu legível");
   // cor inválida recusada
   await go("config");

@@ -51,6 +51,7 @@ const OBJ_BASE = [
 export const NICHES = [
   {
     id: "restaurantes",
+    tools: ["cmv"],
     mark: "Rs",
     name: "Restaurantes & Food Service",
     color: "#C2410C",
@@ -161,6 +162,12 @@ export const NICHES = [
       { name: "1º pedido", prob: 80, color: "#B8459B" },
       { name: "Recorrente", prob: 100, color: "#22955A" }
     ],
+    // Produtos com fonte (deck oficial, ago/2026): sabores e lata. SEM preço: a tabela ao ponto vem da Bamba.
+    productCatalog: [
+      { name: "Bamba Guaraná lata 269 ml", sku: "BAMBA-GUA-269", description: "Refri de fibra prebiótico. Preço ao ponto pendente: aguardando tabela da Bamba." },
+      { name: "Bamba Cola lata 269 ml", sku: "BAMBA-COL-269", description: "Refri de fibra prebiótico. Preço ao ponto pendente: aguardando tabela da Bamba." },
+      { name: "Bamba Açaí lata 269 ml", sku: "BAMBA-ACA-269", description: "Refri de fibra prebiótico. Preço ao ponto pendente: aguardando tabela da Bamba." }
+    ],
     value: { qtyLabel: "Latas por mês (estimativa)", unitLabel: "Preço por lata ao ponto (R$)", resultLabel: "Compra mensal estimada" },
     competitorLabel: "Refrigerante que vende hoje",
     competitors: ["Coca-Cola / Fanta / Sprite", "Guaraná Antarctica / Pepsi", "Linha zero açúcar das grandes marcas", "Kombucha / refrigerante natural", "Água com gás / tônica", "Só sucos naturais", "Não vende refrigerante", "Outro"],
@@ -270,6 +277,8 @@ export const NICHES = [
   },
   {
     id: "advocacia",
+    tools: ["honorarios"],
+    confidential: true,
     mark: "Ad",
     name: "Advocacia",
     color: "#475569",
@@ -285,7 +294,8 @@ export const NICHES = [
       { key: "oab_uf", label: "Seccional da OAB", type: "text", placeholder: "OAB/RJ" },
       { key: "processos", label: "Processos ativos (informado)", type: "number" },
       { key: "advogados", label: "Nº de advogados", type: "number" },
-      { key: "dor", label: "Principal dor", type: "select", options: ["Controle de prazos", "Captação de clientes", "Financeiro/honorários", "Produtividade da equipe", "Relatórios para clientes"] }
+      { key: "dor", label: "Principal dor", type: "select", options: ["Controle de prazos", "Captação de clientes", "Financeiro/honorários", "Produtividade da equipe", "Relatórios para clientes"] },
+      { key: "resumo_caso", label: "Resumo do caso", type: "text", private: true, placeholder: "Sigiloso: não entra em relatórios, exportações nem na IA" }
     ],
     cnaes: [
       { code: "6911-7/01", label: "Serviços advocatícios" },
@@ -379,6 +389,7 @@ export const NICHES = [
   },
   {
     id: "clinicas",
+    confidential: true,
     mark: "Cl",
     name: "Clínicas, saúde & estética",
     color: "#0F766E",
@@ -393,7 +404,8 @@ export const NICHES = [
     fields: [
       { key: "salas", label: "Nº de salas/cadeiras", type: "number" },
       { key: "convenios", label: "Atende convênio?", type: "bool" },
-      { key: "dor", label: "Principal dor", type: "select", options: ["Faltas de pacientes", "Agenda ociosa", "Captação", "Financeiro", "Atendimento no WhatsApp"] }
+      { key: "dor", label: "Principal dor", type: "select", options: ["Faltas de pacientes", "Agenda ociosa", "Captação", "Financeiro", "Atendimento no WhatsApp"] },
+      { key: "obs_clinica", label: "Observação clínica", type: "text", private: true, placeholder: "Sigiloso. Evite diagnóstico aqui: o lugar é o prontuário" }
     ],
     cnaes: [
       { code: "8630-5/04", label: "Atividade odontológica" },
@@ -557,6 +569,7 @@ export const NICHES = [
   },
   {
     id: "reparos",
+    workOrders: true,
     mark: "Rp",
     name: "Reparos e manutenção residencial",
     color: "#0F766E",
@@ -629,6 +642,76 @@ export const NICHES = [
       { name: "Manutenção preventiva", price: 0 }
     ],
     agentPrompt: "Você apoia uma empresa de reparos e manutenção residencial. Seja objetivo, cordial e transmita confiança: hora marcada, garantia e transparência no orçamento. Nunca invente preços ou prazos."
+  },
+  {
+    id: "resolvela",
+    mark: "RL",
+    name: "Resolve Lá · manutenção por assinatura",
+    color: "#C2410C",
+    tagline: "Assinatura mensal de manutenção residencial: assinantes, imóveis, ordens de serviço, orçamento de peças e cobrança.",
+    offer: "manutenção residencial por assinatura",
+    entity: { singular: "Cliente", plural: "Clientes" },
+    pf: true,
+    consentRequired: false,
+    workOrders: true,
+    subscription: { name: "Assinatura Resolve Lá", fee: 59.90, dueDay: 10, source: "Valor de R$ 59,90 informado por você; ajuste quando mudar" },
+    osChecklist: ["Confirmar o pedido com o assinante", "Proteger o local (forro, piso)", "Testar depois do serviço", "Registrar fotos antes e depois", "Limpar e recolher material", "Mostrar o resultado e pedir o OK"],
+    modules: ["campanhas", "cobrancas"],
+    personas: ["Morador(a)", "Proprietário(a)", "Inquilino(a)", "Síndico(a)"],
+    segments: ["Elétrica", "Hidráulica", "Pintura", "Montagem de móveis", "Instalações", "Pequenos reparos", "Manutenção preventiva"],
+    value: { qtyLabel: "Meses de assinatura", unitLabel: "Mensalidade (R$)", resultLabel: "Valor da assinatura" },
+    competitorLabel: "Como resolvia antes",
+    competitors: ["Primeira vez", "Profissional autônomo", "App de serviços", "Outra empresa", "Outro"],
+    fields: [
+      { key: "bairro", label: "Bairro", type: "text" },
+      { key: "tipo_imovel", label: "Tipo de imóvel", type: "select", options: ["Não informado", "Apartamento", "Casa", "Comercial", "Condomínio (área comum)"] },
+      { key: "assinatura_status", label: "Assinatura", type: "select", options: ["Sem assinatura", "Ativa", "Pausada", "Cancelada"] },
+      { key: "acesso_imovel", label: "Acesso ao imóvel", type: "text", placeholder: "Portaria, chave, horário permitido" },
+      { key: "pagador_doc", label: "CPF/CNPJ do pagador (só para emitir boleto)", type: "text" }
+    ],
+    stages: [
+      { name: "Interessado", prob: 10, color: "#3B6FD8" },
+      { name: "Contato feito", prob: 25, color: "#0E8FA8" },
+      { name: "Visita de avaliação", prob: 40, color: "#7352C7" },
+      { name: "Proposta enviada", prob: 60, color: "#D23F3F" },
+      { name: "Contrato e 1º pagamento", prob: 85, color: "#B8459B" },
+      { name: "Assinante", prob: 100, color: "#22955A" }
+    ],
+    cnaes: [],
+    waTemplates: [
+      { id: "wa-abertura", name: "Resposta ao interesse", text: "Olá, {contato}! Aqui é {vendedor}, do {empresa_vendedor}. Com a assinatura, você chama a gente quando precisar de um reparo em casa. Posso te explicar como funciona?" },
+      { id: "wa-followup", name: "Retomar proposta", text: "Oi, {contato}! Conseguiu ver a proposta da assinatura? Se quiser, já deixo a primeira visita marcada." },
+      { id: "wa-confirma", name: "Confirmação da visita (D-1)", text: "Oi, {contato}! Confirmando a visita técnica amanhã, no período combinado. O técnico avisa por aqui quando estiver a caminho." },
+      { id: "wa-pos", name: "Pós-serviço", text: "{contato}, o serviço ficou como você esperava? Qualquer ajuste é só chamar por aqui." }
+    ],
+    cadence: [
+      { day: 0, channel: "WhatsApp", title: "Responder o interesse e entender o imóvel" },
+      { day: 1, channel: "WhatsApp", title: "Enviar a proposta da assinatura" },
+      { day: 3, channel: "Ligação", title: "Retomar proposta" },
+      { day: 30, channel: "WhatsApp", title: "Check-in do 1º mês de assinatura" }
+    ],
+    discovery: [
+      "É casa ou apartamento? Próprio ou alugado?",
+      "Quais reparos aparecem com mais frequência aí?",
+      "Como você resolve hoje quando algo quebra?",
+      "Qual o melhor período para visitas e como é o acesso ao imóvel?"
+    ],
+    objections: [
+      { q: "Não preciso de reparo todo mês.", a: "A ideia é ter a quem chamar quando precisar, com prioridade e sem procurar profissional na hora do aperto. Se quiser, vemos quantas vezes você chamou alguém no último ano." },
+      { q: "E se precisar de peça?", a: "A peça é orçada à parte, com aprovação sua antes de comprar. Você recebe o orçamento por escrito." },
+      ...OBJ_BASE
+    ],
+    lostReasons: ["Preço", "Prefere chamar avulso", "Fechou com outro", "Sem resposta", "Fora da área", "Outro"],
+    notes: [
+      "O que a assinatura cobre (mão de obra, número de visitas, peças) precisa estar escrito no contrato. O app só registra o que você combinar.",
+      "Peças são orçadas à parte e só compradas depois da aprovação do assinante."
+    ],
+    catalog: [
+      { name: "Assinatura mensal", price: 0 },
+      { name: "Peça / material", price: 0 },
+      { name: "Serviço fora da cobertura", price: 0 }
+    ],
+    agentPrompt: "Você apoia uma empresa de manutenção residencial por assinatura. Seja cordial e claro sobre o que a assinatura cobre. Nunca invente preços, coberturas ou prazos."
   },
   {
     id: "personalizado",

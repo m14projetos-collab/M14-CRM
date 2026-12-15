@@ -169,9 +169,10 @@ export function upsertAccount(patch) {
     if (!a.id) a.id = uid();
     state.accounts.push(a);
   }
-  save(); sync.pushAccount(a);
+  save(); lastAccPush = sync.pushAccount(a);
   return a;
 }
+let lastAccPush = null;
 export function deleteAccount(id) {
   state.accounts = state.accounts.filter(a => a.id !== id);
   const acts = state.activities.filter(x => x.account_id === id).map(x => x.id);
@@ -228,6 +229,25 @@ export function moveStage(accountId, stage, extra) {
   return a;
 }
 
+
+/**
+ * Mudança de fase com confirmação do banco: aplica na tela na hora (otimista) e, se o banco recusar,
+ * desfaz a fase, as datas de ganho/perda e o registro de histórico. Sem login (modo local) sempre confirma.
+ */
+export async function moveStageSafe(accountId, stage, extra) {
+  const a = accountById(accountId); if (!a) return { ok: false, error: "Conta não encontrada." };
+  if (a.stage === stage) return { ok: true, same: true };
+  const before = { stage: a.stage, won_at: a.won_at ?? null, lost_at: a.lost_at ?? null, lost_reason: a.lost_reason ?? null, updated_at: a.updated_at, last_touch_at: a.last_touch_at ?? null };
+  const n0 = state.activities.length;
+  moveStage(accountId, stage, extra);
+  const added = state.activities.slice(n0).filter(x => x.account_id === accountId && x.kind === "stage");
+  if (!sync.user) return { ok: true };
+  const ok = await (lastAccPush || Promise.resolve(true));
+  if (ok) return { ok: true };
+  Object.assign(a, before); state.activities = state.activities.filter(x => !added.includes(x)); save();
+  added.forEach(x => sync.deleteActivity(x.id));
+  return { ok: false, error: sync.lastError || "o banco recusou a gravação" };
+}
 
 // ---------- campanhas ----------
 export function nicheCampaigns(nid) { const id = nid || state.activeNiche; return state.campaigns.filter(c => c.niche === id); }
@@ -592,10 +612,11 @@ export const sync = {
     for (const n of state.customNiches) await this.pushNiche(n.id);
     this.emit("online");
   },
+  /** Executa uma gravação no banco. Devolve true (gravou ou modo local) ou false (erro, já avisado em emit). */
   async run(fn) {
-    if (!this.user) return;
-    try { const cl = await this.getClient(); const r = await fn(cl); if (r && r.error) this.emit("erro", r.error.message); else if (this.status !== "online") this.emit("online"); }
-    catch (e) { this.emit("erro", e.message || String(e)); }
+    if (!this.user) return true;
+    try { const cl = await this.getClient(); const r = await fn(cl); if (r && r.error) { this.emit("erro", r.error.message); return false; } if (this.status !== "online") this.emit("online"); return true; }
+    catch (e) { this.emit("erro", e.message || String(e)); return false; }
   },
   pushAccount(a) { return this.run(cl => cl.from("m14_accounts").upsert(pick(a, ACC_COLS))); },
   deleteAccount(id) { return this.run(cl => cl.from("m14_accounts").delete().eq("id", id)); },

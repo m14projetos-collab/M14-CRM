@@ -37,7 +37,10 @@ agendar.html          página pública de autoagendamento (js/agendar.js; funç�
 css/app.css           visual "premium": IBM Plex, sem emojis, ícones de linha, tema claro/escuro
 js/niches.js          SÓ DADOS dos nichos (fases, campos, modelos de mensagem, cadência, objeções, catálogo)
 js/store.js           estado (localStorage m14_crm_v1) + sincronização Supabase (upsert por tabela)
-js/app.js             telas: Hoje, Kanban, Contas, ficha, Configurações
+js/app.js             telas: Início, Kanban, Carteira, ficha, Configurações; tema claro/escuro/sistema (m14_crm_theme) e menu recolhível (m14_side_collapsed)
+js/dashboard.js       Início: período (hoje/semana/mês/trimestre/ano/personalizado), indicadores com comparação e clique para ver registros; fórmulas em docs/indicadores.md
+js/pipeline.js        Pipeline: Kanban e Lista (m14_pipe_view), prioridade por regras, painel lateral, mover por teclado (Alt + setas) com confirmação no banco e reversão (store.moveStageSafe)
+js/carteira.js        Carteira: situação (ativo/prospect/inativo/perdido/reativação), prazos ajustáveis (m14_carteira_cfg), busca com telefone normalizado
 js/prospect.js        prospecção (Receita/BrasilAPI) e importação CSV (importRows)
 js/campaigns.js       Campanhas: links UTM, página de captura, métricas (CPL, CAC, conversão)
 js/billing.js         Cobranças: parcelas, régua d-3/d0/d+1/d+5, Pix BR Code, WhatsApp 1 clique, recibo
@@ -45,6 +48,10 @@ js/capture.js         lógica da captura.html (consentimento obrigatório, honey
 js/agenda.js          Atendimentos: serviços, horários, semana, link de agendamento, concluir e cobrar
 js/booking-core.js    cálculo de horários livres (mesma regra de m14_public_slots no banco)
 js/students.js        Alunos (Escola): família = responsável financeiro, mensalidades por aluno, rematrícula
+js/relatorios.js      Relatórios em 5 abas (Visão geral, Prospecção, Clientes, Vendas, Pipeline): cada aba gera uma lista de linhas filtrada (período, região, segmento, clique no gráfico) e indicadores, gráficos, tabela e exportação saem dela. Exportar: CSV/XLSX (js/xlsx.js, sem biblioteca)/PDF/resumo; perfil externo bloqueia campos pessoais e internos
+js/automacoes.js      Automações e avisos (sino): follow-up vencido, negócio parado, sem próxima ação, recompra. Com banco: lê m14_notifications (geradas no servidor por m14_run_automations, pg_cron) e "Verificar agora" chama m14_run_automations_now. Sem banco: mesmas regras rodam com o app aberto (m14_auto_cfg, m14_notif_local, m14_auto_runs). Nunca envia mensagem
+js/xlsx.js            gerador .xlsx mínimo (zip sem compressão, texto inlineStr protegido contra fórmula)
+js/revenda.js         Calculadora de revenda (markup/margem/preço, validações) e proposta versionada (custom.propostas da conta, cópia congelada dos preços; PDF pela impressão; texto copiável; custo interno nunca aparece); catálogo do nicho sem preço (n.productCatalog, sem duplicar por código/nome)
 js/products.js        Produtos e pedidos: catálogo, pedido gera cobrança, entrega de infoproduto por wa.me
 js/finance.js         Financeiro e fiscal: lançamentos, categorias, fluxo 6 meses, resultado, NFS-e registrada, CSV
 js/team.js            Equipe: funcionários (função, vínculo, horas), por nicho no modo local
@@ -54,10 +61,14 @@ js/theme.js           marca do cliente: contraste WCAG (ensureContrast, brandTok
 js/access.js          acessos: convites por papel, membros, mensagem de convite; modais do Hub (newOrgModal, editOrgModal)
 js/leads.js           Captar leads por área: Nominatim + Overpass (OpenStreetMap, ODbL) → banco de leads local (localStorage m14_leadpool_<nicho>), CNPJ colado/sugerido por IA (sempre conferido na BrasilAPI: cidade, bairro, nome), quadro societário público (nome + qualificação, sem CPF), importação para o funil; área fora da rota vira "Novas áreas captadas"
 js/metas.js           Metas do mês (localStorage m14_goals), atingimento e ritmo por dias úteis, gráficos semanais SVG, briefing por regras + "Sugestões da IA" (só totais), Roteiro de ligações (fila, resultado → próxima tarefa), roteiros de visita/ligação (n.visitScript/n.callScript)
-js/route.js           Rota de visitas (nichos com `route`, ex. Bamba): áreas/bairros, roteiro do dia, Maps/Waze, Visitei/Degustação/Pedido, recompra, metas
+js/route.js           Rota de visitas (nichos com `route`, ex. Bamba): áreas/bairros, roteiro do dia, Maps/Waze, Visitei/Degustação/Pedido, recompra, metas; abas Planejamento / Agenda (tarefas por dia, remarcar, Feito) / Histórico (visitas, degustações, pedidos por período, CSV) em sessionStorage m14_rota_tab
+js/os.js              Ordens de serviço e assinatura (nichos com `workOrders`: Resolve Lá, Reparos): OS em custom.os da conta (número, data/período, reagendamentos com motivo, técnico, checklist, peças e serviços, cobertura da assinatura, orçamento por WhatsApp com clique, aprovação, concluir e cobrar); assinatura em custom.assinatura (valor padrão por nicho em m14_os_cfg, mensalidades via createSeries); fotos só no aparelho (m14_os_fotos)
+js/ferramentas.js     Ferramentas por nicho (`tools`): ficha técnica e CMV (Restaurantes, m14_cmv_fichas) e simulador de honorários (Advocacia, custom.honorarios_sim). Sem valores prontos
+js/sigilo.js          campos `private: true` e nichos `confidential`: fora de exportação, relatórios, captura pública e IA
 js/ops-ui.js          peças comuns das telas de operação (escolher cliente, wa.me, moeda)
 js/studio.js          Estúdio de nichos · js/agent.js assistente (Gemini, chave só na aba) · js/ui.js utilidades
-supabase/migrations/  FONTE DA VERDADE do banco, em ordem (01 base · 02 campanhas/cobranças · 03 multiempresa · 04 módulos · 05 auditoria · 06 agenda pública · 07 equipe/presença/hub · 08 marca/convites/onboarding)
+supabase/migrations/  FONTE DA VERDADE do banco, em ordem (01 base · 02 campanhas/cobranças · 03 multiempresa · 04 módulos · 05 auditoria · 06 agenda pública · 07 equipe/presença/hub · 08 marca/convites/onboarding · 09 automações)
+supabase/opcional/    SQL que muda produção e só roda com autorização do Michel (agendar_automacoes.sql = pg_cron a cada 30 min)
 supabase/seed.sql     modelos por nicho (serviços, produtos, categorias), sem preços
 supabase/m14_plataforma_completo.sql  GERADO por scripts/montar_sql.sh (migrations + seed). Não edite à mão
 supabase/schema.sql, supabase/migracao_02_*.sql   LEGADO (banco de um usuário só). Não evoluir; use migrations/
@@ -105,7 +116,9 @@ docs/                 plano, pagamentos, passo a passo do Supabase, seguranca.md
 - Sem build, sem framework, sem CDN de CSS. ES modules. `node --check js/*.js` precisa passar (o deploy checa).
 - Visual: sem emojis na interface; ícones via `ic("nome")` (sprite em index.html); cor só para fases e marca do nicho.
 - Nicho novo: só dados em `js/niches.js` (+ modelos em `supabase/seed.sql`). Flags: `pf` (pessoa física, esconde CNPJ),
-  `consentRequired`, `catalog`, `route` (áreas/bairros + metas; liga a tela Rota de visitas e o filtro por bairro na importação).
+  `consentRequired`, `catalog`, `route` (áreas/bairros + metas; liga a tela Rota de visitas e o filtro por bairro na importação),
+  `workOrders` (tela Ordens de serviço), `subscription` ({ name, fee, dueDay, source }), `osChecklist`, `tools` (["cmv"] ou ["honorarios"]),
+  `confidential` (observações não vão para a IA) e campo com `private: true` (sigiloso).
 - Objeto novo no store: depois de `Object.assign(defaults, patch)` faça `if (!x.id) x.id = uid()` (patch com `id: undefined` apaga o id).
 - Banco: mudança = **nova** migração `supabase/migrations/AAAAMMDDHHMMSS_nome.sql`, idempotente
   (`if not exists`, `drop policy if exists`), depois `bash scripts/montar_sql.sh`. Toda tabela nova: `org_id`, gatilho
@@ -125,6 +138,7 @@ sudo -u postgres psql -d m14plat -f tests/sql/10_teste_multiempresa.sql      # d
 sudo -u postgres psql -d m14plat -f tests/sql/20_teste_agenda_publica.sql    # depois do 10; "TODOS OS TESTES DA AGENDA PASSARAM"
 sudo -u postgres psql -d m14plat -f tests/sql/30_teste_equipe_presenca_hub.sql # depois do 20 (banco novo; não roda 2x)
 sudo -u postgres psql -d m14plat -f tests/sql/40_teste_marca_convites.sql      # depois do 30 (banco novo; não roda 2x)
+sudo -u postgres psql -d m14plat -f tests/sql/50_teste_automacoes.sql          # depois do 40; regras, fuso, sem repetir, RLS dos avisos
 # Edge Functions (Node 22, sem rede)
 node --experimental-strip-types --no-warnings tests/functions/test_functions.mjs "$PWD"
 # app no navegador (Playwright instalado)
@@ -134,6 +148,13 @@ node tests/e2e/equipe_presenca_hub.cjs  # equipe, turmas, chamada, relatório 75
 node tests/e2e/bamba_rota.cjs           # nicho Bamba · Rota Zona Sul: roteiro, Maps/Waze, visita → degustação → pedido → recompra, importação por bairro, celular
 node tests/e2e/bamba_captacao.cjs      # Captar leads (mapa/Receita/IA simulados), sócios + LGPD, metas, briefing, ligações, otimizar rota, celular
 node tests/e2e/bamba_logo.cjs           # logo oficial da Bamba no menu e na troca de nicho; link direto ?nicho=bamba#rota
+node tests/e2e/pipeline.cjs             # Kanban/Lista, prioridade, teclado, perda com motivo, reversão quando o banco recusa, painel lateral, celular
+node tests/e2e/revenda.cjs              # catálogo Bamba sem preço e sem duplicar, calculadora (caso R$ 5 + 100% = R$ 10), proposta versionada, preço muda e versão antiga fica
+node tests/e2e/relatorios.cjs           # 5 abas, filtros e clique no gráfico, exportação igual à tela (CSV/XLSX conferidos), perfil externo, fórmula bloqueada, resumo
+node tests/e2e/nichos_operacao.cjs      # Resolve Lá: assinatura R$ 59,90 configurável, OS, reagendamento, checklist, foto, orçamento de peça, concluir e cobrar; CMV; honorários; sigilo Advocacia/Clínicas
+node tests/e2e/rota_abas.cjs            # Rota em abas: agenda por dia, remarcar, feito, histórico por período/tipo, CSV, celular
+node tests/e2e/automacoes.cjs           # sino: 4 regras, sem repetir, marcar lido, abrir ficha, prazos/fuso, desligar, banco simulado chama o servidor, celular
+node tests/e2e/modernizacao.cjs         # tema claro/escuro/sistema, menu recolhível, Início com período, Carteira por abas, busca por telefone
 node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
 ```
 
@@ -150,6 +171,8 @@ node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqu
 | Marca do cliente, tela de entrada, recuperação de senha, convites por papel, Hub Nova empresa/Editar (migração 08) | Banco testado no PostgreSQL local (55); telas testadas no navegador com banco simulado (65). **Não testado no Supabase real; envio de e-mail precisa de SMTP próprio** (ver docs/seguranca.md) |
 | Nicho Bamba · Rota Zona Sul + tela Rota de visitas (docs/bamba-rota-zona-sul.md) | Pronto no modo local, testado no navegador (46 verificações). Sem migração: usa atividades (`meeting` + `channel`) e `custom`. Roteiro do dia e metas só no aparelho. Condições comerciais da Bamba pendentes |
 | Captar leads (mapa + Receita), metas/briefing, Roteiro de ligações, otimizar ordem da rota (15/12/2026) | Testado no navegador com APIs simuladas (62 verificações, tests/e2e/bamba_captacao.cjs). Chamadas reais a Nominatim/Overpass/BrasilAPI dependem da rede do usuário. Banco de leads e metas só no aparelho |
+| Automações (migração 09): avisos de follow-up vencido, negócio parado, sem próxima ação, recompra, com prazos e fuso por empresa | Banco testado no PostgreSQL local (36); tela testada no navegador (31). Em 15/12/2026, com autorização do Michel, migração 09 e pg_cron (job `m14-automacoes`, a cada 30 min) aplicados no projeto Supabase CRM test Swile (yjomvwnxqinbmoqyeyre, só tabelas m14_). 1ª execução ok (0 avisos: a empresa ainda não tem contas no banco) |
+| Etapa 6 (15/12/2026): nicho Resolve Lá (assinatura + OS), OS também em Reparos, CMV (Restaurantes), honorários e sigilo (Advocacia), sigilo (Clínicas) | Modo local, testado no navegador (50). Sem migração: OS e assinatura ficam em `m14_accounts.custom`. **Fotos só no aparelho** (precisa do Supabase Storage). Cobertura da assinatura é o que o usuário marcar; o contrato define o que cobre |
 | App usa org do usuário sem seletor de empresa | Limitação: um login = uma empresa |
 
 ## 8. Backlog priorizado

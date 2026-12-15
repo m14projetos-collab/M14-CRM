@@ -54,7 +54,7 @@ export function accountBrief(acc, n) {
   add("Fase", acc.stage ? n.stages[acc.stage - 1].name : "Perdido");
   add("Cargo do contato", acc.contact_role); add(n.competitorLabel, acc.competitor);
   add(n.value.qtyLabel, acc.qty || ""); add(n.value.unitLabel, acc.unit_value || "");
-  n.fields.forEach(f => { const v = acc.custom && acc.custom[f.key]; add(f.label, f.type === "bool" ? (v ? "sim" : v === false ? "não" : "") : v); });
-  add("Observações", acc.notes);
+  n.fields.filter(f => !f.private).forEach(f => { const v = acc.custom && acc.custom[f.key]; add(f.label, f.type === "bool" ? (v ? "sim" : v === false ? "não" : "") : v); });
+  if (!n.confidential) add("Observações", acc.notes);
   return lines.join("\n");
 }
