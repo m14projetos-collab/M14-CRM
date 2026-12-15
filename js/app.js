@@ -29,12 +29,13 @@ import { renderOS } from "./os.js";
 import { renderFerramentas } from "./ferramentas.js";
 import { publicFields } from "./sigilo.js";
 import { startAutomations, openBell, updateBell, autoPanelHtml, bindAutoPanel } from "./automacoes.js";
-import { renderAgentes } from "./agentes.js";
+import { renderAgentes, startAgents, updateAgentBadge } from "./agentes.js";
 import { renderAgendaCal } from "./agenda_cal.js";
 import { emailHref, emailProvider, setEmailProvider, EMAIL_PROVIDERS, mapsHref, wazeHref, siteHref } from "./contato.js";
 import { cnpjBatchModal, cnpjStatusOf } from "./cnpj_lote.js";
 
 let view = "hoje";
+let agTick = null, lastAgNiche = "";
 let accSort = { key: "updated_at", dir: -1 };
 let accFilter = { q: "", tab: "todos", stage: "", segment: "", city: "", region: "", ageMin: "", ageMax: "", page: 0 };
 const PAGE = 50;
@@ -135,7 +136,8 @@ function render() {
   else if (view === "os" && n.workOrders) renderOS(el, ctx);
   else if (view === "ferramentas" && (n.tools || []).length) renderFerramentas(el, ctx);
   else (views[view] || renderHoje)(el, n);
-  updateBell();
+  updateBell(); updateAgentBadge();
+  if (agTick && lastAgNiche && lastAgNiche !== n.id) { lastAgNiche = n.id; setTimeout(() => agTick(false), 0); }
   const late = openTasks().filter(t => (daysFromToday(t.due_date) ?? 1) <= 0).length;
   const b = $("#badgeHoje"); b.textContent = late; b.classList.toggle("hidden", !late);
   $$('[data-view="alunos"],[data-view="presenca"]').forEach(b => b.classList.toggle("hidden", !n.students));
@@ -894,6 +896,7 @@ function init() {
   });
   $("#btnBell").onclick = () => openBell(ctx);
   const autoTick = startAutomations();
+  agTick = startAgents(r => { lastAgNiche = niche().id; if (r.tasks + r.drafts) { toast(`Agentes: ${r.tasks} ${r.tasks === 1 ? "tarefa interna" : "tarefas internas"} e ${r.drafts} ${r.drafts === 1 ? "rascunho" : "rascunhos"} para aprovar.`); if (view === "agentes" || view === "agenda" || view === "hoje") render(); } });
   sync.onChange(() => { autoTick(); });
   sync.onChange((s, err) => {
     if (s === "recovery") { recoveryModal(); return; }

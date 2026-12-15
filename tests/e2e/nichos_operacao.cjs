@@ -17,7 +17,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, acceptDownloads: true, locale: "pt-BR" });
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|ibge\.gov\.br/, r => r.abort());
-  await ctx.addInitScript(() => { window.__opened = []; window.open = u => { window.__opened.push(String(u)); return { opener: 1 }; }; try { sessionStorage.setItem("m14_gate_skip", "1"); } catch (e) {} });
+  await ctx.addInitScript(() => { window.__opened = []; window.open = u => { window.__opened.push(String(u)); return { opener: 1 }; }; try { sessionStorage.setItem("m14_gate_skip", "1"); if (!localStorage.getItem("m14_agent_cfg")) localStorage.setItem("m14_agent_cfg", JSON.stringify({ auto: false })); } catch (e) {} });  // contagem de tarefas sem a rotina dos agentes (testada em agentes_agenda.cjs)
   const page = await ctx.newPage();
   { const tc = page.textContent.bind(page); page.textContent = async (...a) => clean(await tc(...a)); }
   page.on("pageerror", e => errors.push("pageerror: " + e.message));

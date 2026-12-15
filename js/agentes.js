@@ -40,10 +40,10 @@ export function editItem(n, id, content) {
   it.content = content; it.version += 1; it.status = "pendente"; it.approved_version = null;   // nova versão invalida a aprovação
   saveQueue(n, q); audit(n, it.agent, "ajustada (v" + it.version + ")", it.account_id, "pendente", it.id); return it;
 }
-export function approve(n, id) {
+export function approve(n, id, by) {
   const q = queue(n); const it = q.find(x => x.id === id); if (!it || it.status !== "pendente") return null;
-  it.status = "aprovada"; it.approved_version = it.version; it.approved_by = who(); it.approved_at = nowIso();
-  saveQueue(n, q); audit(n, it.agent, "aprovada (v" + it.version + ")", it.account_id, "aprovada", it.id); return it;
+  it.status = "aprovada"; it.approved_version = it.version; it.approved_by = by || who(); it.approved_at = nowIso();
+  saveQueue(n, q); audit(n, it.agent, "aprovada (v" + it.version + ")" + (by ? " · " + by : ""), it.account_id, "aprovada", it.id); return it;
 }
 export function reject(n, id) {
   const q = queue(n); const it = q.find(x => x.id === id); if (!it || it.status === "executada") return null;
@@ -164,13 +164,69 @@ export function posVenda(n) {
   return out;
 }
 
+// ---------------------------------------------------------------- rotina automática
+// Roda sozinha ao abrir o app e a cada 30 minutos (com o app aberto), por nicho:
+//  - Assistente: cria tarefas INTERNAS (definir próximo passo; retomar negócio parado). Tarefa interna não fala com cliente,
+//    então pode ser executada sozinha (opção "Criar tarefas internas sozinho", ligada por padrão; auditada como rotina automática).
+//  - SDR e Pós-venda: deixam RASCUNHOS de mensagem na fila. Mensagem nunca sai sozinha: só abre o WhatsApp/e-mail
+//    depois que você aprova e clica.
+// Sem repetir: cada proposta tem chave de dedupe; o que já está na fila ou já foi feito não volta.
+const CFG_KEY = "m14_agent_cfg", RUN_KEY = n => "m14_agent_auto_" + n.id;
+export const AUTO_EVERY_MIN = 30;
+export function agentCfg() { return Object.assign({ auto: true, autoTasks: true, sdrMax: 5, posMax: 10 }, rd(CFG_KEY, {})); }
+export function setAgentCfg(patch) { wr(CFG_KEY, Object.assign(agentCfg(), patch)); }
+export function lastRoutine(n) { return rd(RUN_KEY(n), null); }
+export function runRoutine(n, opts) {
+  n = n || niche(); const c = agentCfg(); const o = opts || {}; const res = { tasks: 0, drafts: 0, at: nowIso(), by: o.manual ? "manual" : "automática" };
+  const BOT = "rotina automática";
+  dailyAgenda(n).filter(i => i.kind === "semacao" || i.kind === "parado").forEach(i => {
+    const a = accountById(i.account_id); if (!a) return;
+    const title = i.kind === "semacao" ? "Definir próximo passo" : "Retomar ou encerrar negócio parado";
+    const key = i.kind === "semacao" ? "assist:semacao:" + a.id + ":" + todayIso() : "assist:parado:" + a.id + ":" + String(a.last_touch_at || a.updated_at || "").slice(0, 10);
+    const it = propose(n, { agent: "assistente", action: "tarefa", account_id: a.id, title, due: todayIso(), channel: "", evidence: i.motivo, dedupe_key: key, auto: true });
+    if (it && c.autoTasks && approve(n, it.id, BOT) && execute(n, it.id).ok) res.tasks++;
+  });
+  sdrList(n).filter(x => !x.dup && x.canal !== "Visita").slice(0, c.sdrMax).forEach(x => {
+    if (propose(n, { agent: "sdr", action: x.canal === "E-mail" ? "email" : "whatsapp", account_id: x.a.id, content: x.msg, subject: "Apresentação " + ((state.profile || {}).company || ""), evidence: x.why.join(", ") || "prospect novo", dedupe_key: "sdr:" + x.a.id, auto: true })) res.drafts++;
+  });
+  posVenda(n).filter(x => onlyDigits(x.a.phone)).slice(0, c.posMax).forEach(x => {
+    if (propose(n, { agent: "posvenda", action: "whatsapp", account_id: x.a.id, content: x.msg, evidence: x.motivo, dedupe_key: "pos:" + x.a.id + ":" + x.task + ":" + (lastPurchase(x.a) || ""), auto: true })) res.drafts++;
+  });
+  wr(RUN_KEY(n), res);
+  audit(n, "rotina", `rotina ${res.by}: ${res.tasks} tarefas internas, ${res.drafts} rascunhos`, "", "executada");
+  updateAgentBadge();
+  return res;
+}
+export function pendingCount(n) { return queue(n || niche()).filter(x => x.status === "pendente" || x.status === "aprovada").length; }
+export function updateAgentBadge() {
+  const b = document.getElementById("badgeAgentes"); if (!b) return;
+  const k = pendingCount(); b.textContent = k; b.classList.toggle("hidden", !k); b.title = k ? k + " aguardando aprovação" : "";
+}
+let agTimer = null;
+/** Liga a rotina: na abertura (se não rodou nos últimos 30 min para o nicho) e a cada 30 min. onDone(res) avisa a tela. */
+export function startAgents(onDone) {
+  const tick = force => {
+    if (!agentCfg().auto) { updateAgentBadge(); return null; }
+    const n = niche(); const last = lastRoutine(n);
+    if (!force && last && Date.now() - new Date(last.at).getTime() < AUTO_EVERY_MIN * 60000) { updateAgentBadge(); return null; }
+    const r = runRoutine(n); if (onDone) onDone(r); return r;
+  };
+  clearInterval(agTimer); agTimer = setInterval(() => tick(true), AUTO_EVERY_MIN * 60000);
+  setTimeout(() => tick(false), 600);
+  return tick;
+}
+
 // ---------------------------------------------------------------- tela
 export function renderAgentes(el, ctx) {
   const n = niche();
   let tab = "assistente"; try { const s = sessionStorage.getItem(TAB_KEY); if (AGENTS.some(x => x[0] === s)) tab = s; } catch (e) { /* ignore */ }
   const q = queue(n); const pend = q.filter(x => x.status === "pendente").length;
   const tabs = `<div class="tabsbar" role="tablist" aria-label="Agentes">${AGENTS.map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" data-agtab="${k}">${l}${k === "fila" && pend ? `<span class="n">${pend}</span>` : ""}</button>`).join("")}</div>`;
-  const status = `<div class="hint ag-mode">Modo: regras e modelos do CRM, sem IA paga. Dados: ${sync.user ? "banco da empresa (filtrado pela RLS)" : "este aparelho"}. Ações para clientes passam pela fila de aprovação.</div>`;
+  const cfg = agentCfg(); const lr = lastRoutine(n);
+  const status = `<div class="ag-auto panel" id="agAuto"><div class="ag-auto-l"><span class="ag-dot ${cfg.auto ? "on" : ""}" aria-hidden="true"></span><div><b>Rotina automática ${cfg.auto ? "ligada" : "desligada"}</b>
+      <div class="small muted" id="agLast">${lr ? `Última: ${esc(fmtDate(lr.at.slice(0, 10)))} às ${esc(new Date(lr.at).toTimeString().slice(0, 5))} · ${lr.tasks} ${lr.tasks === 1 ? "tarefa interna" : "tarefas internas"} · ${lr.drafts} ${lr.drafts === 1 ? "rascunho" : "rascunhos"}.` : "Ainda não rodou neste nicho."} Roda ao abrir o app e a cada ${AUTO_EVERY_MIN} min.</div></div></div>
+    <div class="ag-auto-r"><label class="row small"><input type="checkbox" id="agCfgAuto" ${cfg.auto ? "checked" : ""}> Ligada</label><label class="row small" title="Tarefas internas não falam com o cliente"><input type="checkbox" id="agCfgTasks" ${cfg.autoTasks ? "checked" : ""}> Criar tarefas internas sozinho</label><button class="btn sm" id="agRunNow">${ic("refresh")}Rodar agora</button></div></div>
+    <div class="hint ag-mode">Regras e modelos do CRM, sem IA paga. Dados: ${sync.user ? "banco da empresa (filtrado pela RLS)" : "este aparelho"}. Mensagens para clientes ficam como rascunho na fila e só abrem o WhatsApp ou o e-mail depois do seu clique.</div>`;
   let body = "";
   const ctxA = Object.assign({ accountById }, ctx);
   if (tab === "assistente") {
@@ -207,12 +263,15 @@ export function renderAgentes(el, ctx) {
     const lab = { pendente: ["Aguardando aprovação", "warn"], aprovada: ["Aprovada", "info"], executada: ["Executada", "ok"], rejeitada: ["Rejeitada", ""], falhou: ["Falhou", "bad"] };
     body = `<section class="panel"><div class="panel-b flush">${q.length ? q.map(it => { const a = accountById(it.account_id); return `<div class="li ag-qi" data-qi="${it.id}"><div class="grow" style="min-width:0">
       <div class="t">${esc(AGENTS.find(x => x[0] === it.agent)[1])} · ${esc({ tarefa: "Criar tarefa", whatsapp: "Mensagem no WhatsApp", email: "E-mail" }[it.action])} · ${esc(a ? a.name : "conta removida")}</div>
-      <div class="s"><span class="tag ${lab[it.status][1]}">${lab[it.status][0]}</span><span>v${it.version}</span>${it.due ? `<span>prazo ${esc(fmtDate(it.due))}</span>` : ""}<span>${esc(it.evidence || "")}</span>${it.error ? `<span class="bad-t">${esc(it.error)}</span>` : ""}</div>
+      <div class="s"><span class="tag ${lab[it.status][1]}">${lab[it.status][0]}</span><span>v${it.version}</span>${it.auto ? `<span class="tag">automático</span>` : ""}${it.due ? `<span>prazo ${esc(fmtDate(it.due))}</span>` : ""}<span>${esc(it.evidence || "")}</span>${it.error ? `<span class="bad-t">${esc(it.error)}</span>` : ""}</div>
       ${it.action === "tarefa" ? `<div class="pre sm">${esc(it.title)}</div>` : `<textarea class="input sm" data-qtext="${it.id}" rows="3" ${it.status === "executada" ? "disabled" : ""}>${esc(it.content || "")}</textarea>`}</div>
       <div class="ag-acts">${it.status === "pendente" ? `<button class="btn sm pri" data-qok="${it.id}">Aprovar</button>` : ""}${it.status === "aprovada" ? `<button class="btn sm pri" data-qrun="${it.id}">${it.action === "tarefa" ? "Criar tarefa" : it.action === "email" ? "Abrir e-mail" : "Abrir WhatsApp"}</button>` : ""}${it.status === "falhou" ? `<button class="btn sm" data-qretry="${it.id}">Reprocessar</button>` : ""}${["pendente", "aprovada", "falhou"].includes(it.status) ? `<button class="btn sm ghost" data-qno="${it.id}">Rejeitar</button>` : ""}</div></div>`; }).join("") : `<div class="empty">Fila vazia. As propostas dos agentes aparecem aqui.</div>`}</div></section>
       <details class="panel" style="margin-top:12px"><summary class="panel-h"><h3>Auditoria</h3><span class="meta">${auditLog(n).length}</span></summary><div class="panel-b flush">${auditLog(n).slice(0, 50).map(l => `<div class="li"><div class="grow"><div class="s"><span>${esc(fmtDate(l.at.slice(0, 10)))} ${esc(l.at.slice(11, 16))}</span><span>${esc(l.agent)}</span><span>${esc(l.event)}</span><span>${esc(l.user)}</span><span>${esc(l.status)}</span></div></div></div>`).join("") || `<div class="empty">Sem registros.</div>`}</div></details>`;
   }
   el.innerHTML = `<div class="page-head"><div><h1>Agentes</h1><p>Seu time de apoio por regras: o que fazer hoje, quem abordar, quem qualificar, quando agendar e quem acompanhar.</p></div></div>${tabs}${status}${body}`;
+  $("#agCfgAuto", el).onchange = e => { setAgentCfg({ auto: e.target.checked }); toast(e.target.checked ? "Rotina automática ligada." : "Rotina automática desligada."); ctx.render(); };
+  $("#agCfgTasks", el).onchange = e => { setAgentCfg({ autoTasks: e.target.checked }); ctx.render(); };
+  $("#agRunNow", el).onclick = () => { const r = runRoutine(n, { manual: true }); toast(r.tasks + r.drafts ? `Rotina: ${r.tasks} ${r.tasks === 1 ? "tarefa interna criada" : "tarefas internas criadas"}, ${r.drafts} ${r.drafts === 1 ? "rascunho" : "rascunhos"} na fila.` : "Rotina rodou: nada novo (sem repetir o que já existe)."); ctx.render(); };
   $$("[data-agtab]", el).forEach(b => b.onclick = () => { try { sessionStorage.setItem(TAB_KEY, b.dataset.agtab); } catch (e) { /* ignore */ } ctx.render(); });
   $$("[data-open]", el).forEach(b => b.onclick = e => { e.preventDefault(); ctx.openAccount(b.dataset.open); });
   bindContactBar(el, ctxA);

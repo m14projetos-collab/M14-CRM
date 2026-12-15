@@ -58,6 +58,7 @@ const C_OK = cnpjDv("112223330001"), C_OUTRA = cnpjDv("114447770001"), C_POOL = 
   await page.goto(BASE);
   await page.evaluate(d => {
     localStorage.setItem("m14_crm_v1", JSON.stringify(Object.assign({ activeNiche: "bamba", profile: { name: "Michel Alessandro", company: "Bamba", phone: "" } }, d.s)));
+    localStorage.setItem("m14_agent_cfg", JSON.stringify({ auto: false }));
     localStorage.setItem("m14_leadpool_bamba", JSON.stringify({ leads: { k1: { key: "k1", name: "Quiosque Pool", phone: "(21) 98888-7777", cnpj: d.cp, receita: { situacao: "ATIVA" } } }, runs: [] }));
   }, { s: { accounts, activities }, cp: C_POOL });
   await page.reload(); await page.waitForTimeout(400);
@@ -237,6 +238,33 @@ const C_OK = cnpjDv("112223330001"), C_OUTRA = cnpjDv("114447770001"), C_POOL = 
   await page.click("#clGo"); await page.waitForSelector("#clOk", { timeout: 5000 });
   ok(calls.length === nCalls, "segunda rodada não consulta de novo");
   await page.keyboard.press("Escape");
+
+  // ---------------- rotina automática dos agentes
+  await page.evaluate(() => { localStorage.setItem("m14_agent_cfg", JSON.stringify({ auto: true, autoTasks: true })); localStorage.removeItem("m14_agent_auto_bamba"); window.__opened = []; });
+  const qBefore = (await page.evaluate(() => JSON.parse(localStorage.getItem("m14_agent_queue_bamba") || "[]"))).length;
+  const openBefore = (await st()).activities.filter(x => x.kind === "task" && !x.done_at).length;
+  await page.reload(); await page.waitForTimeout(1300);
+  let qa = await page.evaluate(() => JSON.parse(localStorage.getItem("m14_agent_queue_bamba") || "[]"));
+  const autoItems = qa.filter(x => x.auto);
+  ok(qa.length > qBefore && autoItems.length >= 1, "rotina roda sozinha ao abrir o app");
+  ok(autoItems.filter(x => x.action !== "tarefa").every(x => x.status === "pendente"), "mensagens da rotina ficam como rascunho aguardando aprovação");
+  ok((await opened()).length === 0, "rotina não abre nem envia nada para cliente");
+  ok(autoItems.filter(x => x.action === "tarefa").every(x => x.status === "executada" && /rotina automática/.test(x.approved_by)), "tarefas internas criadas sozinhas e auditadas como rotina automática");
+  const lr = await page.evaluate(() => JSON.parse(localStorage.getItem("m14_agent_auto_bamba") || "null"));
+  ok(lr && typeof lr.tasks === "number" && typeof lr.drafts === "number", "última execução registrada");
+  ok(await page.locator("#badgeAgentes:not(.hidden)").count() === 1, "menu Agentes mostra quantos aguardam aprovação");
+  await page.reload(); await page.waitForTimeout(1300);
+  qa = await page.evaluate(() => JSON.parse(localStorage.getItem("m14_agent_queue_bamba") || "[]"));
+  const n2 = qa.length;
+  await go("agentes"); await page.click("#agRunNow"); await page.waitForTimeout(200);
+  qa = await page.evaluate(() => JSON.parse(localStorage.getItem("m14_agent_queue_bamba") || "[]"));
+  ok(qa.length === n2, "rodar de novo não duplica nada");
+  ok(/Rotina automática ligada/.test(await page.textContent("#agAuto")) && /a cada 30 min/.test(await page.textContent("#agAuto")), "painel mostra a rotina ligada e a frequência");
+  const openAfter = (await st()).activities.filter(x => x.kind === "task" && !x.done_at).length;
+  ok(openAfter >= openBefore, "tarefas internas não foram apagadas");
+  await page.uncheck("#agCfgAuto"); await page.waitForTimeout(150);
+  ok(/desligada/.test(await page.textContent("#agAuto")), "dá para desligar a rotina");
+  await page.screenshot({ path: SHOTS + "08_rotina_automatica.png" });
 
   // ---------------- celular
   const mob = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
