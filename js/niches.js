@@ -161,6 +161,12 @@ export const NICHES = [
       { name: "1º pedido", prob: 80, color: "#B8459B" },
       { name: "Recorrente", prob: 100, color: "#22955A" }
     ],
+    // Produtos com fonte (deck oficial, ago/2026): sabores e lata. SEM preço: a tabela ao ponto vem da Bamba.
+    productCatalog: [
+      { name: "Bamba Guaraná lata 269 ml", sku: "BAMBA-GUA-269", description: "Refri de fibra prebiótico. Preço ao ponto pendente: aguardando tabela da Bamba." },
+      { name: "Bamba Cola lata 269 ml", sku: "BAMBA-COL-269", description: "Refri de fibra prebiótico. Preço ao ponto pendente: aguardando tabela da Bamba." },
+      { name: "Bamba Açaí lata 269 ml", sku: "BAMBA-ACA-269", description: "Refri de fibra prebiótico. Preço ao ponto pendente: aguardando tabela da Bamba." }
+    ],
     value: { qtyLabel: "Latas por mês (estimativa)", unitLabel: "Preço por lata ao ponto (R$)", resultLabel: "Compra mensal estimada" },
     competitorLabel: "Refrigerante que vende hoje",
     competitors: ["Coca-Cola / Fanta / Sprite", "Guaraná Antarctica / Pepsi", "Linha zero açúcar das grandes marcas", "Kombucha / refrigerante natural", "Água com gás / tônica", "Só sucos naturais", "Não vende refrigerante", "Outro"],

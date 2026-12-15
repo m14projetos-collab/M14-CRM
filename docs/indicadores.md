@@ -63,3 +63,18 @@ Os prazos ficam neste aparelho (localStorage `m14_carteira_cfg`) e podem ser mud
 | Prioridade Média | Sem próxima ação, ou próxima ação para hoje |
 | Previsão ponderada | Soma de valor × probabilidade da fase, só oportunidades abertas e filtradas |
 | Mudança de fase | Grava na tela na hora; com login, espera a confirmação do banco. Se o banco recusar, a fase, as datas de ganho/perda e o registro de histórico voltam ao que eram e aparece um aviso |
+
+## Calculadora de revenda e proposta (etapa 3)
+
+| Fórmula | Definição |
+|---|---|
+| Markup | (preço − custo) ÷ custo |
+| Margem | (preço − custo) ÷ preço |
+| Preço pelo markup | custo × (1 + markup) |
+| Preço pela margem | custo ÷ (1 − margem). Margem de 100% ou mais é recusada |
+| Teste | custo R$ 5,00 com markup 100% = venda R$ 10,00, lucro R$ 5,00, margem 50% |
+
+- Custo zero ou vazio é recusado (evita divisão por zero). Preço abaixo do custo mostra aviso de prejuízo.
+- Proposta: cada versão guarda itens, quantidades e preços do momento (custom.propostas, até 20 versões). Mudar o catálogo não altera versões salvas.
+- A proposta mostra preço ao ponto, total, revenda sugerida e margem do ponto. O custo do catálogo (interno) nunca entra no texto, no PDF nem no WhatsApp.
+- Catálogo Bamba: só sabores e lata (deck oficial). Preço ao ponto fica pendente até a Bamba enviar a tabela.

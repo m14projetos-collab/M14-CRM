@@ -591,6 +591,20 @@ button.kpi:hover { border-color: var(--line-strong); transform: translateY(-1px)
 .drawer-b .kv { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 5px 0; }
 .drawer-b .kv span { color: var(--muted); }
 .drawer-f { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
-.tl.compact li { padding-bottom: 8px; }
+.tl.compact li { display: block; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .toolbar .seg button { display: inline-flex; align-items: center; gap: 6px; }
 .toolbar .seg .ico { width: 15px; height: 15px; }
+
+/* Calculadora de revenda e proposta (etapa 3) */
+.notice.bad { border-left-color: var(--bad); background: var(--bad-bg); }
+.calc-out { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px 16px; align-self: start; }
+.calc-out .kv.big b { font-size: 22px; }
+.prop-doc { border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px; background: var(--surface); }
+.prop-h { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.prop-t { font-weight: 600; font-size: 17px; }
+#printDoc { display: none; }
+@media print {
+  html.printing-doc body > *:not(#printDoc) { display: none !important; }
+  html.printing-doc #printDoc { display: block; padding: 0; color: #000; }
+  html.printing-doc .prop-doc { border: 0; }
+}

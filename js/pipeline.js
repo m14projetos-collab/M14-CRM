@@ -3,6 +3,8 @@
 import { state, nicheAccounts, accountById, accountValue, stageProb, nextTask, accountActivities, upsertAccount, addActivity, moveStageSafe, ensureTask, todayIso, nowIso } from "./store.js";
 import { esc, $, $$, money, moneyShort, fmtDate, fmtDateTime, daysFromToday, relDay, toast, openModal, confirmBox, ic } from "./ui.js";
 import { bairroOf } from "./route.js";
+import { proposalModal } from "./revenda.js";
+import { nicheProducts } from "./products.js";
 import { carteiraCfg, customerStage, isOpenDeal, matchQuery, regionOf, daysSince } from "./carteira.js";
 
 const VKEY = "m14_pipe_view";
@@ -207,7 +209,7 @@ export function openPanel(id, ctx, keep) {
   p.innerHTML = `<div class="drawer-h"><div style="min-width:0"><div class="t">${esc(a.name)}</div><div class="sub">${s ? `<span class="stage"><i class="sw" style="background:${s.color}"></i>${esc(s.name)}</span>` : '<span class="tag bad">Perdido</span>'}<span>${daysInStage(a)} dias na fase</span>${regionOf(a, n) ? `<span>${esc(regionOf(a, n))}</span>` : ""}</div></div>
       <button class="icon-btn" id="dpClose" aria-label="Fechar painel">${ic("x")}</button></div>
     <div class="drawer-b">
-      <div class="actions-bar">${a.phone ? `<button class="btn sm wa" id="dpWa">${ic("chat")}WhatsApp</button><button class="btn sm" id="dpCall">${ic("phone")}Ligar</button>` : ""}<button class="btn sm" id="dpLog">${ic("note")}Registrar contato</button><button class="btn sm" id="dpRet">${ic("calendar")}Agendar retorno</button></div>
+      <div class="actions-bar">${a.phone ? `<button class="btn sm wa" id="dpWa">${ic("chat")}WhatsApp</button><button class="btn sm" id="dpCall">${ic("phone")}Ligar</button>` : ""}<button class="btn sm" id="dpLog">${ic("note")}Registrar contato</button><button class="btn sm" id="dpRet">${ic("calendar")}Agendar retorno</button><button class="btn sm" id="dpProp">${ic("receipt")}Proposta${(a.custom || {}).propostas && a.custom.propostas.length ? ` <span class="faint num">v${a.custom.propostas[a.custom.propostas.length - 1].v}</span>` : ""}</button></div>
       <div class="form-sec" style="margin-top:4px">Negócio</div>
       <div class="field"><label class="f" for="dpStage">Fase</label><select class="input" id="dpStage">${n.stages.map((st, i) => `<option value="${i + 1}" ${a.stage === i + 1 ? "selected" : ""}>${i + 1}. ${esc(st.name)} (${st.prob}%)</option>`).join("")}<option value="0" ${a.stage === 0 ? "selected" : ""}>Perdido</option></select></div>
       <div class="grid g2" style="gap:10px;margin-top:10px"><div class="field"><label class="f" for="dpQty">${esc(n.value.qtyLabel)}</label><input class="input" id="dpQty" type="number" min="0" step="any" value="${esc(a.qty || "")}"></div>
@@ -229,6 +231,7 @@ export function openPanel(id, ctx, keep) {
   $("#dpFull", p).onclick = () => ctx.openAccount(id);
   $("#dpLog", p).onclick = () => ctx.logContact(a);
   $("#dpRet", p).onclick = () => ctx.scheduleReturn(a);
+  $("#dpProp", p).onclick = () => proposalModal(a.id, ctx, nicheProducts());
   const wa = $("#dpWa", p); if (wa) wa.onclick = () => ctx.contact(a, "whatsapp", ctx.renderTemplate((n.waTemplates.find(x => x.id === "wa-followup") || n.waTemplates[0]).text, a));
   const call = $("#dpCall", p); if (call) call.onclick = () => ctx.contact(a, "call");
   $("#dpSave", p).onclick = async () => {

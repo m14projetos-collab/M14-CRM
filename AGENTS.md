@@ -48,6 +48,7 @@ js/capture.js         lógica da captura.html (consentimento obrigatório, honey
 js/agenda.js          Atendimentos: serviços, horários, semana, link de agendamento, concluir e cobrar
 js/booking-core.js    cálculo de horários livres (mesma regra de m14_public_slots no banco)
 js/students.js        Alunos (Escola): família = responsável financeiro, mensalidades por aluno, rematrícula
+js/revenda.js         Calculadora de revenda (markup/margem/preço, validações) e proposta versionada (custom.propostas da conta, cópia congelada dos preços; PDF pela impressão; texto copiável; custo interno nunca aparece); catálogo do nicho sem preço (n.productCatalog, sem duplicar por código/nome)
 js/products.js        Produtos e pedidos: catálogo, pedido gera cobrança, entrega de infoproduto por wa.me
 js/finance.js         Financeiro e fiscal: lançamentos, categorias, fluxo 6 meses, resultado, NFS-e registrada, CSV
 js/team.js            Equipe: funcionários (função, vínculo, horas), por nicho no modo local
@@ -138,6 +139,7 @@ node tests/e2e/bamba_rota.cjs           # nicho Bamba · Rota Zona Sul: roteiro,
 node tests/e2e/bamba_captacao.cjs      # Captar leads (mapa/Receita/IA simulados), sócios + LGPD, metas, briefing, ligações, otimizar rota, celular
 node tests/e2e/bamba_logo.cjs           # logo oficial da Bamba no menu e na troca de nicho; link direto ?nicho=bamba#rota
 node tests/e2e/pipeline.cjs             # Kanban/Lista, prioridade, teclado, perda com motivo, reversão quando o banco recusa, painel lateral, celular
+node tests/e2e/revenda.cjs              # catálogo Bamba sem preço e sem duplicar, calculadora (caso R$ 5 + 100% = R$ 10), proposta versionada, preço muda e versão antiga fica
 node tests/e2e/modernizacao.cjs         # tema claro/escuro/sistema, menu recolhível, Início com período, Carteira por abas, busca por telefone
 node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
 ```
