@@ -49,6 +49,7 @@ GRUPOS = {
     ],
 }
 INDIVIDUAL = {"2135", "4014", "4081", "4090", "4120"}  # empresário individual e figuras de pessoa física
+SPLIT_ABOVE = 4000   # municípios maiores que isso viram um arquivo por bairro
 COLS = ["cnpj", "fantasia", "razao", "logradouro", "numero", "bairro", "cep", "cnae", "tel"]
 
 
@@ -136,6 +137,11 @@ class Source:
                 dest.unlink(missing_ok=True)
 
 
+def write_json(path, obj):
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(obj, fh, ensure_ascii=False, separators=(",", ":"))
+
+
 def main():
     ap = argparse.ArgumentParser(description="Gera a base de CNPJ por município para o M14 CRM.")
     ap.add_argument("--uf", nargs="+", default=["RJ"])
@@ -168,15 +174,14 @@ def main():
         for r in rows_from_zip(f):
             if len(r) < 23 or r[19] not in ufs or r[5] != "02":
                 continue
-            sec = set(x for x in r[12].split(",") if x)
-            if r[11] not in cnaes and not (sec & cnaes):
+            if r[11] not in cnaes:   # só atividade principal (a secundária multiplicava a base sem ajudar a achar)
                 continue
             cnpj = (r[0] + r[1] + r[2]).upper()
             tel = re.sub(r"\D", "", r[21] + r[22])
             found[cnpj] = {
                 "_b": r[0], "uf": r[19], "mun": muni.get(r[20], r[20]),
                 "fantasia": norm(r[4]), "logradouro": norm(r[13] + " " + r[14]), "numero": norm(r[15]),
-                "bairro": norm(r[17]), "cep": re.sub(r"\D", "", r[18]), "cnae": r[11] if r[11] in cnaes else r[11] + "*",
+                "bairro": norm(r[17]), "cep": re.sub(r"\D", "", r[18]), "cnae": r[11],
                 "tel": tel if len(tel) >= 10 else "",
             }
         print(f"{f.name}: +{len(found) - n0} (total {len(found)})", file=sys.stderr)
@@ -188,12 +193,15 @@ def main():
             if len(r) >= 3 and r[0] in basicos:
                 emp[r[0]] = (r[1], r[2])
 
+    print(f"::notice title=Estabelecimentos::{len(found)} ativos com CNAE principal do grupo")
     by_mun = {}
     for cnpj, v in found.items():
         razao, nat = emp.get(v["_b"], ("", ""))
         indiv = nat in INDIVIDUAL
         razao = "" if indiv else re.sub(r"\b\d{11}\b", "", norm(razao)).strip()
         tel = "" if indiv else v["tel"]
+        if not v["fantasia"] and not razao:
+            continue  # sem nome nenhum (empresário individual sem nome fantasia): não há como casar com o mapa
         row = [cnpj, v["fantasia"], razao, v["logradouro"], v["numero"], v["bairro"], v["cep"], v["cnae"], tel]
         by_mun.setdefault((v["uf"], v["mun"]), []).append(row)
 
@@ -204,10 +212,23 @@ def main():
         rows.sort(key=lambda x: (x[5], x[3], x[0]))
         d = out / uf
         d.mkdir(parents=True, exist_ok=True)
-        fn = slug(mun) + ".json"
-        with open(d / fn, "w", encoding="utf-8") as fh:
-            json.dump({"v": 1, "mes": mes, "uf": uf, "municipio": mun, "cols": COLS, "rows": rows}, fh, ensure_ascii=False, separators=(",", ":"))
-        index["municipios"].append({"uf": uf, "municipio": mun, "arquivo": uf + "/" + fn, "n": len(rows)})
+        entry = {"uf": uf, "municipio": mun, "n": len(rows)}
+        if len(rows) <= SPLIT_ABOVE:
+            fn = slug(mun) + ".json"
+            write_json(d / fn, {"v": 1, "mes": mes, "uf": uf, "municipio": mun, "cols": COLS, "rows": rows})
+            entry["arquivo"] = uf + "/" + fn
+        else:  # cidade grande: um arquivo por bairro (o app baixa só o bairro do lead)
+            sub = d / slug(mun)
+            sub.mkdir(parents=True, exist_ok=True)
+            groups = {}
+            for row in rows:
+                groups.setdefault(row[5] or "SEM BAIRRO", []).append(row)
+            entry["bairros"] = []
+            for b, brows in sorted(groups.items()):
+                fn = (slug(b) or "sem-bairro") + ".json"
+                write_json(sub / fn, {"v": 1, "mes": mes, "uf": uf, "municipio": mun, "bairro": b, "cols": COLS, "rows": brows})
+                entry["bairros"].append({"bairro": b, "arquivo": uf + "/" + slug(mun) + "/" + fn, "n": len(brows)})
+        index["municipios"].append(entry)
         total += len(rows)
     with open(out / "index.json", "w", encoding="utf-8") as fh:
         json.dump(index, fh, ensure_ascii=False, separators=(",", ":"))

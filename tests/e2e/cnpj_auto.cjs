@@ -30,7 +30,9 @@ const BASE_RIO = { v: 1, mes: "2026-11", uf: "RJ", municipio: "RIO DE JANEIRO", 
   [C_OUTRO, "BAR", "", "RUA DELTA", "4", "LEBLON", "", "5611204", ""],
   [C_ACC, "EMPORIO EXEMPLO", "EMPORIO EXEMPLO LTDA", "AVENIDA EXEMPLO", "50", "LEBLON", "", "4729699", ""]
 ] };
-const INDEX = { v: 1, mes: "2026-11", cols: COLS, municipios: [{ uf: "RJ", municipio: "RIO DE JANEIRO", arquivo: "RJ/rio-de-janeiro.json", n: BASE_RIO.rows.length }] };
+const BASE_ICARAI = { v: 1, mes: "2026-11", uf: "RJ", municipio: "NITEROI", bairro: "ICARAI", cols: COLS, rows: [[cnpj("909090900001"), "BAR DA PRAIA EXEMPLO", "", "RUA MOREIRA CESAR", "5", "ICARAI", "", "5611204", ""]] };
+const INDEX = { v: 1, mes: "2026-11", cols: COLS, municipios: [{ uf: "RJ", municipio: "RIO DE JANEIRO", arquivo: "RJ/rio-de-janeiro.json", n: BASE_RIO.rows.length },
+  { uf: "RJ", municipio: "NITEROI", n: 1, bairros: [{ bairro: "ICARAI", arquivo: "RJ/niteroi/icarai.json", n: 1 }] }] };
 const OSM = [
   { type: "node", id: 1, lat: -22.984, lon: -43.205, tags: { amenity: "bar", name: "Bar Exemplo", "addr:street": "Rua Exemplo", "addr:housenumber": "10" } },          // nome + rua + número
   { type: "node", id: 2, lat: -22.985, lon: -43.200, tags: { amenity: "restaurant", name: "Restaurante Exemplo Sabor" } },                                            // empate
@@ -49,7 +51,7 @@ const OSM = [
   await ctx.route(/fonts\.(googleapis|gstatic)\.com|ibge\.gov\.br/, r => r.abort());
   await ctx.route(/nominatim\.openstreetmap\.org/, r => r.fulfill({ contentType: "application/json", body: JSON.stringify([{ osm_type: "relation", osm_id: 1001, display_name: "Ipanema, Rio de Janeiro", boundingbox: ["-23", "-22.9", "-43.3", "-43.1"] }]) }));
   await ctx.route(/overpass-api\.de|maps\.mail\.ru|private\.coffee|kumi\.systems/, r => r.fulfill({ contentType: "application/json", body: JSON.stringify({ elements: OSM }) }));
-  await ctx.route(/\/data\/receita\//, r => { const u = r.request().url(); calls.base.push(u); r.fulfill(u.endsWith("index.json") ? { contentType: "application/json", body: JSON.stringify(INDEX) } : u.endsWith("RJ/rio-de-janeiro.json") ? { contentType: "application/json", body: JSON.stringify(BASE_RIO) } : { status: 404, body: "" }); });
+  await ctx.route(/\/data\/receita\//, r => { const u = r.request().url(); calls.base.push(u); r.fulfill(u.endsWith("index.json") ? { contentType: "application/json", body: JSON.stringify(INDEX) } : u.endsWith("RJ/rio-de-janeiro.json") ? { contentType: "application/json", body: JSON.stringify(BASE_RIO) } : u.endsWith("RJ/niteroi/icarai.json") ? { contentType: "application/json", body: JSON.stringify(BASE_ICARAI) } : { status: 404, body: "" }); });
   await ctx.route(/brasilapi\.com\.br\/api\/cnpj/, r => { const c = r.request().url().split("/").pop(); calls.brasil.push(c); const d = receita[c]; r.fulfill(d ? { contentType: "application/json", body: JSON.stringify(d) } : { status: 404, body: "{}" }); });
   await ctx.route(/generativelanguage\.googleapis\.com/, r => { const body = JSON.parse(r.request().postData() || "{}"); calls.gemini.push(body);
     const prompt = (body.contents || []).map(c => (c.parts || []).map(x => x.text).join("")).join("\n");
@@ -81,7 +83,9 @@ const OSM = [
       empate: m.matchInBase({ name: "Restaurante Exemplo Sabor", address: "", bairro: "Ipanema" }, b),
       tel: m.matchInBase({ name: "Boteco Qualquer", address: "", bairro: "Ipanema", phone: "+55 21 5555-7777" }, b),
       outraRua: m.matchInBase({ name: "Bar Exemplo", address: "Rua Longe, 999", bairro: "Botafogo" }, b),
-      semBase: await m.loadBase("Niterói", "RJ"), split: m.splitAddress("Rua Visconde de Pirajá, 123 loja 2") };
+      semBase: await m.loadBase("Petrópolis", "RJ", "Centro"),
+      icarai: await m.loadBase("Niterói", "RJ", "Icaraí").then(b => ({ n: b.rows.length, hit: m.matchInBase({ name: "Bar da Praia Exemplo", address: "Rua Moreira César, 5", bairro: "Icaraí" }, b).status })),
+      outroBairro: await m.loadBase("Niterói", "RJ", "Centro").then(b => m.matchInBase({ name: "Bar da Praia Exemplo", address: "", bairro: "Centro" }, b)), split: m.splitAddress("Rua Visconde de Pirajá, 123 loja 2") };
   });
   ok(u.n === 6 && u.mes === "2026-11", "base da Receita do município carregada (6 estabelecimentos, mês 2026-11)");
   ok(u.bar.status === "achado" && u.bar.cand.cnpj === C_BAR && u.bar.cand.por.includes("número"), "acha pelo nome + rua + número");
@@ -90,6 +94,8 @@ const OSM = [
   ok(u.tel.status === "achado" && u.tel.cand.cnpj === C_TEL && u.tel.cand.por.includes("telefone"), "acha pelo telefone declarado");
   ok(u.outraRua.status !== "achado", "mesmo nome em outro endereço e bairro não é aceito");
   ok(u.semBase === null, "cidade sem base devolve vazio (sem inventar)");
+  ok(u.icarai.n === 1 && u.icarai.hit === "achado", "cidade grande: baixa só o arquivo do bairro do lead e acha nele");
+  ok(u.outroBairro.status === "nao_encontrado" && /bairro/.test(u.outroBairro.why), "bairro que não está na base fica Não encontrado, com o motivo");
   ok(u.split.street === "Rua Visconde de Pirajá" && u.split.number === "123", "separa rua e número do endereço do mapa");
 
   // 2. captar: acha e confere sozinho

@@ -32,7 +32,7 @@ export function splitAddress(addr) {
 }
 
 // ---------------------------------------------------------------- base por município
-const cache = new Map();   // "UF|municipio" → índice
+const cache = new Map();   // arquivos da base → índice
 let indexP = null;
 async function getJson(url) { const r = await fetch(url, { cache: "default" }); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }
 export function resetBaseCache() { cache.clear(); indexP = null; }
@@ -41,17 +41,28 @@ export async function baseIndex() {
   if (!indexP) indexP = getJson(BASE_URL.root + "index.json").catch(() => null);
   return indexP;
 }
-/** Carrega e indexa a base do município. Retorna null quando não existe. */
-export async function loadBase(city, uf) {
-  const k = String(uf || "").toUpperCase() + "|" + normTxt(city);
-  if (cache.has(k)) return cache.get(k);
+/** Carrega e indexa a base do município (em cidade grande, só os bairros do lead). Retorna null quando não existe. */
+export async function loadBase(city, uf, bairro) {
   const idx = await baseIndex();
   const m = idx && (idx.municipios || []).find(x => x.uf === String(uf || "").toUpperCase() && normTxt(x.municipio) === normTxt(city));
-  if (!m) { cache.set(k, null); return null; }
-  let data = null; try { data = await getJson(BASE_URL.root + m.arquivo); } catch (e) { data = null; }
-  if (!data) { cache.set(k, null); return null; }
-  const c = {}; (data.cols || []).forEach((n, i) => { c[n] = i; });
-  const rows = data.rows.map(r => ({ cnpj: r[c.cnpj], fantasia: r[c.fantasia] || "", razao: r[c.razao] || "", logradouro: r[c.logradouro] || "", numero: r[c.numero] || "", bairro: r[c.bairro] || "", cep: r[c.cep] || "", cnae: r[c.cnae] || "", tel: r[c.tel] || "" }));
+  if (!m) return null;
+  let files = m.arquivo ? [m.arquivo] : [];
+  if (m.bairros) {
+    const b = normTxt(bairro);
+    files = b ? m.bairros.filter(x => { const xb = normTxt(x.bairro); return xb && (xb === b || xb.includes(b) || (b.includes(xb) && xb.length >= 4)); }).map(x => x.arquivo) : [];
+  }
+  const k = files.join("|") || ("vazio|" + m.municipio + "|" + normTxt(bairro));
+  if (cache.has(k)) return cache.get(k);
+  const rows = [];
+  let mes = idx.mes || "";
+  for (const f of files) {
+    let data = null; try { data = await getJson(BASE_URL.root + f); } catch (e) { data = null; }
+    if (!data) continue;
+    mes = data.mes || mes;
+    const c = {}; (data.cols || []).forEach((n, i) => { c[n] = i; });
+    data.rows.forEach(r => rows.push({ cnpj: r[c.cnpj], fantasia: r[c.fantasia] || "", razao: r[c.razao] || "", logradouro: r[c.logradouro] || "", numero: r[c.numero] || "", bairro: r[c.bairro] || "", cep: r[c.cep] || "", cnae: r[c.cnae] || "", tel: r[c.tel] || "" }));
+  }
+  if (files.length && !rows.length) { cache.set(k, null); return null; }
   const byTok = new Map(), byPhone = new Map(), byAddr = new Map();
   const add = (map, key, i) => { if (!key) return; let a = map.get(key); if (!a) map.set(key, a = []); a.push(i); };
   rows.forEach((r, i) => {
@@ -60,7 +71,7 @@ export async function loadBase(city, uf) {
     const st = streetTokens(r.logradouro); const num = (r.numero.match(/\d+/) || [""])[0];
     if (st.length && num) add(byAddr, st.join(" ") + "|" + num, i);
   });
-  const base = { mes: data.mes || (idx && idx.mes) || "", municipio: data.municipio, uf: data.uf, rows, byTok, byPhone, byAddr };
+  const base = { mes, municipio: m.municipio, uf: m.uf, rows, byTok, byPhone, byAddr, bairroMiss: !files.length };
   cache.set(k, base);
   return base;
 }
@@ -72,6 +83,7 @@ export async function loadBase(city, uf) {
  */
 export function matchInBase(lead, base) {
   if (!base) return { status: "sem_base" };
+  if (base.bairroMiss) return { status: "nao_encontrado", why: "o bairro \"" + (lead.bairro || "") + "\" não aparece na base da Receita com esse nome" };
   const L = [...new Set(nameTokens(lead.name))];
   const { street, number } = splitAddress(lead.address);
   const st = streetTokens(street);
@@ -130,7 +142,7 @@ export async function autoFindLeads(n, keys, deps, opts) {
       let cnpj = "", src = "";
       if (lead.cnpj && isValidCnpj(lead.cnpj)) { cnpj = normCnpj(lead.cnpj); src = lead.cnpj_src || "mapa"; }
       else {
-        const base = await loadBase(lead.city, lead.uf);
+        const base = await loadBase(lead.city, lead.uf, lead.bairro);
         const m = matchInBase(lead, base);
         if (m.status === "sem_base") { autoJob.noBase.push(lead.city); mark(k, { status: "sem_base" }); leftovers.push(k); autoJob.notFound++; autoJob.done++; onStep(autoJob); continue; }
         if (m.status === "ambiguo") { mark(k, { status: "ambiguo", cands: m.cands, mes: base.mes }); autoJob.amb++; autoJob.done++; onStep(autoJob); continue; }
@@ -165,7 +177,7 @@ export async function autoFindLeads(n, keys, deps, opts) {
 
 /** Candidato para a Carteira (cnpj_lote): mesma busca, a partir de uma conta. */
 export async function baseCandidateForAccount(a) {
-  const base = await loadBase(a.city || "", a.uf || "");
+  const base = await loadBase(a.city || "", a.uf || "", (a.custom || {}).bairro || "");
   if (!base) return null;
   const m = matchInBase({ name: [a.name, a.legal_name].filter(Boolean).join(" "), address: a.address, bairro: (a.custom || {}).bairro || "", phone: a.phone, whatsapp: a.whatsapp }, base);
   return m.status === "achado" ? { cnpj: m.cand.cnpj, src: "base da Receita" } : null;
