@@ -21,19 +21,12 @@ concurrency:
 jobs:
   gerar:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Testar acesso à Receita
-        continue-on-error: true
-        run: |
-          for u in https://arquivos.receitafederal.gov.br/ https://dadosabertos.rfb.gov.br/CNPJ/ https://www.gov.br/receitafederal/dados; do
-            curl -sS -m 120 -o /dev/null -w "$u -> %{http_code} em %{time_total}s\n" "$u" || echo "$u -> falhou"
-          done
-          curl -sS -m 120 -X PROPFIND -H "Depth: 1" -u "YggdBLfdninEJX9:" https://arquivos.receitafederal.gov.br/public.php/webdav/ | head -c 600 || true
       - name: Gerar base (baixa, filtra e apaga um arquivo por vez)
         env:
           UFS: ${{ github.event.inputs.uf || 'RJ' }}
