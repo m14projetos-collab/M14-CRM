@@ -51,7 +51,7 @@ js/students.js        Alunos (Escola): família = responsável financeiro, mensa
 js/relatorios.js      Relatórios em 5 abas (Visão geral, Prospecção, Clientes, Vendas, Pipeline): cada aba gera uma lista de linhas filtrada (período, região, segmento, clique no gráfico) e indicadores, gráficos, tabela e exportação saem dela. Exportar: CSV/XLSX (js/xlsx.js, sem biblioteca)/PDF/resumo; perfil externo bloqueia campos pessoais e internos
 js/automacoes.js      Automações e avisos (sino): follow-up vencido, negócio parado, sem próxima ação, recompra. Com banco: lê m14_notifications (geradas no servidor por m14_run_automations, pg_cron) e "Verificar agora" chama m14_run_automations_now. Sem banco: mesmas regras rodam com o app aberto (m14_auto_cfg, m14_notif_local, m14_auto_runs). Nunca envia mensagem
 js/xlsx.js            gerador .xlsx mínimo (zip sem compressão, texto inlineStr protegido contra fórmula)
-js/revenda.js         Calculadora de revenda (markup/margem/preço, validações) e proposta versionada (custom.propostas da conta, cópia congelada dos preços; PDF pela impressão; texto copiável; custo interno nunca aparece); catálogo do nicho sem preço (n.productCatalog, sem duplicar por código/nome)
+js/revenda.js         Calculadora de revenda (markup/margem/preço, validações) e proposta versionada (custom.propostas da conta, cópia congelada dos preços; PDF pela impressão; texto copiável; custo interno nunca aparece); catálogo do nicho (n.productCatalog; Bamba = R$ 5,34/lata informado pelo Michel, custo da Bamba vazio; bonificação calcBonus, cenários do cliente clientScenarios, pack 6 latas = premissa editável), sem duplicar por código/nome)
 js/products.js        Produtos e pedidos: catálogo, pedido gera cobrança, entrega de infoproduto por wa.me
 js/finance.js         Financeiro e fiscal: lançamentos, categorias, fluxo 6 meses, resultado, NFS-e registrada, CSV
 js/team.js            Equipe: funcionários (função, vínculo, horas), por nicho no modo local
@@ -154,7 +154,7 @@ node tests/e2e/bamba_rota.cjs           # nicho Bamba · Rota Zona Sul: roteiro,
 node tests/e2e/bamba_captacao.cjs      # Captar leads (mapa/Receita/IA simulados), sócios + LGPD, metas, briefing, ligações, otimizar rota, celular
 node tests/e2e/bamba_logo.cjs           # logo oficial da Bamba no menu e na troca de nicho; link direto ?nicho=bamba#rota
 node tests/e2e/pipeline.cjs             # Kanban/Lista, prioridade, teclado, perda com motivo, reversão quando o banco recusa, painel lateral, celular
-node tests/e2e/revenda.cjs              # catálogo Bamba sem preço e sem duplicar, calculadora (caso R$ 5 + 100% = R$ 10), proposta versionada, preço muda e versão antiga fica
+node tests/e2e/revenda.cjs              # catálogo Bamba R$ 5,34 e sem duplicar, bonificação e ganho do cliente, calculadora (caso R$ 5 + 100% = R$ 10), proposta versionada, preço muda e versão antiga fica
 node tests/e2e/relatorios.cjs           # 5 abas, filtros e clique no gráfico, exportação igual à tela (CSV/XLSX conferidos), perfil externo, fórmula bloqueada, resumo
 node tests/e2e/nichos_operacao.cjs      # Resolve Lá: assinatura R$ 59,90 configurável, OS, reagendamento, checklist, foto, orçamento de peça, concluir e cobrar; CMV; honorários; sigilo Advocacia/Clínicas
 node tests/e2e/rota_abas.cjs            # Rota em abas: agenda por dia, remarcar, feito, histórico por período/tipo, CSV, celular
