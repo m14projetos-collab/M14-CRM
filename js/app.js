@@ -29,6 +29,10 @@ import { renderOS } from "./os.js";
 import { renderFerramentas } from "./ferramentas.js";
 import { publicFields } from "./sigilo.js";
 import { startAutomations, openBell, updateBell, autoPanelHtml, bindAutoPanel } from "./automacoes.js";
+import { renderAgentes } from "./agentes.js";
+import { renderAgendaCal } from "./agenda_cal.js";
+import { emailHref, emailProvider, setEmailProvider, EMAIL_PROVIDERS, mapsHref, wazeHref, siteHref } from "./contato.js";
+import { cnpjBatchModal, cnpjStatusOf } from "./cnpj_lote.js";
 
 let view = "hoje";
 let accSort = { key: "updated_at", dir: -1 };
@@ -36,10 +40,10 @@ let accFilter = { q: "", tab: "todos", stage: "", segment: "", city: "", region:
 const PAGE = 50;
 
 // ---------------------------------------------------------------- contexto compartilhado
-const ctx = { render, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate, niche: () => niche(), logContact: a => logContactModal(a), scheduleReturn: a => returnModal(a) };
+const ctx = { render, accountById, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate, niche: () => niche(), logContact: a => logContactModal(a), scheduleReturn: a => returnModal(a) };
 
 // ---------------------------------------------------------------- tema, rótulos e navegação
-const VIEW_LABEL = { hoje: "Início", contas: "Carteira", pipeline: "Pipeline", rota: "Rota de visitas", os: "Ordens de serviço", ferramentas: "Ferramentas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
+const VIEW_LABEL = { hoje: "Início", agentes: "Agentes", contas: "Carteira", pipeline: "Pipeline", rota: "Rota de visitas", os: "Ordens de serviço", ferramentas: "Ferramentas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
 
 function applyNiche() {
   const n = niche();
@@ -108,10 +112,12 @@ function render() {
   $$(".nav").forEach(b => b.classList.toggle("on", b.dataset.view === view));
   const el = $("#view");
   const n = niche();
-  const views = { hoje: renderHoje, contas: renderContas, agenda: renderAgenda, playbook: renderPlaybook, config: renderConfig };
+  const views = { hoje: renderHoje, contas: renderContas, playbook: renderPlaybook, config: renderConfig };
   if (view !== "pipeline") closePanel();
   if (view === "pipeline") renderPipeline(el, ctx);
   else if (view === "relatorios") renderRelatorios(el, ctx);
+  else if (view === "agentes") renderAgentes(el, ctx);
+  else if (view === "agenda") renderAgendaCal(el, ctx);
   else if (view === "prospeccao") renderProspeccao(el, ctx);
   else if (view === "captar") renderCaptar(el, ctx);
   else if (view === "ligacoes") renderLigacoes(el, ctx);
@@ -202,9 +208,9 @@ function contact(acc, channel, text, subject) {
     url = "tel:+" + phoneDigits(acc.phone);
   } else if (channel === "email") {
     if (!acc.email || !/@/.test(acc.email)) { toast("Cadastre um e-mail válido primeiro."); return; }
-    url = "mailto:" + encodeURIComponent(acc.email) + "?subject=" + encodeURIComponent(subject || "") + "&body=" + encodeURIComponent(text || "");
+    url = emailHref(acc.email, subject, text);   // Gmail/Outlook em nova aba ou app de e-mail (Configurações)
   }
-  if (channel === "call" || channel === "email") location.href = url; else openExternal(url);
+  if (channel === "call" || (channel === "email" && /^mailto:/.test(url))) location.href = url; else openExternal(url);
   const label = { whatsapp: "WhatsApp", call: "Ligação", email: "E-mail" }[channel];
   addActivity({ account_id: acc.id, niche: acc.niche, kind: channel, title: label, channel: label, notes: text ? text.slice(0, 500) : "", done_at: nowIso() });
   if (acc.stage === 1) moveStage(acc.id, 2);
@@ -227,7 +233,7 @@ function renderHoje(el, n) {
   const greet = state.profile.name ? `Olá, ${esc(state.profile.name.split(" ")[0])}` : "Hoje";
   el.innerHTML = `
     ${head(greet, `${esc(date.charAt(0).toUpperCase() + date.slice(1))}. ${due.length ? `${due.length} ${due.length === 1 ? "tarefa pede" : "tarefas pedem"} atenção.` : "Nenhuma tarefa atrasada."}`,
-      `${n.route ? `<button class="btn pri" data-go="rota">${ic("route")}Rota de hoje</button>` : ""}${n.pf ? "" : `<button class="btn" data-go="captar">${ic("pin")}Captar leads</button>`}<button class="btn" data-go="ligacoes">${ic("phone")}Ligações</button>`)}
+      `${n.route ? `<button class="btn pri" data-go="rota">${ic("route")}Rota de hoje</button>` : ""}${n.pf ? "" : `<button class="btn" data-go="captar">${ic("pin")}Captar leads</button>`}<button class="btn" data-go="agentes">${ic("assist")}Assistente do dia</button><button class="btn" data-go="ligacoes">${ic("phone")}Ligações</button>`)}
     ${periodBarHtml(per)}
     ${kpisHtml(kp, n)}
     <div style="margin-top:10px">${formulasHtml()}</div>
@@ -337,7 +343,7 @@ function renderContas(el, n) {
     inativos: `Clientes sem compra há mais de ${cfg.inativoDias} dias e negócios perdidos.`, reativacao: `Clientes inativos${cfg.recompraDias ? `, com recompra vencida (${cfg.recompraDias} dias)` : ""} e perdidos há mais de ${cfg.reativarPerdidoDias} dias.` }[accFilter.tab];
   el.innerHTML = `
     ${head("Carteira", `${esc(n.entity.plural)}: ${list.length} de ${all.length}${tabHint ? ". " + esc(tabHint) : ""}`,
-      `<button class="btn ghost" id="btnCartCfg" title="Prazos da carteira">${ic("settings")}Prazos</button><button class="btn" id="btnCsv">${ic("download")}Exportar CSV</button><button class="btn pri" data-new>${ic("plus")}Adicionar</button>`)}
+      `${n.pf ? "" : `<button class="btn" id="btnCnpjLote" title="Conferir e completar CNPJs na Receita">${ic("search")}Achar CNPJs</button>`}<button class="btn ghost" id="btnCartCfg" title="Prazos da carteira">${ic("settings")}Prazos</button><button class="btn" id="btnCsv">${ic("download")}Exportar CSV</button><button class="btn pri" data-new>${ic("plus")}Adicionar</button>`)}
     <div class="tabsbar" role="tablist" aria-label="Situação na carteira">${TABS.map(([k, l]) => `<button role="tab" id="tab-${k}" aria-selected="${accFilter.tab === k}" data-tab2="${k}">${l}<span class="n">${counts[k]}</span></button>`).join("")}</div>
     <div class="toolbar">
       <label class="search" style="width:300px">${ic("search")}<input id="fQ" placeholder="Empresa, contato, telefone, e-mail, CNPJ, bairro" value="${esc(accFilter.q)}" aria-label="Buscar na carteira"></label>
@@ -352,7 +358,7 @@ function renderContas(el, n) {
     ${list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>
       ${th("name", "Nome")}${th("status", "Situação")}${th("stage", "Fase")}${th("region", "Região")}${th("segment", "Segmento")}${th("value", esc(n.value.resultLabel), "r")}${th("next", "Próximo passo")}<th class="r"><span class="hidden">Ações</span></th></tr></thead><tbody>
       ${shown.map(a => { const t = nextTask(a.id); const d = t ? daysFromToday(t.due_date) : null; return `<tr>
-        <td class="name" data-open="${a.id}"><b>${esc(a.name)}</b>${a.contact_name ? `<div class="sub">${esc(a.contact_name)}${a.phone ? ` · <span class="num">${esc(a.phone)}</span>` : ""}</div>` : a.cnpj ? `<div class="sub num">${esc(fmtCnpj(a.cnpj))}</div>` : a.phone ? `<div class="sub num">${esc(a.phone)}</div>` : ""}</td>
+        <td class="name" data-open="${a.id}"><b>${esc(a.name)}</b>${(a.custom || {}).cnpj_ok ? ` <span class="tag ok cnpj-ok" title="${esc((cnpjStatusOf(a, n) || {}).label || "")}">CNPJ ok</span>` : ""}${a.contact_name ? `<div class="sub">${esc(a.contact_name)}${a.phone ? ` · <span class="num">${esc(a.phone)}</span>` : ""}</div>` : a.cnpj ? `<div class="sub num">${esc(fmtCnpj(a.cnpj))}</div>` : a.phone ? `<div class="sub num">${esc(a.phone)}</div>` : ""}</td>
         <td>${statusChip(a._k)}${a._k.motivo ? `<div class="sub">${esc(a._k.motivo)}</div>` : ""}</td>
         <td>${stageTag(a, n)}</td><td>${esc(regionOf(a, n))}</td><td>${esc(a.segment || "")}</td>
         <td class="r num">${accountValue(a) ? money(accountValue(a)) : '<span class="faint">–</span>'}</td>
@@ -360,7 +366,7 @@ function renderContas(el, n) {
         <td class="r"><div class="row-acts">
           <button class="icon-btn" data-log="${a.id}" title="Registrar contato" aria-label="Registrar contato com ${esc(a.name)}">${ic("note")}</button>
           <button class="icon-btn" data-ret="${a.id}" title="Agendar retorno" aria-label="Agendar retorno com ${esc(a.name)}">${ic("calendar")}</button>
-          ${a.phone ? `<button class="icon-btn wa" data-wa="${a.id}" title="WhatsApp" aria-label="WhatsApp">${ic("chat")}</button><button class="icon-btn" data-call="${a.id}" title="Ligar" aria-label="Ligar">${ic("phone")}</button>` : ""}${a.email ? `<button class="icon-btn" data-mail="${a.id}" title="E-mail" aria-label="E-mail">${ic("mail")}</button>` : ""}</div></td></tr>`; }).join("")}
+          ${a.phone ? `<button class="icon-btn wa" data-wa="${a.id}" title="WhatsApp" aria-label="WhatsApp">${ic("chat")}</button><button class="icon-btn" data-call="${a.id}" title="Ligar" aria-label="Ligar">${ic("phone")}</button>` : ""}${a.email ? `<button class="icon-btn" data-mail="${a.id}" title="E-mail" aria-label="E-mail">${ic("mail")}</button>` : ""}${siteHref(a.website) ? `<a class="icon-btn" href="${esc(siteHref(a.website))}" target="_blank" rel="noopener noreferrer" data-nav="site" title="Site" aria-label="Site de ${esc(a.name)}">${ic("globe")}</a>` : ""}${a.address || (a.custom || {}).bairro ? `<a class="icon-btn" href="${esc(mapsHref(a))}" target="_blank" rel="noopener noreferrer" data-nav="maps" title="Google Maps" aria-label="Rota até ${esc(a.name)}">${ic("pin")}</a>` : ""}</div></td></tr>`; }).join("")}
       </tbody></table>${pages > 1 ? `<div class="pager"><span>${accFilter.page * PAGE + 1}–${Math.min(list.length, (accFilter.page + 1) * PAGE)} de ${list.length}</span><span class="row"><button class="btn sm" id="pgPrev" ${accFilter.page ? "" : "disabled"}>Anterior</button><button class="btn sm" id="pgNext" ${accFilter.page < pages - 1 ? "" : "disabled"}>Próxima</button></span></div>` : ""}</div>`
       : `<div class="empty boxed">${all.length ? "Nenhum resultado para esta aba e filtros." : `Nenhum ${esc(n.entity.singular.toLowerCase())} neste nicho ainda. Importe uma lista em <b>Prospecção</b>${n.pf ? "" : " ou <b>Captar leads</b>"}, ou clique em <b>Adicionar</b>.`}</div>`}`;
   $("#fStage", el).value = /^\d$/.test(accFilter.stage) ? accFilter.stage : "";
@@ -374,6 +380,8 @@ function renderContas(el, n) {
   const fc = $("#fClear", el); if (fc) fc.onclick = () => { Object.assign(accFilter, { q: "", stage: "", segment: "", city: "", region: "", page: 0 }); render(); };
   $$("[data-sort]", el).forEach(h => { const go = () => { const k = h.dataset.sort; accSort = { key: k, dir: accSort.key === k ? -accSort.dir : 1 }; render(); }; h.onclick = go; h.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; });
   $$("[data-new]", el).forEach(b => b.onclick = () => newAccount());
+  const cl = $("#btnCnpjLote", el); if (cl) cl.onclick = () => cnpjBatchModal(n, ctx);
+  $$("a[data-nav]", el).forEach(x => x.addEventListener("click", e => e.stopPropagation()));
   $$("[data-call]", el).forEach(b => b.onclick = () => contact(accountById(b.dataset.call), "call"));
   $$("[data-mail]", el).forEach(b => b.onclick = () => { const a = accountById(b.dataset.mail); const t = n.emailTemplates[0]; contact(a, "email", renderTemplate(t.body, a), renderTemplate(t.subject, a)); });
   $$("[data-log]", el).forEach(b => b.onclick = () => logContactModal(accountById(b.dataset.log)));
@@ -456,8 +464,8 @@ function openAccount(id, prefill) {
   const sec = t => `<div class="form-sec">${t}</div>`;
   const dados = `<div>
     ${existing ? `<div class="actions-bar">${a.phone ? `<button class="btn wa" data-act="wa">${ic("chat")}WhatsApp</button><button class="btn" data-act="call">${ic("phone")}Ligar</button>` : ""}${a.email ? `<button class="btn" data-act="mail">${ic("mail")}E-mail</button>` : ""}
-      <button class="btn" data-act="ics">${ic("calendar")}Agendar</button><button class="btn" data-act="maps">${ic("pin")}Mapa</button>
-      ${a.website && safeUrl(a.website) ? `<a class="btn" href="${esc(safeUrl(a.website))}" target="_blank" rel="noopener">${ic("globe")}Site</a>` : ""}</div>` : ""}
+      <button class="btn" data-act="ics">${ic("calendar")}Agendar</button><button class="btn" data-act="maps">${ic("pin")}Maps</button><button class="btn" data-act="waze">${ic("route")}Waze</button>
+      ${siteHref(a.website) ? `<a class="btn" href="${esc(siteHref(a.website))}" target="_blank" rel="noopener noreferrer">${ic("globe")}Site</a>` : ""}</div>` : ""}
     <div class="grid g2">
       ${inp("name", "Nome", "text", "required")}
       <div class="field"><label class="f" for="a_stage">Fase do funil</label><select class="input" id="a_stage" data-k="stage" data-type="int">${stageOpts}</select></div>
@@ -560,7 +568,8 @@ function openAccount(id, prefill) {
   actBtn("wa", () => contact(a, "whatsapp", renderTemplate(n.waTemplates[a.stage <= 1 ? 0 : 1].text, a)));
   actBtn("call", () => contact(a, "call"));
   actBtn("mail", () => { const t = n.emailTemplates[0]; contact(a, "email", renderTemplate(t.body, a), renderTemplate(t.subject, a)); });
-  actBtn("maps", () => openExternal("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([a.name, a.address, a.city, a.uf].filter(Boolean).join(", "))));
+  actBtn("maps", () => openExternal(mapsHref(a)));
+  actBtn("waze", () => openExternal(wazeHref(a)));
   actBtn("ics", () => scheduleMeeting(a, n));
   $$("[data-tab]", m).forEach(t => t.onclick = () => {
     $$("[data-tab]", m).forEach(x => x.classList.toggle("on", x === t));
@@ -647,18 +656,7 @@ function scheduleMeeting(a, n) {
 // ---------------------------------------------------------------- PIPELINE: js/pipeline.js
 
 // ---------------------------------------------------------------- AGENDA
-function renderAgenda(el, n) {
-  const tasks = openTasks().sort((a, b) => String(a.due_date || "9").localeCompare(String(b.due_date || "9")));
-  const groups = [["Atrasadas", t => daysFromToday(t.due_date) < 0], ["Hoje", t => daysFromToday(t.due_date) === 0], ["Próximos 7 dias", t => { const d = daysFromToday(t.due_date); return d > 0 && d <= 7; }], ["Mais adiante", t => daysFromToday(t.due_date) > 7 || !t.due_date]];
-  el.innerHTML = `${head("Agenda", `${tasks.length} ${tasks.length === 1 ? "tarefa aberta" : "tarefas abertas"} em ${esc(n.name)}.`)}
-    <div class="split">
-      <div class="stack">${tasks.length ? groups.map(([g, f]) => { const l = tasks.filter(f); return l.length ? `<section class="panel"><div class="panel-h"><h3>${g}</h3><span class="meta">${l.length}</span></div><div class="panel-b flush">${l.map(taskItem).join("")}</div></section>` : ""; }).join("") : '<div class="empty boxed">Sem tarefas abertas. Elas nascem das fichas, dos contatos em 1 clique e da cadência do nicho.</div>'}</div>
-      <section class="panel"><div class="panel-h"><h3>Cadência de ${esc(n.name)}</h3></div><div class="panel-b flush">
-        ${n.cadence.map(c => `<div class="li"><span class="tag day">D+${c.day}</span><div class="grow" style="min-width:0"><div class="t">${esc(c.title)}</div><div class="s">${esc(c.channel)}</div></div></div>`).join("")}
-        <div class="hint" style="padding:10px 16px 6px">Aplicada ao cadastrar e ao importar em Prospecção.</div></div></section>
-    </div>`;
-  bindCommon(el);
-}
+// Agenda: js/agenda_cal.js (Dia / Semana / Mês / Lista)
 
 // ---------------------------------------------------------------- PLAYBOOK
 function renderPlaybook(el, n) {
@@ -705,6 +703,9 @@ function renderConfig(el) {
         <div class="field"><label class="f" for="aiKey">Chave da API</label><input class="input" id="aiKey" type="password" autocomplete="off" placeholder="${agent.hasKey() ? "Chave carregada nesta aba" : "Cole a chave aqui"}"></div>
         <div class="field"><label class="f" for="aiModel">Modelo</label><input class="input" id="aiModel" value="${esc(agent.getModel())}"></div>
         <div class="row"><button class="btn pri" id="aiSave">Salvar</button><button class="btn" id="aiTest">Testar</button><button class="btn ghost" id="aiClear">Remover chave</button></div><div class="small" id="aiStatus"></div>`)}
+      ${panel("Contato em 1 clique", "Onde o botão E-mail abre a mensagem. Nada é enviado sozinho: você revisa e envia.", `
+        <div class="field"><label class="f" for="emailProv">E-mail abre em</label><select class="input" id="emailProv">${EMAIL_PROVIDERS.map(([k, l]) => `<option value="${k}" ${emailProvider() === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+        <div class="hint">Gmail usa a conta Google aberta neste navegador. No celular, Maps e Waze abrem o aplicativo se estiver instalado.</div>`)}
       ${panel("Backup e SQL", "O backup leva contas, atividades e nichos. Chaves e senhas nunca vão no arquivo.", `
         <div class="row"><button class="btn" id="bkExport">${ic("download")}Baixar backup</button><label class="btn">${ic("upload")}Restaurar backup<input type="file" id="bkImport" accept=".json,application/json" hidden></label></div>
         <div class="form-sec">SQL do banco</div><div class="hint">Banco M14 Plataforma (multiempresa): cria empresas, equipe e todas as tabelas m14_ com acesso restrito por empresa (RLS). Use num projeto Supabase novo; pode rodar mais de uma vez. Passo a passo em docs/supabase-passo-a-passo.md.</div>
@@ -716,6 +717,7 @@ function renderConfig(el) {
       <li>Não guarde dados sensíveis (saúde, crédito, religião) nas observações.</li></ul></div></section>`;
   el.insertAdjacentHTML("beforeend", `<div style="margin-top:16px">${autoPanelHtml()}</div>`);
   bindAutoPanel(el, ctx, Object.fromEntries(allNiches().map(x => [x.id, x.route ? 5 : 6])));
+  $("#emailProv", el).onchange = e => { setEmailProvider(e.target.value); toast("E-mail vai abrir em: " + EMAIL_PROVIDERS.find(x => x[0] === e.target.value)[1] + "."); };
   $("#pfSave", el).onclick = () => { state.profile.name = $("#pfName", el).value.trim(); state.profile.company = $("#pfCompany", el).value.trim(); save(); toast("Perfil salvo."); };
   $("#aiSave", el).onclick = () => { const k = $("#aiKey", el).value.trim(); if (k) agent.setKey(k); agent.setModel($("#aiModel", el).value); $("#aiKey", el).value = ""; toast("Assistente configurado."); render(); };
   $("#aiClear", el).onclick = () => { agent.setKey(""); toast("Chave removida."); render(); };
@@ -901,7 +903,7 @@ function init() {
     if (s === "online" && sync.invitesAccepted) { toast("Convite aceito. Você agora faz parte da equipe."); sync.invitesAccepted = 0; }
   });
   setSync("local");
-  const VIEWS = ["hoje", "contas", "pipeline", "rota", "os", "ferramentas", "agenda", "prospeccao", "captar", "ligacoes", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
+  const VIEWS = ["hoje", "agentes", "contas", "pipeline", "rota", "os", "ferramentas", "agenda", "prospeccao", "captar", "ligacoes", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
   // Link direto para um nicho: ?nicho=bamba (pode vir com #rota). Só troca para nichos que existem.
   const qn = new URLSearchParams(location.search).get("nicho");
   if (qn && getNiche(qn) && state.activeNiche !== qn) { state.activeNiche = qn; saveNow(); }
