@@ -66,13 +66,19 @@ export function weeklySeries(n, id, weeks) {
   return out;
 }
 function barChart(series, color, title) {
-  const W = 320, H = 120, pad = 18, bw = (W - pad * 2) / series.length;
-  const mx = Math.max(1, ...series.map(s => s.v));
-  return `<svg viewBox="0 0 ${W} ${H + 18}" class="chart" role="img" aria-label="${esc(title)}: ${series.map(s => s.label + " " + s.v).join(", ")}" style="width:100%;height:auto">
-    ${series.map((s, i) => { const h = Math.round(s.v / mx * (H - 22)); const x = pad + i * bw + 3; return `<rect x="${x}" y="${H - h}" width="${bw - 6}" height="${Math.max(h, 1)}" rx="2" fill="${color}" opacity="${i === series.length - 1 ? 1 : .55}"/>
-      <text x="${x + (bw - 6) / 2}" y="${H - h - 4}" text-anchor="middle" font-size="10" fill="currentColor">${s.v || ""}</text>
-      <text x="${x + (bw - 6) / 2}" y="${H + 13}" text-anchor="middle" font-size="9" fill="currentColor" opacity=".6">${esc(s.label)}</text>`; }).join("")}
-    <line x1="${pad}" x2="${W - pad}" y1="${H}" y2="${H}" stroke="currentColor" opacity=".2"/></svg>`;
+  // Barras semanais com grade suave, trilho de fundo e destaque para a semana atual.
+  const W = 320, H = 132, top = 16, base = H - 20, left = 22, right = 6, bw = (W - left - right) / series.length;
+  const raw = Math.max(1, ...series.map(s => s.v)); const step = raw <= 4 ? 1 : Math.ceil(raw / 4); const mx = step * Math.ceil(raw / step);
+  const y = v => base - v / mx * (base - top);
+  const ticks = []; for (let v = 0; v <= mx; v += step) ticks.push(v);
+  const gid = "g" + Math.random().toString(36).slice(2, 8);
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="${esc(title)}: ${series.map(s => s.label + " " + s.v).join(", ")}" style="width:100%;height:auto">
+    <defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity=".72"/></linearGradient></defs>
+    <g class="grid">${ticks.map(v => `<line x1="${left}" x2="${W - right}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${left - 6}" y="${y(v) + 3}" text-anchor="end">${v}</text>`).join("")}</g>
+    ${series.map((s, i) => { const x = left + i * bw + bw * .18, w = bw * .64, h = base - y(s.v); const cur = i === series.length - 1;
+      return `<rect class="bar-track" x="${x}" y="${top}" width="${w}" height="${base - top}" rx="4"/>
+      ${s.v ? `<rect x="${x}" y="${y(s.v)}" width="${w}" height="${Math.max(h, 2)}" rx="4" fill="url(#${gid})" opacity="${cur ? 1 : .78}"><title>${esc(s.label)}: ${s.v}</title></rect><text class="val" x="${x + w / 2}" y="${y(s.v) - 4}" text-anchor="middle">${s.v}</text>` : ""}
+      <text class="ax" x="${x + w / 2}" y="${H - 5}" text-anchor="middle" ${cur ? 'font-weight="600"' : ""}>${cur ? "atual" : esc(s.label)}</text>`; }).join("")}</svg>`;
 }
 
 // ---------------------------------------------------------------- briefing (regras locais, sem IA)

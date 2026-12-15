@@ -34,7 +34,7 @@ Explique tudo em **português do Brasil simples**. Nunca diga que algo foi testa
 index.html            app (SPA, sem build). Ícones SVG em sprite no próprio HTML
 captura.html          página pública de captação (config da campanha no #hash em base64)
 agendar.html          página pública de autoagendamento (js/agendar.js; funções m14_public_*)
-css/app.css           visual "premium": IBM Plex, sem emojis, ícones de linha, tema claro/escuro
+css/app.css           visual "premium": IBM Plex, sem emojis, ícones de linha, tema claro/escuro; bloco final "Acabamento premium" (sombras suaves no claro, profundidade por luminância no escuro, gráficos com grade --chart-grid)
 js/niches.js          SÓ DADOS dos nichos (fases, campos, modelos de mensagem, cadência, objeções, catálogo)
 js/store.js           estado (localStorage m14_crm_v1) + sincronização Supabase (upsert por tabela)
 js/app.js             telas: Início, Kanban, Carteira, ficha, Configurações; tema claro/escuro/sistema (m14_crm_theme) e menu recolhível (m14_side_collapsed)
@@ -64,6 +64,10 @@ js/metas.js           Metas do mês (localStorage m14_goals), atingimento e ritm
 js/route.js           Rota de visitas (nichos com `route`, ex. Bamba): áreas/bairros, roteiro do dia, Maps/Waze, Visitei/Degustação/Pedido, recompra, metas; abas Planejamento / Agenda (tarefas por dia, remarcar, Feito) / Histórico (visitas, degustações, pedidos por período, CSV) em sessionStorage m14_rota_tab
 js/os.js              Ordens de serviço e assinatura (nichos com `workOrders`: Resolve Lá, Reparos): OS em custom.os da conta (número, data/período, reagendamentos com motivo, técnico, checklist, peças e serviços, cobertura da assinatura, orçamento por WhatsApp com clique, aprovação, concluir e cobrar); assinatura em custom.assinatura (valor padrão por nicho em m14_os_cfg, mensalidades via createSeries); fotos só no aparelho (m14_os_fotos)
 js/ferramentas.js     Ferramentas por nicho (`tools`): ficha técnica e CMV (Restaurantes, m14_cmv_fichas) e simulador de honorários (Advocacia, custom.honorarios_sim). Sem valores prontos
+js/agentes.js         Agentes por regras (sem IA paga): Assistente Pessoal (lê o CRM: visitas de hoje, follow-ups vencidos, sem próxima ação, recompra, parados; resumo copiável para o gerente), SDR (prioridade, duplicado por CNPJ/telefone), Qualificador (nota 1–5 com evidência), Agendador (dia útil com folga), Pós-venda. Fila de aprovação (m14_agent_queue_<nicho>): ajustar texto cria nova versão e invalida a aprovação; executar só a versão aprovada; chave de dedupe. Auditoria em m14_agent_audit_<nicho>. Mensagem só abre o WhatsApp/e-mail; quem envia é o usuário. Rotina automática (m14_agent_cfg, última em m14_agent_auto_<nicho>): ao abrir o app e a cada 30 min cria tarefas internas sozinha (desligável) e deixa rascunhos de SDR/Pós-venda na fila; badge #badgeAgentes. Testes que contam tarefas desligam a rotina com m14_agent_cfg {auto:false}
+js/agenda_cal.js      Agenda Dia / Semana / Mês / Lista (sessionStorage m14_ag_view, m14_ag_date, m14_ag_filter; resumo do período, filtros Tudo/A fazer/Visitas/Feitos, cartões por tipo): tarefas abertas, atividades feitas e atendimentos
+js/contato.js         contato em 1 clique: WhatsApp, ligar, e-mail (Gmail ou Outlook em nova aba, ou app do aparelho; m14_email_provider), site, Google Maps (rota) e Waze
+js/cnpj_lote.js       "Achar CNPJs" na Carteira: confere na BrasilAPI (cidade + bairro ou nome + ATIVA, regra da Captação); só preenche campos vazios de quem confere; o resto fica intacto e vai para o relatório; registro em m14_cnpj_lote_<nicho>
 js/sigilo.js          campos `private: true` e nichos `confidential`: fora de exportação, relatórios, captura pública e IA
 js/ops-ui.js          peças comuns das telas de operação (escolher cliente, wa.me, moeda)
 js/studio.js          Estúdio de nichos · js/agent.js assistente (Gemini, chave só na aba) · js/ui.js utilidades
@@ -154,6 +158,7 @@ node tests/e2e/relatorios.cjs           # 5 abas, filtros e clique no gráfico, 
 node tests/e2e/nichos_operacao.cjs      # Resolve Lá: assinatura R$ 59,90 configurável, OS, reagendamento, checklist, foto, orçamento de peça, concluir e cobrar; CMV; honorários; sigilo Advocacia/Clínicas
 node tests/e2e/rota_abas.cjs            # Rota em abas: agenda por dia, remarcar, feito, histórico por período/tipo, CSV, celular
 node tests/e2e/automacoes.cjs           # sino: 4 regras, sem repetir, marcar lido, abrir ficha, prazos/fuso, desligar, banco simulado chama o servidor, celular
+node tests/e2e/agentes_agenda.cjs       # Assistente Pessoal, fila de aprovação/auditoria/dedupe, SDR/Qualificador/Agendador/Pós-venda, Agenda Dia/Semana/Mês/Lista, Gmail/Maps/Waze, Achar CNPJs (BrasilAPI simulada), celular
 node tests/e2e/modernizacao.cjs         # tema claro/escuro/sistema, menu recolhível, Início com período, Carteira por abas, busca por telefone
 node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
 ```
@@ -173,6 +178,7 @@ node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqu
 | Captar leads (mapa + Receita), metas/briefing, Roteiro de ligações, otimizar ordem da rota (15/12/2026) | Testado no navegador com APIs simuladas (62 verificações, tests/e2e/bamba_captacao.cjs). Chamadas reais a Nominatim/Overpass/BrasilAPI dependem da rede do usuário. Banco de leads e metas só no aparelho |
 | Automações (migração 09): avisos de follow-up vencido, negócio parado, sem próxima ação, recompra, com prazos e fuso por empresa | Banco testado no PostgreSQL local (36); tela testada no navegador (31). Em 15/12/2026, com autorização do Michel, migração 09 e pg_cron (job `m14-automacoes`, a cada 30 min) aplicados no projeto Supabase CRM test Swile (yjomvwnxqinbmoqyeyre, só tabelas m14_). 1ª execução ok (0 avisos: a empresa ainda não tem contas no banco) |
 | Etapa 6 (15/12/2026): nicho Resolve Lá (assinatura + OS), OS também em Reparos, CMV (Restaurantes), honorários e sigilo (Advocacia), sigilo (Clínicas) | Modo local, testado no navegador (50). Sem migração: OS e assinatura ficam em `m14_accounts.custom`. **Fotos só no aparelho** (precisa do Supabase Storage). Cobertura da assinatura é o que o usuário marcar; o contrato define o que cobre |
+| Etapa 7 (15/12/2026): Agentes por regras com fila de aprovação e auditoria, Agenda Dia/Semana/Mês, contato em 1 clique (Gmail, Maps, Waze), Achar CNPJs | Modo local, testado no navegador (73) com BrasilAPI simulada. Fila, auditoria e registro de CNPJ ficam no aparelho (ainda sem tabela no banco). Agentes não usam IA; a sugestão de CNPJ por IA só roda com a chave do usuário e é sempre conferida na Receita |
 | App usa org do usuário sem seletor de empresa | Limitação: um login = uma empresa |
 
 ## 8. Backlog priorizado

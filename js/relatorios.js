@@ -105,11 +105,21 @@ function lineHtml(rows, key, r) {
   const buckets = []; const d = new Date(r.from);
   while (d < r.to && buckets.length < 400) { const a = new Date(d); if (unit === "dia") d.setDate(d.getDate() + 1); else if (unit === "semana") d.setDate(d.getDate() + 7); else d.setMonth(d.getMonth() + 1); buckets.push([a, new Date(Math.min(d, r.to))]); }
   const vals = buckets.map(b => rows.filter(x => inR(x[key], b)).length); const mx = Math.max(1, ...vals);
-  const W = 600, H = 140, px = i => buckets.length > 1 ? 10 + i * (W - 20) / (buckets.length - 1) : W / 2, py = v => H - 18 - v / mx * (H - 36);
-  return `<section class="panel"><div class="panel-h"><h3>Evolução no período</h3><span class="meta">por ${unit === "mes" ? "mês" : unit}</span></div><div class="panel-b"><svg class="linechart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução: ${vals.join(", ")}">
-    <polyline fill="none" stroke="var(--brand-text, var(--brand))" stroke-width="2" points="${vals.map((v, i) => px(i) + "," + py(v)).join(" ")}"/>
-    ${vals.map((v, i) => `<circle cx="${px(i)}" cy="${py(v)}" r="3" fill="var(--brand-text, var(--brand))"><title>${esc(fmtDate(buckets[i][0].toISOString().slice(0, 10)))}: ${v}</title></circle>`).join("")}
-    <text x="10" y="${H - 2}" class="ax">${esc(fmtDate(buckets[0][0].toISOString().slice(0, 10)))}</text><text x="${W - 10}" y="${H - 2}" text-anchor="end" class="ax">${esc(r.label.split(" a ").pop())}</text><text x="10" y="12" class="ax">máx. ${mx}</text></svg></div></section>`;
+  const W = 600, H = 170, L = 30, R = 10, T = 14, B = 24;
+  const step = mx <= 4 ? 1 : Math.ceil(mx / 4); const top = step * Math.ceil(mx / step);
+  const px = i => buckets.length > 1 ? L + i * (W - L - R) / (buckets.length - 1) : (W + L) / 2, py = v => H - B - v / top * (H - B - T);
+  const pts = vals.map((v, i) => [px(i), py(v)]);
+  // curva suave (Catmull-Rom → Bézier), sem passar do eixo
+  const path = pts.map((p, i) => { if (!i) return `M${p[0]},${p[1]}`; const p0 = pts[i - 2] || pts[i - 1], p1 = pts[i - 1], p3 = pts[i + 1] || p; const c1 = [p1[0] + (p[0] - p0[0]) / 6, Math.min(H - B, p1[1] + (p[1] - p0[1]) / 6)], c2 = [p[0] - (p3[0] - p1[0]) / 6, Math.min(H - B, p[1] - (p3[1] - p1[1]) / 6)]; return `C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p[0]},${p[1]}`; }).join(" ");
+  const ticks = []; for (let v = 0; v <= top; v += step) ticks.push(v);
+  const col = "var(--brand-text, var(--brand))"; const showPts = vals.length <= 40;
+  return `<section class="panel"><div class="panel-h"><h3>Evolução no período</h3><span class="meta">por ${unit === "mes" ? "mês" : unit} · total ${vals.reduce((s, v) => s + v, 0)}</span></div><div class="panel-b"><svg class="linechart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução: ${vals.join(", ")}">
+    <defs><linearGradient id="lcFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".18"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+    <g class="grid">${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${py(v)}" y2="${py(v)}"/><text class="ax" x="${L - 6}" y="${py(v) + 3}" text-anchor="end">${v}</text>`).join("")}</g>
+    <g style="color:${col}"><path d="${path} L${pts[pts.length - 1][0]},${H - B} L${pts[0][0]},${H - B} Z" fill="url(#lcFill)"/>
+    <path d="${path}" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/>
+    ${vals.map((v, i) => `<circle class="pt" cx="${px(i)}" cy="${py(v)}" r="${showPts ? 3 : 0}" stroke="currentColor"><title>${esc(fmtDate(buckets[i][0].toISOString().slice(0, 10)))}: ${v}</title></circle>`).join("")}</g>
+    <text x="${L}" y="${H - 4}" class="ax">${esc(fmtDate(buckets[0][0].toISOString().slice(0, 10)))}</text><text x="${W - R}" y="${H - 4}" text-anchor="end" class="ax">${esc(r.label.split(" a ").pop())}</text></svg></div></section>`;
 }
 function funnelHtml(rows) {
   const mx = Math.max(1, ...rows.map(x => x.contas));
