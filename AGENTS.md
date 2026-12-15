@@ -62,6 +62,9 @@ js/access.js          acessos: convites por papel, membros, mensagem de convite;
 js/leads.js           Captar leads por área: Nominatim + Overpass (OpenStreetMap, ODbL) → banco de leads local (localStorage m14_leadpool_<nicho>), CNPJ colado/sugerido por IA (sempre conferido na BrasilAPI: cidade, bairro, nome), quadro societário público (nome + qualificação, sem CPF), importação para o funil; área fora da rota vira "Novas áreas captadas"
 js/metas.js           Metas do mês (localStorage m14_goals), atingimento e ritmo por dias úteis, gráficos semanais SVG, briefing por regras + "Sugestões da IA" (só totais), Roteiro de ligações (fila, resultado → próxima tarefa), roteiros de visita/ligação (n.visitScript/n.callScript)
 js/route.js           Rota de visitas (nichos com `route`, ex. Bamba): áreas/bairros, roteiro do dia, Maps/Waze, Visitei/Degustação/Pedido, recompra, metas; abas Planejamento / Agenda (tarefas por dia, remarcar, Feito) / Histórico (visitas, degustações, pedidos por período, CSV) em sessionStorage m14_rota_tab
+js/os.js              Ordens de serviço e assinatura (nichos com `workOrders`: Resolve Lá, Reparos): OS em custom.os da conta (número, data/período, reagendamentos com motivo, técnico, checklist, peças e serviços, cobertura da assinatura, orçamento por WhatsApp com clique, aprovação, concluir e cobrar); assinatura em custom.assinatura (valor padrão por nicho em m14_os_cfg, mensalidades via createSeries); fotos só no aparelho (m14_os_fotos)
+js/ferramentas.js     Ferramentas por nicho (`tools`): ficha técnica e CMV (Restaurantes, m14_cmv_fichas) e simulador de honorários (Advocacia, custom.honorarios_sim). Sem valores prontos
+js/sigilo.js          campos `private: true` e nichos `confidential`: fora de exportação, relatórios, captura pública e IA
 js/ops-ui.js          peças comuns das telas de operação (escolher cliente, wa.me, moeda)
 js/studio.js          Estúdio de nichos · js/agent.js assistente (Gemini, chave só na aba) · js/ui.js utilidades
 supabase/migrations/  FONTE DA VERDADE do banco, em ordem (01 base · 02 campanhas/cobranças · 03 multiempresa · 04 módulos · 05 auditoria · 06 agenda pública · 07 equipe/presença/hub · 08 marca/convites/onboarding · 09 automações)
@@ -113,7 +116,9 @@ docs/                 plano, pagamentos, passo a passo do Supabase, seguranca.md
 - Sem build, sem framework, sem CDN de CSS. ES modules. `node --check js/*.js` precisa passar (o deploy checa).
 - Visual: sem emojis na interface; ícones via `ic("nome")` (sprite em index.html); cor só para fases e marca do nicho.
 - Nicho novo: só dados em `js/niches.js` (+ modelos em `supabase/seed.sql`). Flags: `pf` (pessoa física, esconde CNPJ),
-  `consentRequired`, `catalog`, `route` (áreas/bairros + metas; liga a tela Rota de visitas e o filtro por bairro na importação).
+  `consentRequired`, `catalog`, `route` (áreas/bairros + metas; liga a tela Rota de visitas e o filtro por bairro na importação),
+  `workOrders` (tela Ordens de serviço), `subscription` ({ name, fee, dueDay, source }), `osChecklist`, `tools` (["cmv"] ou ["honorarios"]),
+  `confidential` (observações não vão para a IA) e campo com `private: true` (sigiloso).
 - Objeto novo no store: depois de `Object.assign(defaults, patch)` faça `if (!x.id) x.id = uid()` (patch com `id: undefined` apaga o id).
 - Banco: mudança = **nova** migração `supabase/migrations/AAAAMMDDHHMMSS_nome.sql`, idempotente
   (`if not exists`, `drop policy if exists`), depois `bash scripts/montar_sql.sh`. Toda tabela nova: `org_id`, gatilho
@@ -146,6 +151,7 @@ node tests/e2e/bamba_logo.cjs           # logo oficial da Bamba no menu e na tro
 node tests/e2e/pipeline.cjs             # Kanban/Lista, prioridade, teclado, perda com motivo, reversão quando o banco recusa, painel lateral, celular
 node tests/e2e/revenda.cjs              # catálogo Bamba sem preço e sem duplicar, calculadora (caso R$ 5 + 100% = R$ 10), proposta versionada, preço muda e versão antiga fica
 node tests/e2e/relatorios.cjs           # 5 abas, filtros e clique no gráfico, exportação igual à tela (CSV/XLSX conferidos), perfil externo, fórmula bloqueada, resumo
+node tests/e2e/nichos_operacao.cjs      # Resolve Lá: assinatura R$ 59,90 configurável, OS, reagendamento, checklist, foto, orçamento de peça, concluir e cobrar; CMV; honorários; sigilo Advocacia/Clínicas
 node tests/e2e/rota_abas.cjs            # Rota em abas: agenda por dia, remarcar, feito, histórico por período/tipo, CSV, celular
 node tests/e2e/automacoes.cjs           # sino: 4 regras, sem repetir, marcar lido, abrir ficha, prazos/fuso, desligar, banco simulado chama o servidor, celular
 node tests/e2e/modernizacao.cjs         # tema claro/escuro/sistema, menu recolhível, Início com período, Carteira por abas, busca por telefone
@@ -166,6 +172,7 @@ node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqu
 | Nicho Bamba · Rota Zona Sul + tela Rota de visitas (docs/bamba-rota-zona-sul.md) | Pronto no modo local, testado no navegador (46 verificações). Sem migração: usa atividades (`meeting` + `channel`) e `custom`. Roteiro do dia e metas só no aparelho. Condições comerciais da Bamba pendentes |
 | Captar leads (mapa + Receita), metas/briefing, Roteiro de ligações, otimizar ordem da rota (15/12/2026) | Testado no navegador com APIs simuladas (62 verificações, tests/e2e/bamba_captacao.cjs). Chamadas reais a Nominatim/Overpass/BrasilAPI dependem da rede do usuário. Banco de leads e metas só no aparelho |
 | Automações (migração 09): avisos de follow-up vencido, negócio parado, sem próxima ação, recompra, com prazos e fuso por empresa | Banco testado no PostgreSQL local (36); tela testada no navegador (31). Em 15/12/2026, com autorização do Michel, migração 09 e pg_cron (job `m14-automacoes`, a cada 30 min) aplicados no projeto Supabase CRM test Swile (yjomvwnxqinbmoqyeyre, só tabelas m14_). 1ª execução ok (0 avisos: a empresa ainda não tem contas no banco) |
+| Etapa 6 (15/12/2026): nicho Resolve Lá (assinatura + OS), OS também em Reparos, CMV (Restaurantes), honorários e sigilo (Advocacia), sigilo (Clínicas) | Modo local, testado no navegador (50). Sem migração: OS e assinatura ficam em `m14_accounts.custom`. **Fotos só no aparelho** (precisa do Supabase Storage). Cobertura da assinatura é o que o usuário marcar; o contrato define o que cobre |
 | App usa org do usuário sem seletor de empresa | Limitação: um login = uma empresa |
 
 ## 8. Backlog priorizado

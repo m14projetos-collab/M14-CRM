@@ -47,3 +47,11 @@ Nada abaixo dá para testar daqui: o ambiente de desenvolvimento não acessa `su
 - Um login pertence a uma empresa (sem seletor de empresa). Convite para outra empresa fica pendente e aparece como `other_org`.
 - O logo fica no banco como imagem pequena (até ~150 KB). Arquivos grandes (fotos de OS) vão para o Storage, em fatia futura.
 - Sessão do Supabase fica no `localStorage` do navegador (padrão da biblioteca). Em computador compartilhado, use "Sair".
+
+## Sigilo por nicho (15/12/2026)
+
+- Campos com `private: true` (Advocacia: resumo do caso; Clínicas: observação clínica) aparecem só na ficha, com a marca "sigiloso".
+- Não entram na exportação de contas, nos relatórios, no formulário público de campanha nem no texto enviado à IA.
+- Em nichos `confidential` (Advocacia, Clínicas), as observações livres da conta também não vão para a IA.
+- Clínicas: dado de saúde é dado sensível (LGPD, art. 11). O CRM não é prontuário: evite registrar diagnóstico.
+- Limitação: o campo continua no `custom` da conta no banco, protegido pela RLS da empresa (quem é membro lê). Não há permissão por campo.

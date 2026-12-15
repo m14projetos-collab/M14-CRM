@@ -110,3 +110,21 @@ Regras iguais no servidor (`m14_run_automations_org`, migração 09) e no modo l
 - Um novo contato ou um novo pedido muda a chave, então o aviso volta a aparecer se o problema voltar.
 - Avisos são internos. Nada é enviado ao cliente: WhatsApp e e-mail só abrem com clique do usuário.
 - Sem a migração 09 e o agendamento (`supabase/opcional/agendar_automacoes.sql`), as regras só rodam com o app aberto (ao abrir e a cada 5 minutos).
+
+## Ordens de serviço e assinatura (Resolve Lá, Reparos)
+
+- Total da OS = soma(qtd × valor das peças) + soma(qtd × valor dos serviços) − serviços cobertos pela assinatura (quando marcado).
+- Receita recorrente = soma da mensalidade de cada assinante com assinatura **ativa** (pausada e cancelada não entram).
+- Assinantes ativos = contas do nicho com `custom.assinatura.status = "ativa"`.
+- Reagendar exige data de hoje em diante; guarda de, para, período e motivo, e move a tarefa da visita (sem duplicar).
+
+## CMV (Restaurantes)
+
+- Custo do prato = soma(quantidade usada × custo por unidade de cada ingrediente).
+- CMV % = custo do prato ÷ preço de venda × 100. Margem de contribuição = preço − custo.
+- Preço para a meta = custo ÷ (meta de CMV ÷ 100). A meta é sua; o app não sugere valor.
+
+## Honorários (Advocacia)
+
+- Êxito estimado = proveito econômico estimado × % de êxito. Total no melhor cenário = fixo + êxito.
+- Parcela = (fixo − entrada) ÷ número de parcelas. Entrada não pode passar do fixo.

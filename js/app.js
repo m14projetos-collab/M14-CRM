@@ -25,6 +25,9 @@ import { getPeriod, computeKpis, kpisHtml, openKpiRows, periodBarHtml, bindPerio
 import { TABS, STATUS_LABEL, classify, carteiraCfg, setCarteiraCfg, matchQuery, regionOf, isOpenDeal } from "./carteira.js";
 import { renderPipeline, closePanel } from "./pipeline.js";
 import { renderRelatorios } from "./relatorios.js";
+import { renderOS } from "./os.js";
+import { renderFerramentas } from "./ferramentas.js";
+import { publicFields } from "./sigilo.js";
 import { startAutomations, openBell, updateBell, autoPanelHtml, bindAutoPanel } from "./automacoes.js";
 
 let view = "hoje";
@@ -36,7 +39,7 @@ const PAGE = 50;
 const ctx = { render, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate, niche: () => niche(), logContact: a => logContactModal(a), scheduleReturn: a => returnModal(a) };
 
 // ---------------------------------------------------------------- tema, rótulos e navegação
-const VIEW_LABEL = { hoje: "Início", contas: "Carteira", pipeline: "Pipeline", rota: "Rota de visitas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
+const VIEW_LABEL = { hoje: "Início", contas: "Carteira", pipeline: "Pipeline", rota: "Rota de visitas", os: "Ordens de serviço", ferramentas: "Ferramentas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
 
 function applyNiche() {
   const n = niche();
@@ -123,12 +126,16 @@ function render() {
   else if (view === "presenca" && n.students) renderPresenca(el, ctx);
   else if (view === "hub") renderHub(el, ctx);
   else if (view === "rota" && n.route) renderRota(el, ctx);
+  else if (view === "os" && n.workOrders) renderOS(el, ctx);
+  else if (view === "ferramentas" && (n.tools || []).length) renderFerramentas(el, ctx);
   else (views[view] || renderHoje)(el, n);
   updateBell();
   const late = openTasks().filter(t => (daysFromToday(t.due_date) ?? 1) <= 0).length;
   const b = $("#badgeHoje"); b.textContent = late; b.classList.toggle("hidden", !late);
   $$('[data-view="alunos"],[data-view="presenca"]').forEach(b => b.classList.toggle("hidden", !n.students));
   $$('[data-view="rota"]').forEach(b => b.classList.toggle("hidden", !n.route));
+  $$('[data-view="os"]').forEach(b => b.classList.toggle("hidden", !n.workOrders));
+  $$('[data-view="ferramentas"]').forEach(b => { b.classList.toggle("hidden", !(n.tools || []).length); const s = b.querySelector("span"); if (s) s.textContent = (n.tools || [])[0] === "honorarios" ? "Honorários" : "CMV e fichas"; });
   $$(".nav-campo").forEach(g => g.classList.toggle("hidden", !n.route));
   $$('[data-view="captar"]').forEach(b => b.classList.toggle("hidden", !!n.pf));
   applyRole();
@@ -418,7 +425,7 @@ function carteiraCfgModal(n) {
 function exportCsv(list, n) {
   const cols = [["name", "Nome"], ["legal_name", "Razão social"], ["cnpj", "CNPJ"], ["cnae", "CNAE"], ["segment", "Segmento"], ["city", "Cidade"], ["uf", "UF"], ["phone", "Telefone"], ["email", "E-mail"],
     ["contact_name", "Contato"], ["contact_role", "Cargo"], ["stage_name", "Fase"], ["qty", n.value.qtyLabel], ["unit_value", n.value.unitLabel], ["value", n.value.resultLabel], ["competitor", n.competitorLabel], ["source", "Origem"], ["notes", "Observações"]]
-    .concat(n.fields.map(f => ["custom." + f.key, f.label]));
+    .concat(publicFields(n).map(f => ["custom." + f.key, f.label]));
   const rows = [cols.map(c => csvCell(c[1])).join(";")].concat(list.map(a => cols.map(([k]) => {
     let v = k === "stage_name" ? (a.stage ? n.stages[a.stage - 1].name : "Perdido") : k === "value" ? accountValue(a) : k.startsWith("custom.") ? (a.custom || {})[k.slice(7)] : a[k];
     if (typeof v === "boolean") v = v ? "Sim" : "Não";
@@ -432,6 +439,7 @@ function newAccount(prefill) { openAccount(null, prefill); }
 
 function fieldHtml(f, val) {
   const id = "cf_" + f.key;
+  if (f.private) f = Object.assign({}, f, { label: f.label + " · sigiloso" });
   if (f.type === "bool") return `<div class="field"><label class="f" for="${id}">${esc(f.label)}</label><select class="input" id="${id}" data-custom="${esc(f.key)}" data-type="bool"><option value="">Não informado</option><option value="1" ${val === true ? "selected" : ""}>Sim</option><option value="0" ${val === false ? "selected" : ""}>Não</option></select></div>`;
   if (f.type === "select") return `<div class="field"><label class="f" for="${id}">${esc(f.label)}</label><select class="input" id="${id}" data-custom="${esc(f.key)}">${["", ...(f.options || [])].map(o => `<option ${String(val ?? "") === o ? "selected" : ""} value="${esc(o)}">${esc(o || "—")}</option>`).join("")}</select></div>`;
   const type = f.type === "number" ? "number" : f.type === "date" ? "date" : "text";
@@ -893,7 +901,7 @@ function init() {
     if (s === "online" && sync.invitesAccepted) { toast("Convite aceito. Você agora faz parte da equipe."); sync.invitesAccepted = 0; }
   });
   setSync("local");
-  const VIEWS = ["hoje", "contas", "pipeline", "rota", "agenda", "prospeccao", "captar", "ligacoes", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
+  const VIEWS = ["hoje", "contas", "pipeline", "rota", "os", "ferramentas", "agenda", "prospeccao", "captar", "ligacoes", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
   // Link direto para um nicho: ?nicho=bamba (pode vir com #rota). Só troca para nichos que existem.
   const qn = new URLSearchParams(location.search).get("nicho");
   if (qn && getNiche(qn) && state.activeNiche !== qn) { state.activeNiche = qn; saveNow(); }

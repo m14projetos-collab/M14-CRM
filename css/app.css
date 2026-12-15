@@ -640,3 +640,20 @@ ul.plain { list-style: none; margin: 0; padding: 0; line-height: 1.7; }
 .rota-day .li { flex-wrap: wrap; gap: 8px; }
 .hist-row .tag { flex: none; }
 @media (max-width: 640px) { .rota-day .li input[type=date] { max-width: 100% !important; flex: 1 1 140px; } }
+
+/* Ordens de serviço e ferramentas por nicho */
+.os-row .os-n { min-width: 44px; color: var(--muted); }
+.os-row .os-val { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.os-ck { margin: 4px 0 8px; }
+.os-ck li { padding: 3px 0; }
+.os-tot { display: flex; flex-wrap: wrap; gap: 14px; margin: 8px 0; font-size: 13.5px; color: var(--muted); }
+.os-tot b { color: var(--ink); }
+.os-tot .os-total { margin-left: auto; font-size: 15px; }
+.os-fotos { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.os-fotos figure { position: relative; margin: 0; }
+.os-fotos img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.os-fotos .icon-btn { position: absolute; top: 2px; right: 2px; background: var(--panel); }
+.os-items td { padding: 4px; }
+.metrics.compact .metric { padding: 12px 14px; }
+.cmv-out { min-height: 40px; }
+@media (max-width: 640px) { .os-items input, .os-items select { min-width: 0; width: 100% !important; } .os-items { font-size: 13px; } }

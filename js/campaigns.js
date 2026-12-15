@@ -109,7 +109,7 @@ function campaignModal(id, ctx) {
     ${inp("cmTitle", "Título", p.title)}${inp("cmSub", "Subtítulo", p.sub)}
     <div class="field"><label class="f" for="cmBul">Destaques (um por linha, até 4)</label><textarea class="input" id="cmBul">${esc(p.bullets)}</textarea></div>
     <div class="grid g3">${inp("cmCta", "Texto do botão", p.cta)}${inp("cmExtra", "Pergunta extra (opcional)", p.extraLabel)}
-      <div class="field"><label class="f" for="cmExtraKey">Guardar em</label><select class="input" id="cmExtraKey">${[["interesse", "Observações"]].concat(n.fields.filter(f => f.type === "text" || f.type === "select").map(f => [f.key, f.label])).map(([k, l]) => `<option value="${esc(k)}" ${p.extraKey === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div></div>
+      <div class="field"><label class="f" for="cmExtraKey">Guardar em</label><select class="input" id="cmExtraKey">${[["interesse", "Observações"]].concat(n.fields.filter(f => !f.private && (f.type === "text" || f.type === "select")).map(f => [f.key, f.label])).map(([k, l]) => `<option value="${esc(k)}" ${p.extraKey === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div></div>
     ${inp("cmPriv", "Link da política de privacidade (recomendado)", p.privacy, 'placeholder="https://"')}
     <div class="hint">A página sempre pede o aceite de contato (LGPD) e registra data e origem. Não use para comprar ou importar listas de terceiros.</div>
   </div>`, footer: `${ex ? `<button class="btn danger" id="cmDel">Excluir</button><div class="grow"></div>` : ""}<button class="btn" id="cmPreview">${ic("external")}Pré-visualizar</button><button class="btn pri" id="cmSave">Salvar</button>` });
