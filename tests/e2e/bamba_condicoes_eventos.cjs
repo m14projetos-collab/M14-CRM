@@ -292,6 +292,17 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   await page.click("#otSalvar");
   const pedido = await page.evaluate(() => window.M14.state.orders.at(-1));
   ok(pedido.on_trade.tipo === "misto" && pedido.total === 64.08 && pedido.items.some(i => i.qty === 6 && i.unit_price === 0), "pedido guardado com valor da venda e bonificação sem cobrança");
+  await page.keyboard.press("Escape");
+  await go("pedidos");
+  await page.locator(`[data-order-delete="${pedido.id}"]`).click();
+  await page.click("#confirmOk");
+  await page.waitForFunction(id => !window.M14.state.orders.some(o => o.id === id), pedido.id);
+  const afterDelete = await page.evaluate(async id => {
+    const s = await import("/js/store.js");
+    const p = await import("/js/products.js");
+    return { note: s.state.activities.some(a => a.id === id), count: p.bambaCommercialOrders().some(o => o.title === "Pedido #" + id.slice(0, 6).toUpperCase()) };
+  }, pedido.id);
+  ok(!afterDelete.note && !afterDelete.count, "pedido da Bamba excluído sai da ficha e da contagem comercial");
 
   ok(errors.length === 0, "sem erros no console" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));
   console.log(`\n${pass} ok, ${fail} falhas`);

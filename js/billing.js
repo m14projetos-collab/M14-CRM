@@ -2,9 +2,10 @@
 // Modo atual (sem provedor): link de pagamento colado à mão ou Pix copia e cola gerado aqui, envio em 1 clique pelo WhatsApp.
 // Boleto/Pix com baixa automática exige um provedor (recomendado: Asaas) chamado por Edge Function do Supabase,
 // nunca pelo navegador: a chave de API do provedor não pode ficar no front-end. Ver docs/pagamentos.md.
-import { state, niche, getNiche, nicheAccounts, accountById, nicheCharges, accountCharges, chargeById, chargeStatus, upsertCharge, deleteCharge,
+import { state, niche, getNiche, nicheAccounts, accountById, nicheCharges, accountCharges, chargeById, chargeStatus, upsertCharge, deleteCharge, chargeHasOrderHistory, sync,
   createSeries, setBillingCfg, addActivity, todayIso, nowIso, onlyDigits } from "./store.js";
 import { esc, $, $$, money, moneyShort, fmtDate, daysFromToday, relDay, toast, openModal, confirmBox, openExternal, safeUrl, download, csvCell, ic } from "./ui.js";
+import { canEdit } from "./permissoes.js";
 
 const STATUS = {
   aberta: { label: "Aberta", cls: "" },
@@ -267,6 +268,9 @@ function chargeModal(id, prefill, ctx) {
   const ex = id ? chargeById(id) : null;
   const n = niche();
   const c = ex || Object.assign({ description: n.catalog[0] ? n.catalog[0].name : "", amount: "", due_date: todayIso(3), method: "pix", payment_url: "" }, prefill);
+  const linked = ex && state.orders.some(o => o.charge_id === ex.id);
+  const protectedCharge = linked && chargeHasOrderHistory(ex);
+  const canDelete = ex && canEdit("financeiro") && (!sync.user || ["admin", "owner"].includes(sync.role)) && !protectedCharge;
   const m = openModal({ title: ex ? "Editar cobrança" : "Nova cobrança", size: "sm",
     body: `<div class="stack">
       <div class="field"><label class="f" for="chAcc">${esc(n.entity.singular)}</label><select class="input" id="chAcc">${accountOptions(c.account_id)}</select></div>
@@ -277,8 +281,9 @@ function chargeModal(id, prefill, ctx) {
         <div class="field"><label class="f" for="chNf">NFS-e nº</label><input class="input" id="chNf" value="${esc(c.nfse_number || "")}"></div></div>
       <div class="field"><label class="f" for="chUrl">Link de pagamento (opcional)</label><input class="input" id="chUrl" placeholder="https://… do seu banco ou provedor" value="${esc(c.payment_url || "")}"><div class="hint">Sem link, a mensagem leva o Pix copia e cola gerado com a sua chave.</div></div>
       ${ex && ex.series_id ? `<label class="check"><input type="checkbox" id="chAll"> Aplicar valor e link às próximas parcelas em aberto desta mensalidade</label>` : ""}
+      ${protectedCharge ? '<div class="hint">Esta cobrança tem registro de pagamento, financeiro, fiscal ou do provedor.</div>' : ""}
     </div>`,
-    footer: `${ex ? `<button class="btn danger" id="chDel">Excluir</button>${ex.status !== "cancelada" && ex.status !== "paga" ? `<button class="btn" id="chCancel">Cancelar cobrança</button>` : ""}<div class="grow"></div>` : ""}<button class="btn pri" id="chSave">Salvar</button>` });
+    footer: `${ex ? `${canDelete ? `<button class="btn danger" id="chDel">${linked ? "Excluir cobrança e pedido" : "Excluir cobrança"}</button>` : ""}${ex.status !== "cancelada" && ex.status !== "paga" ? `<button class="btn" id="chCancel">Cancelar cobrança</button>` : ""}<div class="grow"></div>` : ""}<button class="btn pri" id="chSave">Salvar</button>` });
   $("#chSave", m).onclick = () => {
     const d = { account_id: $("#chAcc", m).value, description: $("#chDesc", m).value.trim(), amount: Number($("#chAmt", m).value), due_date: $("#chDue", m).value, method: $("#chMet", m).value, nfse_number: $("#chNf", m).value.trim(), payment_url: $("#chUrl", m).value.trim() };
     if (!d.account_id) return toast("Escolha o cliente.");
@@ -295,7 +300,17 @@ function chargeModal(id, prefill, ctx) {
     m.close(); toast("Cobrança salva."); ctx.render();
   };
   const del = $("#chDel", m);
-  if (del) del.onclick = async () => { if (await confirmBox("Excluir esta cobrança? Para manter o histórico, prefira Cancelar.", "Excluir", true)) { deleteCharge(ex.id); m.close(); ctx.render(); } };
+  if (del) del.onclick = async () => {
+    del.disabled = true;
+    try {
+      const message = linked ? "Excluir a cobrança e o pedido vinculado? O pedido sairá da ficha, do histórico e dos indicadores." :
+        "Excluir esta cobrança? Para manter o histórico, prefira Cancelar.";
+      if (!await confirmBox(message, "Excluir", true)) return;
+      await deleteCharge(ex.id);
+      m.close(); toast(linked ? "Cobrança e pedido excluídos." : "Cobrança excluída."); ctx.render();
+    } catch (error) { toast(error.message || "Não foi possível excluir a cobrança."); }
+    finally { del.disabled = false; }
+  };
   const can = $("#chCancel", m);
   if (can) can.onclick = () => { upsertCharge({ id: ex.id, status: "cancelada" }); m.close(); toast("Cobrança cancelada."); ctx.render(); };
 }
