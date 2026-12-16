@@ -5,6 +5,7 @@ import { esc, $, $$, fmtDate, toast, openModal, confirmBox, ic, moneyShort, safe
 import { renderCalculadora, seedNicheProducts, printHtml } from "./revenda.js";
 import { accountPicker, bindAccountPicker, resolveAccount, brl, num, sendWa, firstName, company } from "./ops-ui.js";
 import { onTradeModal } from "./ontrade.js";
+import { bindM14, m14Button } from "./agent-m14.js";
 import { canEdit, canView } from "./permissoes.js";
 
 export const KINDS = { produto: "Produto", servico: "Serviço avulso", infoproduto: "Infoproduto", mensalidade: "Mensalidade", assinatura: "Assinatura" };
@@ -87,7 +88,7 @@ export function renderProdutos(el, ctx, ordersOnly = false) {
   });
   el.innerHTML = `
     <div class="page-head"><div><h1>${ordersOnly ? "Pedidos" : "Produtos e pedidos"}</h1><p>${ordersOnly ? "Histórico de " + esc(n.name) : "Catálogo de " + esc(n.name) + " (produtos, serviços avulsos e infoprodutos) e pedidos com cobrança em 1 clique."}</p></div>
-      <div class="row">${ordersOnly ? "" : `<button class="btn" id="prNewP">${ic("plus")}Novo produto</button>`}${canManage ? `<button class="btn pri" id="prNewO">${ic("plus")}Novo pedido</button>` : ""}</div></div>
+      <div class="row">${ordersOnly ? m14Button() : `<button class="btn" id="prNewP">${ic("plus")}Novo produto</button>`}${canManage ? `<button class="btn pri" id="prNewO">${ic("plus")}Novo pedido</button>` : ""}</div></div>
     ${ordersOnly ? "" : `<div class="metrics">
       <div class="metric"><div class="l">Vendido no mês</div><div class="v">${moneyShort(vendMes.reduce((t, o) => t + orderTotal(o), 0))}</div><div class="s">${vendMes.length} ${vendMes.length === 1 ? "pedido pago" : "pedidos pagos"}</div></div>
       <div class="metric"><div class="l">Pedidos em aberto</div><div class="v">${abertos.length}</div><div class="s">${moneyShort(abertos.reduce((t, o) => t + orderTotal(o), 0))} a receber</div></div>
@@ -122,6 +123,13 @@ export function renderProdutos(el, ctx, ordersOnly = false) {
         : `<div class="empty">${orders.length ? "Nada neste filtro." : "Nenhum pedido ainda. Crie um pedido escolhendo o cliente e os itens do catálogo; depois gere a cobrança em 1 clique."}</div>`}</div></section>`}`;
   const newProduct = $("#prNewP", el); if (newProduct) newProduct.onclick = () => productModal(null, ctx);
   const newOrder = $("#prNewO", el); if (newOrder) newOrder.onclick = () => orderModal(null, {}, ctx);
+  if (ordersOnly) bindM14(el, n, {
+    title: "Pedidos",
+    analysis: "Priorize o acompanhamento dos pedidos em aberto e das entregas a partir das quantidades por status no filtro. Indique o que precisa ser conferido antes de prometer prazo.",
+    message: "Prepare um rascunho curto de acompanhamento de pedido. Use [número do pedido], [status] e [previsão de entrega] apenas como campos a preencher.",
+    metrics: () => ({ período: ORDER_PERIODS.find(([key]) => key === orderFilter.period)?.[1],
+      porSituação: Object.fromEntries(Object.entries(ORDER_STATUS).map(([key, value]) => [value.label, olist.filter(o => o.status === key).length])) })
+  });
   const filters = $("#prFiltros", el);
   if (filters) {
     const apply = () => {

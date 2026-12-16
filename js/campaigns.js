@@ -4,6 +4,8 @@
 import { state, niche, nicheAccounts, accountValue, nicheCampaigns, campaignById, campaignLeads, upsertCampaign, deleteCampaign, sync, todayIso } from "./store.js";
 import { esc, $, $$, money, moneyShort, fmtDate, toast, openModal, confirmBox, openExternal, safeUrl, ic } from "./ui.js";
 import { importRows } from "./prospect.js";
+import { bindM14, m14Button } from "./agent-m14.js";
+import { canView } from "./permissoes.js";
 
 export const CHANNELS = ["Instagram / Meta Ads", "Google Ads", "Instagram orgânico", "WhatsApp (status e grupos próprios)", "Indicação", "Panfleto / QR code", "Evento", "Site / blog", "Outro"];
 const UTM = {
@@ -59,7 +61,7 @@ export function renderCampanhas(el, ctx) {
   const online = sync.configured() && sync.user && sync.v2 !== false;
   el.innerHTML = `
     <div class="page-head"><div><h1>Campanhas</h1><p>Capte ${esc(n.entity.plural.toLowerCase())} com página própria, links rastreáveis e formulários de anúncios. Cada lead entra em "${esc(n.stages[0].name)}" com a cadência criada.</p></div>
-      <div class="row">${online ? `<button class="btn" id="cpSync">${ic("swap")}Buscar novos leads</button>` : ""}<button class="btn pri" id="cpNew">${ic("plus")}Nova campanha</button></div></div>
+      <div class="row">${m14Button()}${online ? `<button class="btn" id="cpSync">${ic("swap")}Buscar novos leads</button>` : ""}<button class="btn pri" id="cpNew">${ic("plus")}Nova campanha</button></div></div>
     ${online ? "" : `<div class="notice info" style="margin-bottom:16px"><b>Modo local.</b> A página de captura funciona e os leads entram no Kanban quando ela é preenchida neste mesmo navegador (bom para testar e para eventos com tablet). Para receber leads de qualquer celular, conecte o banco em Configurações (SQL completo em supabase/m14_plataforma_completo.sql).</div>`}
     <div class="metrics">
       <div class="metric"><div class="l">Campanhas ativas</div><div class="v">${list.filter(c => c.status === "ativa").length}</div><div class="s">${list.length} no total</div></div>
@@ -85,6 +87,24 @@ export function renderCampanhas(el, ctx) {
       </div>
     </div>`;
   $("#cpNew", el).onclick = () => campaignModal(null, ctx);
+  bindM14(el, n, {
+    title: "Campanhas",
+    analysis: "Compare os canais com dados e proponha um teste de baixo custo, com objetivo, público, mensagem, métrica e condição de pausa. Trate custo por lead como investimento informado dividido pelos leads. Se a amostra for insuficiente, diga o que medir antes de aumentar o orçamento.",
+    message: "Escreva uma mensagem curta de divulgação da campanha com um convite claro para responder. Use apenas a oferta do nicho. Não invente preço, desconto, prazo ou disponibilidade.",
+    metrics: () => ({
+      leadsNoMês: monthLeads,
+      canais: CHANNELS.flatMap(channel => {
+        const campaigns = list.filter(c => c.channel === channel);
+        if (!campaigns.length) return [];
+        const totals = campaigns.reduce((sum, c) => {
+          const s = campaignStats(c);
+          return { leads: sum.leads + s.leads, ganhos: sum.ganhos + s.won, investimento: sum.investimento + (Number(c.budget) || 0) };
+        }, { leads: 0, ganhos: 0, investimento: 0 });
+        return [{ canal: channel, campanhas: campaigns.length, leads: totals.leads, ganhos: totals.ganhos,
+          investimentoInformado: canView("financeiro") && totals.investimento ? totals.investimento : undefined }];
+      })
+    })
+  });
   const sb = $("#cpSync", el);
   if (sb) sb.onclick = async () => { sb.disabled = true; try { const baixou = await sync.pull(); toast(baixou ? "Atualizado." : "Falha ao baixar: " + (sync.lastError || "entre no banco para tentar novamente.")); } catch (e) { toast("Erro: " + (e.message || e)); } ctx.render(); };
   $$("[data-ced]", el).forEach(t => t.onclick = () => campaignModal(t.dataset.ced, ctx));

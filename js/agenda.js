@@ -6,6 +6,7 @@ import { esc, $, $$, fmtDate, toast, openModal, confirmBox, openExternal, ic, mo
 import { accountPicker, bindAccountPicker, resolveAccount, brl, num, sendWa, firstName, company } from "./ops-ui.js";
 import { WEEKDAYS, isoDay, toMin, fromMin, localDate, overlaps, freeSlots } from "./booking-core.js";
 import { b64url } from "./campaigns.js";
+import { bindM14, m14Button } from "./agent-m14.js";
 
 export const APPT_STATUS = {
   pendente: { label: "A confirmar", cls: "warn" }, confirmado: { label: "Confirmado", cls: "" }, em_andamento: { label: "Em andamento", cls: "" },
@@ -77,7 +78,7 @@ export function renderAtendimentos(el, ctx) {
   const hasHours = items("availability").some(r => r.active !== false);
   el.innerHTML = `
     <div class="page-head"><div><h1>Agenda de atendimentos</h1><p>Serviços, visitas e horários de ${esc(n.name)}. O cliente pode escolher um horário livre pelo link de agendamento.</p></div>
-      <div class="row"><button class="btn" id="agSvc">${ic("layers")}Serviços</button><button class="btn" id="agHours">${ic("clock")}Horários</button><button class="btn" id="agLink">${ic("globe")}Link de agendamento</button><button class="btn pri" id="agNew">${ic("plus")}Novo agendamento</button></div></div>
+      <div class="row">${m14Button()}<button class="btn" id="agSvc">${ic("layers")}Serviços</button><button class="btn" id="agHours">${ic("clock")}Horários</button><button class="btn" id="agLink">${ic("globe")}Link de agendamento</button><button class="btn pri" id="agNew">${ic("plus")}Novo agendamento</button></div></div>
     ${!svcs.length || !hasHours ? `<div class="notice" style="margin-bottom:16px">Para começar: ${!svcs.length ? `cadastre os <a href="#" data-go-svc>serviços</a>` : ""}${!svcs.length && !hasHours ? " e " : ""}${!hasHours ? `defina os <a href="#" data-go-hours>horários de atendimento</a>` : ""}. Depois é só criar o link de agendamento e divulgar.</div>` : ""}
     <div class="metrics">
       <div class="metric"><div class="l">Hoje</div><div class="v">${todayList.length}</div><div class="s">${todayList.length === 1 ? "atendimento" : "atendimentos"}</div></div>
@@ -94,6 +95,13 @@ export function renderAtendimentos(el, ctx) {
         return `<div class="wday ${k === today ? "today" : ""}"><div class="wday-h"><span>${dayLabel(d)}</span><button class="icon-btn sm" data-addday="${k}" aria-label="Agendar em ${dayLabel(d)}" title="Agendar neste dia">${ic("plus")}</button></div>
           ${l.length ? l.map(apCard).join("") : '<div class="wempty">Livre</div>'}</div>`; }).join("")}</div></div></section>`;
   $("#agNew", el).onclick = () => apptModal(null, {}, ctx);
+  bindM14(el, n, {
+    title: "Atendimentos",
+    analysis: "Resuma as prioridades da agenda, indicando o que confirmar, como reduzir faltas e quando organizar remarcações. Evite supor capacidade, horários ou pessoas.",
+    message: "Escreva um rascunho curto para confirmar ou remarcar atendimento, com campos editáveis entre colchetes para nome, data e horário.",
+    metrics: () => ({ hoje: todayList.length, aConfirmar: pending.length,
+      semanaExibida: Object.fromEntries(Object.keys(APPT_STATUS).map(status => [status, week.filter(a => a.status === status).length])) })
+  });
   $("#agSvc", el).onclick = () => servicesModal(ctx);
   $("#agHours", el).onclick = () => hoursModal(ctx);
   $("#agLink", el).onclick = () => linkModal(ctx);
