@@ -5,7 +5,7 @@ import { esc, $, $$, fmtDate, toast, openModal, confirmBox, ic, moneyShort, safe
 import { renderCalculadora, seedNicheProducts, printHtml } from "./revenda.js";
 import { accountPicker, bindAccountPicker, resolveAccount, brl, num, sendWa, firstName, company } from "./ops-ui.js";
 import { onTradeModal } from "./ontrade.js";
-import { canEdit } from "./permissoes.js";
+import { canEdit, canView } from "./permissoes.js";
 
 export const KINDS = { produto: "Produto", servico: "Serviço avulso", infoproduto: "Infoproduto", mensalidade: "Mensalidade", assinatura: "Assinatura" };
 export const ORDER_STATUS = { aberto: { label: "Aberto", cls: "warn" }, pago: { label: "Pago", cls: "ok" }, entregue: { label: "Entregue", cls: "ok" }, cancelado: { label: "Cancelado", cls: "" } };
@@ -43,9 +43,30 @@ function orderInPeriod(o, today) {
 const orderSearch = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
 export function nicheProducts(all) { const nid = state.activeNiche; return items("products").filter(p => (p.niche === nid || !p.niche) && (all || p.active !== false)); }
-export function nicheOrders() { const ids = new Set(state.accounts.filter(a => a.niche === state.activeNiche).map(a => a.id)); return items("orders").filter(o => ids.has(o.account_id)); }
+export function nicheOrders(nicheId = state.activeNiche) { const ids = new Set(state.accounts.filter(a => a.niche === nicheId).map(a => a.id)); return items("orders").filter(o => ids.has(o.account_id)); }
 export function orderTotal(o) { return Math.round((o.items || []).reduce((t, it) => t + num(it.qty) * num(it.unit_price), 0) * 100) / 100; }
 const shortId = id => String(id || "").replace(/-/g, "").slice(0, 6).toUpperCase();
+
+// A ficha cria um pedido e uma nota de auditoria. Só o pedido entra no indicador.
+// Lançamentos antigos da Rota registram a venda como atividade, com o canal Pedido.
+export function bambaCommercialOrders() {
+  const orders = canView("operacao") ? nicheOrders("bamba") : [];
+  const real = orders
+    .filter(o => o.status !== "cancelado" && o.on_trade?.tipo !== "bonificacao")
+    .map(o => ({ account_id: o.account_id, day: orderDay(o.created_at), title: "Pedido #" + shortId(o.id), source: "Pedidos" }));
+  const route = state.activities
+    .filter(a => a.niche === "bamba" && a.kind === "meeting" && a.channel === "Pedido")
+    .map(a => ({ account_id: a.account_id, day: orderDay(a.done_at || a.created_at), title: a.title, source: "Rota / histórico" }));
+  return [...real, ...route];
+}
+
+const localCalendar = new Intl.DateTimeFormat("sv-SE", { year: "numeric", month: "2-digit", day: "2-digit" });
+export function bambaOrdersInRange(rows, [from, to]) {
+  const start = localCalendar.format(from), end = localCalendar.format(to);
+  return rows.filter(o => o.day >= start && o.day < end).sort((a, b) => b.day.localeCompare(a.day));
+}
+
+export function bambaCalendarToday() { return new Date(orderDay(new Date()) + "T00:00:00"); }
 
 export function renderProdutos(el, ctx, ordersOnly = false) {
   const n = niche();

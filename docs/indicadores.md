@@ -20,8 +20,8 @@ Datas no fuso do aparelho. O período padrão é o mês corrente; a comparação
 | Indicador | Fórmula | Data de referência | Observação |
 |---|---|---|---|
 | Vendas fechadas (Bamba: pontos que viraram clientes) | Σ (quantidade × valor unitário) das contas que viraram cliente no período | `won_at` | Valor é a estimativa da ficha. Sem preço cadastrado, mostra só a contagem |
-| Pedidos no período (nichos de rota) | nº de registros "Pedido" da Rota de visitas | `done_at` | |
-| Meta do mês | realizado ÷ meta mensal | mês corrente | Só no período Mês. Bamba: meta de pedidos (premissa editável em Relatórios) |
+| Pedidos no período (nichos de rota) | Contagem dos registros de Pedido da Rota. Na Bamba, soma também os pedidos comerciais da ficha | Rota: `done_at` ou `created_at`. Ficha: `created_at` | Na Bamba, a contagem usa o fuso de São Paulo e exclui cancelados e pedidos só de bonificação. Só vê pedidos da ficha quem pode ver Operação |
+| Meta do mês | realizado ÷ meta mensal | mês corrente | Progresso no período Mês. Na Bamba, quem pode editar Relatórios também pode editar as metas pelo Início |
 | Pipeline aberto | Σ valor das oportunidades em aberto | hoje (foto) | Em aberto = antes de virar cliente (Bamba: fases 1 a 4; demais: 1 a 5) |
 | Previsão ponderada | Σ valor × probabilidade da fase | hoje (foto) | Estimativa, não garantia. Só aparece se as fases têm probabilidade |
 | Follow-ups vencidos | nº de tarefas abertas com data < hoje | `due_date` | As de hoje aparecem à parte |

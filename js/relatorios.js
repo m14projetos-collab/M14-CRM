@@ -8,6 +8,7 @@ import { getPeriod, periodRange, inR, periodBarHtml, bindPeriodBar } from "./das
 import { classify, carteiraCfg, customerStage, isOpenDeal, regionOf, STATUS_LABEL, lastPurchase } from "./carteira.js";
 import { daysInStage } from "./pipeline.js";
 import { goalsPanelHtml, bindGoalsPanel } from "./metas.js";
+import { bambaCommercialOrders, bambaOrdersInRange } from "./products.js";
 import { xlsxBlob, guardText } from "./xlsx.js";
 
 export const REP_TABS = [["visao", "Visão geral"], ["prospeccao", "Prospecção"], ["clientes", "Clientes"], ["vendas", "Vendas"], ["pipeline", "Pipeline"]];
@@ -87,7 +88,8 @@ function build(tab, n, r) {
   const created = accs.filter(a => inR(a.created_at, [r.from, r.to])).length;
   const won = accs.filter(a => inR(a.won_at, [r.from, r.to])).length, lostP = accs.filter(a => a.stage === 0 && inR(a.lost_at, [r.from, r.to])).length;
   const ids = new Set(accs.map(a => a.id));
-  const orders = n.route ? state.activities.filter(x => ids.has(x.account_id) && isOrder(x) && inR(x.done_at || x.created_at, [r.from, r.to])).length : null;
+  const orders = n.id === "bamba" ? bambaOrdersInRange(bambaCommercialOrders(), [r.from, r.to]).length
+    : n.route ? state.activities.filter(x => ids.has(x.account_id) && isOrder(x) && inR(x.done_at || x.created_at, [r.from, r.to])).length : null;
   return { cols, rows, chartsCustom: "funnel", fixedBars: [[accs.map(a => ({ regiao: regionOf(a, n) || "Sem região" })), "regiao", n.route ? "Por bairro" : "Por região"], [accs.map(a => ({ segmento: a.segment || "Não informado" })), "segmento", "Por segmento"], [accs.filter(a => a.stage === 0).map(a => ({ motivo: a.lost_reason || "Sem motivo" })), "motivo", "Motivos de perda (todos)"]],
     kpis: () => [["Novos leads no período", created], n.route ? ["Pedidos no período", orders] : ["Vendas no período", won], ["Conversão no período", won + lostP ? pct(won / (won + lostP)) : "–"], ["Previsão ponderada (hoje)", money(rows.reduce((t, x) => t + x.ponderado, 0))]],
     note: "Funil = retrato de hoje. Indicadores com \"no período\" usam o período escolhido." };
@@ -133,7 +135,7 @@ function tableHtml(def, rows) {
 }
 
 export function renderRelatorios(el, ctx) {
-  const n = ctx.niche(); const tab = tabNow(); const per = getPeriod(); const r = periodRange(per);
+  const n = ctx.niche(); const tab = tabNow(); const per = getPeriod(); const r = periodRange(per, n);
   const def = build(tab, n, r); const rows = applyDrill(def.rows);
   const all = nicheAccounts(n.id);
   const regions = [...new Set(all.map(a => regionOf(a, n)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
@@ -142,7 +144,7 @@ export function renderRelatorios(el, ctx) {
   el.innerHTML = `<div class="page-head"><div><h1>Relatórios</h1><p>${esc(n.name)} · dados que o seu login pode ver neste aparelho ou no banco.</p></div>
       <div class="row"><button class="btn pri" id="repExport">${ic("download")}Exportar ou compartilhar</button></div></div>
     <div class="tabsbar" role="tablist" aria-label="Relatórios">${REP_TABS.map(([k, l]) => `<button role="tab" id="rtab-${k}" aria-selected="${tab === k}" class="${tab === k ? "on" : ""}" data-rt="${k}">${l}</button>`).join("")}</div>
-    ${periodBarHtml(per)}
+    ${periodBarHtml(per, "", r)}
     <div class="toolbar">${regions.length ? `<select class="input" id="repReg" aria-label="Região"><option value="">Todas as regiões</option>${regions.map(x => `<option ${rep.region === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>` : ""}
       <select class="input" id="repSeg" aria-label="Segmento"><option value="">Todos os segmentos</option>${segs.map(x => `<option ${rep.segment === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
       ${rep.drill ? `<span class="chip prospect" id="repDrill">Filtro do gráfico: ${esc(rep.drill.v)} <button class="icon-btn" id="repDrillX" aria-label="Tirar filtro do gráfico">${ic("x")}</button></span>` : ""}

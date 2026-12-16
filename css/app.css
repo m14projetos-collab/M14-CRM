@@ -538,6 +538,8 @@ button.kpi:hover { border-color: var(--line-strong); transform: translateY(-1px)
 .kpi .s { font-size: 12px; color: var(--faint); }
 .kpi .s b { color: var(--ink-2); font-weight: 600; }
 .kpi.lead { grid-column: span 2; }
+.kpis .goal-kpi > .kpi.lead { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.goal-kpi > button.btn { align-self: flex-start; margin-top: 6px; }
 .kpi .bar { height: 6px; border-radius: 3px; background: var(--sunken); overflow: hidden; margin: 6px 0 2px; }
 .kpi .bar i { display: block; height: 100%; background: var(--brand); border-radius: 3px; transition: width .4s var(--ease); }
 .kpi.na .v { color: var(--faint); font-size: 18px; padding: 5px 0; }
