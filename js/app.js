@@ -38,6 +38,8 @@ import { cnpjBatchModal, cnpjStatusOf } from "./cnpj_lote.js";
 import { semCompraModal } from "./clientes_sem_compra.js";
 import { renderAmbulante } from "./ambulante.js";
 import { renderEventos } from "./eventos.js";
+import { renderVendas } from "./vendas.js";
+import { condicoesHtml } from "./condicoes.js";
 
 let view = "hoje";
 let agTick = null, lastAgNiche = "";
@@ -49,7 +51,7 @@ const PAGE = 50;
 const ctx = { render, accountById, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate, niche: () => niche(), logContact: a => logContactModal(a), scheduleReturn: a => returnModal(a) };
 
 // ---------------------------------------------------------------- tema, rótulos e navegação
-const VIEW_LABEL = { hoje: "Início", agentes: "Agentes", contas: "Carteira", pipeline: "Pipeline", rota: "Rota de visitas", ambulante: "Desafio Ambulante", eventos: "Eventos", os: "Ordens de serviço", ferramentas: "Ferramentas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
+const VIEW_LABEL = { hoje: "Início", agentes: "Agentes", contas: "Carteira", pipeline: "Pipeline", rota: "Rota de visitas", ambulante: "Desafio Ambulante", eventos: "Eventos", vendas: "Vendas e bonificação", os: "Ordens de serviço", ferramentas: "Ferramentas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
 
 function applyNiche() {
   const n = niche();
@@ -140,6 +142,7 @@ function render() {
   else if (view === "rota" && n.route) renderRota(el, ctx);
   else if (view === "ambulante" && n.challenge) renderAmbulante(el, ctx);
   else if (view === "eventos" && n.eventPolicy) renderEventos(el, ctx);
+  else if (view === "vendas" && n.route) renderVendas(el, ctx);
   else if (view === "os" && n.workOrders) renderOS(el, ctx);
   else if (view === "ferramentas" && (n.tools || []).length) renderFerramentas(el, ctx);
   else (views[view] || renderHoje)(el, n);
@@ -150,6 +153,7 @@ function render() {
   $$('[data-view="alunos"],[data-view="presenca"]').forEach(b => b.classList.toggle("hidden", !n.students));
   $$('[data-view="rota"]').forEach(b => b.classList.toggle("hidden", !n.route));
   $$('[data-view="ambulante"]').forEach(b => b.classList.toggle("hidden", !n.challenge));
+  $$('[data-view="vendas"]').forEach(b => b.classList.toggle("hidden", !n.route));
   $$('[data-view="eventos"]').forEach(b => b.classList.toggle("hidden", !n.eventPolicy));
   $$('[data-view="os"]').forEach(b => b.classList.toggle("hidden", !n.workOrders));
   $$('[data-view="ferramentas"]').forEach(b => { b.classList.toggle("hidden", !(n.tools || []).length); const s = b.querySelector("span"); if (s) s.textContent = (n.tools || [])[0] === "honorarios" ? "Honorários" : "CMV e fichas"; });
@@ -508,6 +512,7 @@ function openAccount(id, prefill) {
       ${inp("phone", "Telefone ou WhatsApp", "tel")}</div>
     <div class="grid g3" style="margin-top:12px">${inp("email", "E-mail", "email")}${inp("website", "Site")}${inp("instagram", "Instagram")}</div>
     ${n.pf ? "" : partnersHtml(a)}
+    ${condicoesHtml(a, n)}
     ${sec("Negócio")}
     <div class="grid g3">
       ${inp("qty", n.value.qtyLabel, "number", 'min="0" step="any"')}${inp("unit_value", n.value.unitLabel, "number", 'min="0" step="any"')}
@@ -949,7 +954,7 @@ function init() {
   });
   kv.install(); kv.onApplied = () => { try { render(); } catch (e) { /* ignore */ } };
   setSync("local");
-  const VIEWS = ["hoje", "agentes", "contas", "pipeline", "rota", "ambulante", "eventos", "os", "ferramentas", "agenda", "prospeccao", "captar", "ligacoes", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
+  const VIEWS = ["hoje", "agentes", "contas", "pipeline", "rota", "ambulante", "eventos", "vendas", "os", "ferramentas", "agenda", "prospeccao", "captar", "ligacoes", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
   // Link direto para um nicho: ?nicho=bamba (pode vir com #rota). Só troca para nichos que existem.
   const qn = new URLSearchParams(location.search).get("nicho");
   if (qn && getNiche(qn) && state.activeNiche !== qn) { state.activeNiche = qn; saveNow(); }

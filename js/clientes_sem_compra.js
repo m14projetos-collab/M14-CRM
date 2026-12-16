@@ -13,6 +13,7 @@ import { loadPool } from "./leads.js";
 import { lookupCnpj } from "./prospect.js";
 import { checkMatch } from "./leads.js";
 import { ROUTE_CH } from "./route.js";
+import { addEntry } from "./vendas.js";
 import { cnpjBatchModal } from "./cnpj_lote.js";
 
 export const IMPORT_KEY = "m14_import_clientes_sem_compra";
@@ -79,6 +80,64 @@ export function applyImport(plan, n, listDate) {
     const dup = state.activities.some(x => x.account_id === a.id && x.channel === ROUTE_CH.order && String(x.created_at).slice(0, 10) === p.date && /importado/i.test(x.title));
     if (!dup) addActivity({ account_id: a.id, niche: n.id, kind: "meeting", channel: ROUTE_CH.order, title: `Pedido importado: ${brl(p.value)}`, notes: "Histórico da lista de clientes sem compra.", created_at: when, done_at: when });
     ensureTask(a.id, "Reativar: contatar cliente sem compra", 0, "WhatsApp");
+    out.push(a);
+  });
+  return out;
+}
+
+
+// ---------------------------------------------------------------- lista de volume (Omie): "NOME: N latas", em blocos "venda faturada" e "só bonificação"
+export const OMIE_SRC = "dashboard do Omie informado por Michel (período editável)";
+const CORP = new Set(["ltda", "me", "eireli", "epp", "sa", "s", "a"]);
+const coreKey = s => norm(s).split(" ").filter(w => !CORP.has(w)).join(" ");
+const decode = s => String(s || "").replace(/&amp;/g, "&");
+/** Lê blocos "Com venda faturada" e "Só bonificação" com linhas "NOME: 36 latas". */
+export function parseVolumeList(text) {
+  const rows = [], bad = []; let kind = "";
+  decode(text).split(/\r?\n/).forEach(line => {
+    const s = line.replace(/^\s*[-•*]\s*/, "").trim(); if (!s) return;
+    if (!/\d/.test(s) || !/latas?/i.test(s)) { if (/faturad/i.test(s)) kind = "faturada"; else if (/bonifica/i.test(s)) kind = "bonificacao"; else if (/^\d+\s+clientes|^fonte|^ent[aã]o|^tudo/i.test(s) || s.length > 70) return; else bad.push(s); return; }
+    const m = /^(.+?)\s*[:\-]?\s*(\d[\d.]*)\s*latas?\b/i.exec(s);
+    if (!m || !kind) { bad.push(s); return; }
+    rows.push({ name: m[1].replace(/[:\s]+$/, "").trim(), latas: Number(m[2].replace(/\./g, "")), kind });
+  });
+  return { rows, bad };
+}
+/** Bate cada nome com a base: igual (sem LTDA/ME) = existe; contido = parecido (você decide); senão novo. Mostra antes/depois e conflitos. */
+export function planVolume(rows, n) {
+  const accs = nicheAccounts(n.id);
+  return rows.map(r => {
+    const k = coreKey(r.name), tk = tokens(r.name);
+    let a = accs.find(x => coreKey(x.name) === k), status = a ? "existe" : "novo";
+    if (!a && tk.length) { const al = accs.filter(x => { const at = tokens(x.name); return at.length && (tk.every(w => at.includes(w)) || at.every(w => tk.includes(w))); }); if (al.length === 1) { a = al[0]; status = "parecido"; } else if (al.length > 1) status = "ambiguo"; }
+    const c = (a && a.custom) || {}, before = a ? (c.ultimo_pedido ? `última compra ${fmtDate(c.ultimo_pedido)}${c.valor_ultimo_pedido ? ", " + brl(c.valor_ultimo_pedido) : ""}` : (a.stage >= 5 ? "cliente, sem data de compra" : "fase " + a.stage)) : "";
+    let after = "", conflito = "";
+    if (r.kind === "faturada") after = `${r.latas} latas faturadas` + (a && a.stage < 5 ? "; fase passa a 1º pedido" : a ? "" : "; novo cliente (1º pedido)");
+    else { after = `${r.latas} latas só em bonificação` + (a ? "" : "; nova conta em Degustação"); if (a && (c.valor_ultimo_pedido || c.ultimo_pedido)) conflito = "A lista sem compra registra uma compra" + (c.valor_ultimo_pedido ? " de " + brl(c.valor_ultimo_pedido) : "") + ", mas o Omie mostra só bonificação no período. Nada foi sobrescrito: confirme se foi venda ou bonificação."; }
+    return Object.assign({}, r, { status, account: a || null, before, after, conflito, skip: status === "parecido" || status === "ambiguo" });
+  });
+}
+/** Guarda total de latas por tipo, fonte e período; nunca troca última compra/valor existentes. Bonificação NÃO vira compra. */
+export function applyVolume(plan, n, periodo, pIni, pFim) {
+  const out = [], per = periodo || "";
+  plan.forEach(p => {
+    if (p.skip) return;
+    const faturada = p.kind === "faturada"; let a = p.account;
+    const mk = c => Object.assign(c, { fonte_vendas: OMIE_SRC, periodo_vendas: per, vendas_em: todayIso() }, faturada ? { latas_faturadas: p.latas } : { latas_bonificadas: p.latas });
+    if (!a) {
+      a = upsertAccount({ niche: n.id, name: p.name, stage: faturada ? 5 : 3, segment: "", city: "Rio de Janeiro", uf: "RJ", source: "Importado: vendas do Omie (informado pelo representante)",
+        notes: faturada ? `${p.latas} latas com venda faturada no período ${per}. Data da compra, telefone, endereço, CNPJ e contato a confirmar.` : `${p.latas} latas só com bonificação no período ${per} (sem venda faturada). Telefone, endereço, CNPJ e contato a confirmar.`,
+        custom: mk({ importado_em: todayIso(), praca_confirmar: true, a_confirmar: ["praça (RJ ou SP)", "telefone", "endereço", "CNPJ", "contato"] }) });
+    } else {
+      const c = mk(Object.assign({}, a.custom || {}));
+      if (p.conflito) { c.conflito_venda = p.conflito; c.a_confirmar = [...new Set([...(c.a_confirmar || []), "venda x bonificação"])]; }
+      const patch = { id: a.id, custom: c };
+      if (faturada && a.stage < 5) patch.stage = 5;
+      upsertAccount(patch);
+    }
+    addEntry(n.id, { account_id: a.id, name: a.name, kind: faturada ? "venda" : "bonificacao", latas: p.latas, periodo: per, pIni: pIni || "", pFim: pFim || "", fonte: OMIE_SRC, dedupe: `omie:${a.id}:${p.kind}:${pIni}:${pFim}`, nota: faturada ? "" : "Bonificação, não conta como compra." });
+    const title = `Omie: ${p.latas} latas ${faturada ? "faturadas" : "só bonificação"}`;
+    if (!state.activities.some(x => x.account_id === a.id && x.title === title)) addActivity({ account_id: a.id, niche: n.id, kind: "note", channel: "Omie", title, notes: `Período ${per}. ${faturada ? "Venda faturada." : "Bonificação, não conta como compra."}` });
     out.push(a);
   });
   return out;
@@ -201,11 +260,33 @@ export function semCompraModal(n, ctx) {
       <div class="row"><div class="grow small muted" id="scMsg"></div><button class="btn pri" id="scPrev">Conferir lista</button></div>
       ${pendingEnrich(n).length ? `<div class="notice">${pendingEnrich(n).length} cliente(s) importado(s) ainda com dados a confirmar. <button class="btn sm" id="scGo">Completar dados agora</button></div>` : ""}</div>`;
     $("#scPrev", body).onclick = () => {
-      const { rows, bad } = parseList($("#scTxt", body).value);
+      const txt = $("#scTxt", body).value;
+      if (/latas?\b/i.test(txt) && !/\d{1,2}\/\d{1,2}/.test(txt)) { const v = parseVolumeList(txt); if (!v.rows.length) { $("#scMsg", body).textContent = "Nenhuma linha reconhecida."; return; } plan = planVolume(v.rows, n); stepVolume(v.bad); return; }
+      const { rows, bad } = parseList(txt);
       if (!rows.length) { $("#scMsg", body).textContent = "Nenhuma linha reconhecida."; return; }
       plan = planImport(rows, n); plan.forEach(p => { p.skip = p.status === "parecido"; }); stepPreview(bad);
     };
     const go = $("#scGo", body); if (go) go.onclick = () => stepEnrich(pendingEnrich(n));
+  };
+  const stepVolume = bad => {
+    const cnt = k => plan.filter(p => p.status === k).length, fat = plan.filter(p => p.kind === "faturada"), bon = plan.filter(p => p.kind !== "faturada");
+    const sum = l => l.reduce((t, p) => t + p.latas, 0), conf = plan.filter(p => p.conflito).length;
+    body.innerHTML = `<div class="stack">${bad && bad.length ? `<div class="notice warn">${bad.length} linha(s) não reconhecida(s): ${esc(bad.slice(0, 3).join(" | "))}</div>` : ""}
+      <div class="notice" id="vSum"><b>${plan.length} clientes</b>: ${cnt("existe")} já existiam, ${cnt("novo")} novos, ${cnt("parecido") + cnt("ambiguo")} parecidos/ambíguos (desmarcados, você decide). Faturada: ${fat.length} clientes, ${sum(fat)} latas. Só bonificação: ${bon.length} clientes, ${sum(bon)} latas.${conf ? ` <b>${conf} com conflito</b> com a lista sem compra.` : ""}</div>
+      <div class="grid-2"><label class="fld"><span>Período das vendas (início)</span><input class="input" type="date" id="vIni" value="2026-07-01"></label><label class="fld"><span>Fim</span><input class="input" type="date" id="vFim" value="2026-12-15"></label></div>
+      <div class="hint">Bonificação não conta como compra. Praça: o texto cita SP e RJ; as contas novas entram como Rio de Janeiro e ficam com a praça a confirmar. Nada existente é sobrescrito.</div>
+      <div class="tbl-wrap"><table class="tbl" id="vTbl"><thead><tr><th></th><th>Cliente</th><th>Tipo</th><th class="r">Latas</th><th>Situação</th><th>Antes → Depois</th></tr></thead><tbody>
+      ${plan.map((p, i) => `<tr><td><input type="checkbox" data-vk="${i}" ${p.skip ? "" : "checked"} aria-label="Importar ${esc(p.name)}"></td><td>${esc(p.name)}${p.account && p.status !== "existe" ? `<div class="small faint">parecido com ${esc(p.account.name)}</div>` : ""}</td><td>${p.kind === "faturada" ? "Faturada" : "Só bonificação"}</td><td class="r num">${p.latas}</td><td><span class="tag ${p.status === "novo" ? "ok" : p.status === "existe" ? "" : "warn"}">${p.status === "novo" ? "Novo" : p.status === "existe" ? "Já existe" : "Parecido"}</span></td><td class="small">${p.before ? esc(p.before) + " → " : ""}${esc(p.after)}${p.conflito ? `<div class="notice warn" style="margin-top:4px">${esc(p.conflito)}</div>` : ""}</td></tr>`).join("")}</tbody></table></div>
+      <div class="row"><button class="btn ghost" id="vBack">Voltar</button><div class="grow"></div><button class="btn pri" id="vDo">Importar selecionados</button></div></div>`;
+    body.querySelectorAll("[data-vk]").forEach(c => c.onchange = () => { plan[Number(c.dataset.vk)].skip = !c.checked; });
+    $("#vBack", body).onclick = stepPaste;
+    $("#vDo", body).onclick = () => {
+      const per = fmtDate($("#vIni", body).value) + " a " + fmtDate($("#vFim", body).value);
+      const made = applyVolume(plan, n, per, $("#vIni", body).value, $("#vFim", body).value);
+      try { localStorage.removeItem(IMPORT_KEY); } catch (e) { /* ignore */ }
+      toast(made.length + " cliente(s) atualizados/importados."); ctx.render();
+      stepEnrich(made.filter(a => ((a.custom || {}).a_confirmar || []).length));
+    };
   };
   const stepPreview = bad => {
     body.innerHTML = `<div class="stack">${bad && bad.length ? `<div class="notice warn">${bad.length} linha(s) não reconhecida(s): ${esc(bad.slice(0, 3).join(" | "))}</div>` : ""}
