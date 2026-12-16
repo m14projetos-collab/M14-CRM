@@ -68,7 +68,13 @@ export const kv = {
         let r;
         if (local == null) r = await cl.from("m14_kv").delete().eq("key", k);
         else r = await cl.from("m14_kv").upsert({ key: k, value: toRemote(local) }, { onConflict: "org_id,key" }).select("updated_at").maybeSingle();
-        if (r.error) { if (missing(r.error)) { this.available = false; return sent; } this.lastError = r.error.message; return sent; }
+        if (r.error) {
+          if (missing(r.error)) { this.available = false; return sent; }
+          if (r.error.code === "42501" || /row-level security/i.test(r.error.message || "")) {   // sem permissão nesta área: não insiste (fica só neste navegador)
+            const cur = readMeta(); cur[k] = { ts: null, dirty: false, denied: true }; writeMeta(cur); continue;
+          }
+          this.lastError = r.error.message; return sent;
+        }
         const cur = readMeta();
         if (local == null) delete cur[k]; else cur[k] = { ts: r.data && r.data.updated_at || null, dirty: false, hash: isRoute ? snap : undefined };
         writeMeta(cur); sent++; this.lastSync = Date.now(); this.lastError = "";
@@ -108,7 +114,7 @@ export const kv = {
     let enviou = 0;
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (isSyncKey(k) && !seen.has(k) && !(m[k] && m[k].dirty && m[k].del)) { m[k] = Object.assign({ ts: null }, m[k], { dirty: true, del: false }); enviou++; }
+      if (isSyncKey(k) && !seen.has(k) && !(m[k] && (m[k].denied || (m[k].dirty && m[k].del)))) { m[k] = Object.assign({ ts: null }, m[k], { dirty: true, del: false }); enviou++; }
     }
     if (!seen.has(ROUTE_KEY) && routeSnapshot() !== JSON.stringify({ routePlans: {}, routeGoals: {}, routeMode: "walking" })) { m[ROUTE_KEY] = Object.assign({ ts: null }, m[ROUTE_KEY], { dirty: true, del: false }); enviou++; }
     writeMeta(m);

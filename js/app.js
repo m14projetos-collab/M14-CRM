@@ -32,6 +32,7 @@ import { startAutomations, openBell, updateBell, autoPanelHtml, bindAutoPanel } 
 import { renderAgentes, startAgents, updateAgentBadge } from "./agentes.js";
 import { renderAgendaCal } from "./agenda_cal.js";
 import { kv } from "./kvsync.js";
+import { viewAllowed, viewArea, level, cargoLabel } from "./permissoes.js";
 import { emailHref, emailProvider, setEmailProvider, EMAIL_PROVIDERS, mapsHref, wazeHref, siteHref } from "./contato.js";
 import { cnpjBatchModal, cnpjStatusOf } from "./cnpj_lote.js";
 
@@ -147,7 +148,7 @@ function render() {
   $$('[data-view="ferramentas"]').forEach(b => { b.classList.toggle("hidden", !(n.tools || []).length); const s = b.querySelector("span"); if (s) s.textContent = (n.tools || [])[0] === "honorarios" ? "Honorários" : "CMV e fichas"; });
   $$(".nav-campo").forEach(g => g.classList.toggle("hidden", !n.route));
   $$('[data-view="captar"]').forEach(b => b.classList.toggle("hidden", !!n.pf));
-  applyRole();
+  applyRole(); applyPerms();
   const pend = nicheAppointments().filter(x => x.status === "pendente").length; const ba = $("#badgeAtend"); if (ba) { ba.textContent = pend; ba.classList.toggle("hidden", !pend); }
   const rq = reguaQueue().length; const bc = $("#badgeCob"); bc.textContent = rq; bc.classList.toggle("hidden", !rq);
 }
@@ -158,6 +159,19 @@ function applyRole() {
   document.body.classList.toggle("role-professor", prof);
   if (prof) $$(".nav").forEach(b => b.classList.toggle("hidden", !["presenca", "config"].includes(b.dataset.view)));
   if (prof && !["presenca", "config"].includes(view)) { view = "presenca"; setTimeout(render, 0); }
+}
+
+/** Permissões por pessoa (migração 11): esconde o que a pessoa não pode abrir e avisa quando a área é só leitura. O banco recusa de qualquer jeito. */
+function applyPerms() {
+  const on = !!(sync.user && sync.role && sync.role !== "professor");
+  $$(".nav").forEach(b => b.classList.toggle("perm-hidden", on && !viewAllowed(b.dataset.view)));
+  if (!on) return;
+  if (!viewAllowed(view)) { view = "hoje"; toast("Seu acesso não inclui esta área. Fale com o dono da empresa."); setTimeout(render, 0); return; }
+  const a = viewArea(view), el = $("#view");
+  if (a && el && level(a) === "view" && !$("#roBanner", el)) {
+    el.insertAdjacentHTML("afterbegin", `<div class="notice" id="roBanner" role="status">Você tem acesso somente de leitura nesta área. Alterações são recusadas pelo banco.</div>`);
+    $$(".btn.pri", el).forEach(b => { b.disabled = true; b.title = "Somente leitura"; });
+  }
 }
 
 /** Cabeçalho padrão das telas. */
@@ -763,7 +777,7 @@ function atobSafe(s) { try { return atob(String(s || "").replace(/-/g, "+").repl
 function renderAuthBox(box) {
   if (!sync.configured()) { box.innerHTML = '<div class="hint">Salve a URL e a chave para habilitar o login.</div>'; return; }
   if (sync.user) {
-    box.innerHTML = `<div class="notice ok">Conectado como <b>${esc(sync.user.email)}</b>.</div><div class="small muted" id="kvStatus" style="margin-top:6px">${esc(kv.statusText())}</div><div class="row" style="margin-top:8px"><button class="btn" id="sbPush">${ic("upload")}Enviar dados deste navegador</button><button class="btn" id="sbPull">${ic("download")}Baixar do banco</button><button class="btn ghost" id="sbOut">Sair</button></div>`;
+    box.innerHTML = `<div class="notice ok">Conectado como <b>${esc(sync.user.email)}</b>.${sync.matricula ? ` Matrícula <b>${esc(sync.matricula)}</b>${sync.cargo ? " · " + esc(cargoLabel(sync.cargo)) : ""}.` : ""}</div><div class="small muted" id="kvStatus" style="margin-top:6px">${esc(kv.statusText())}</div><div class="row" style="margin-top:8px"><button class="btn" id="sbPush">${ic("upload")}Enviar dados deste navegador</button><button class="btn" id="sbPull">${ic("download")}Baixar do banco</button><button class="btn ghost" id="sbOut">Sair</button></div>`;
     $("#sbOut", box).onclick = async () => { await sync.signOut(); render(); };
     $("#sbPull", box).onclick = async () => { await sync.pull(); render(); toast("Dados baixados."); };
     $("#sbPush", box).onclick = async () => { try { await sync.pushAll(); await kv.pushAllKeys(); toast("Dados enviados ao banco." + (kv.available === false ? " Leads, metas e agentes aguardam a migração 10." : "")); render(); } catch (e) { toast("Falhou: " + (e.message || e)); } };

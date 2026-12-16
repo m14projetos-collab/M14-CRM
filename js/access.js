@@ -1,8 +1,9 @@
 // M14 CRM — Acessos: login da equipe por papel (convites) e cadastro de empresas pelo Hub do Michel.
 // Tudo passa por funções do banco com RLS (migração 08). Nenhuma chave secreta no navegador.
-import { sync, state } from "./store.js";
+import { sync, state, getNiche } from "./store.js";
 import { esc, $, $$, toast, openModal, confirmBox, ic, fmtDate } from "./ui.js";
 import { NICHES } from "./niches.js";
+import { AREAS, LEVELS, CARGOS, cargosOf, cargoLabel, defaultPerms, areasOf } from "./permissoes.js";
 import { HEX, brandTokens, readLogo } from "./theme.js";
 
 export const ROLES = {
@@ -42,6 +43,41 @@ function errMsg(e) {
   return m;
 }
 
+
+// ------------------------------------------------------------------ matriz de permissões (cargo + área x nível)
+function matrixHtml(perms, nicheObj) {
+  const areas = areasOf(nicheObj);
+  return `<div class="tbl-wrap"><table class="tbl" id="pmTable"><thead><tr><th>Área</th>${Object.entries(LEVELS).map(([k, l]) => `<th class="c">${l}</th>`).join("")}</tr></thead><tbody>
+    ${areas.map(a => `<tr><td><b>${esc(AREAS[a].label)}</b><div class="small faint">${esc(AREAS[a].desc)}</div></td>${Object.keys(LEVELS).map(k => `<td class="c"><input type="radio" name="pm_${a}" value="${k}" ${((perms || {})[a] || "none") === k ? "checked" : ""} aria-label="${esc(AREAS[a].label)}: ${esc(LEVELS[k])}"></td>`).join("")}</tr>`).join("")}</tbody></table></div>
+    <div class="small faint" style="margin-top:6px">O banco aplica estas regras: quem não tem acesso não recebe os dados, mesmo que tente abrir por outro caminho. Dono e administrador sempre veem tudo.</div>`;
+}
+function readMatrix(m, nicheObj) {
+  const out = {};
+  Object.keys(AREAS).forEach(a => { out[a] = "none"; });
+  areasOf(nicheObj).forEach(a => { const r = m.querySelector(`input[name="pm_${a}"]:checked`); out[a] = r ? r.value : "none"; });
+  return out;
+}
+function setMatrix(m, perms) { Object.keys(AREAS).forEach(a => { const r = m.querySelector(`input[name="pm_${a}"][value="${(perms || {})[a] || "none"}"]`); if (r) r.checked = true; }); }
+function cargoSelect(id, nicheId, cur) {
+  return `<select class="input" id="${id}"><option value="">Sem cargo definido</option>${cargosOf(nicheId).map(([k, l]) => `<option value="${k}" ${cur === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+}
+
+/** Modal de acesso de uma pessoa: cargo + o que ela pode ver e alterar. */
+export function accessModal(ctx, mem) {
+  const n = getNiche(state.activeNiche);
+  const cur = mem.perms || defaultPerms(mem.cargo);
+  const m = openModal({ title: "Acesso de " + (mem.email || "pessoa") + (mem.matricula ? " · matrícula " + mem.matricula : ""), body: `<div class="stack">
+    <div class="field"><label class="f" for="acCargo">Cargo</label>${cargoSelect("acCargo", state.activeNiche, mem.cargo)}
+      <div class="small faint">Escolher o cargo preenche as permissões sugeridas abaixo. Você pode ajustar cada área.</div></div>
+    ${matrixHtml(cur, n)}</div>`,
+    footer: `<button class="btn pri" id="acSave">Salvar acesso</button>` });
+  $("#acCargo", m).onchange = e => { if (e.target.value) setMatrix(m, defaultPerms(e.target.value)); };
+  $("#acSave", m).onclick = async () => {
+    try { await sync.setMemberAccess(mem.user_id, $("#acCargo", m).value, readMatrix(m, n)); toast("Acesso salvo."); cache = null; m.close(); ctx.render(); }
+    catch (e) { toast(errMsg(e)); }
+  };
+}
+
 // ------------------------------------------------------------------ Equipe › Acessos ao sistema
 let cache = null, loading = false, lastErr = "";
 export function resetAccess() { cache = null; lastErr = ""; }
@@ -69,16 +105,19 @@ export function renderAccess(box, ctx, staff) {
   box.innerHTML = `
     ${lastErr ? `<div class="notice bad" style="margin:12px">${esc(lastErr)}</div>` : ""}
     ${loading && !cache ? `<div class="panel-b small muted">Carregando acessos…</div>` : `
-    <div class="tbl-wrap"><table class="tbl" id="acTable"><thead><tr><th>Pessoa</th><th>Papel</th><th>Último acesso</th><th></th></tr></thead><tbody>
+    <div class="tbl-wrap"><table class="tbl" id="acTable"><thead><tr><th>Pessoa</th><th>Matrícula</th><th>Papel</th><th>Cargo e acesso</th><th>Último acesso</th><th></th></tr></thead><tbody>
       ${c.members.map(m => { const self = m.user_id === sync.user.id, own = m.role === "owner";
         return `<tr><td>${esc(m.email || "—")}${self ? ' <span class="tag">você</span>' : ""}</td>
+        <td class="nowrap"><b>${esc(m.matricula || "—")}</b></td>
         <td>${own || self ? esc(ROLES[m.role] || m.role) : `<select class="input role-sel" data-mrole="${esc(m.user_id)}" aria-label="Papel de ${esc(m.email)}">${["admin", "member", "professor"].map(r => `<option value="${r}" ${m.role === r ? "selected" : ""} ${r === "admin" && sync.role !== "owner" ? "disabled" : ""}>${ROLES[r]}</option>`).join("")}</select>`}</td>
+        <td class="small">${m.role === "owner" || m.role === "admin" ? '<span class="faint">acesso total</span>' : `${esc(cargoLabel(m.cargo) || "sem cargo")}${m.perms ? "" : ' <span class="faint">(sem restrição)</span>'}`}</td>
         <td>${m.last_sign_in_at ? esc(fmtDate(String(m.last_sign_in_at).slice(0, 10))) : '<span class="faint">nunca</span>'}</td>
-        <td class="r">${own || self ? "" : `<button class="btn sm ghost" data-mdel="${esc(m.user_id)}" data-memail="${esc(m.email || "")}">Remover acesso</button>`}</td></tr>`; }).join("")}
+        <td class="r nowrap">${!own && !self && m.role !== "professor" && !(m.role === "admin" && sync.role !== "owner") ? `<button class="btn sm" data-macc="${esc(m.user_id)}">Acesso</button> ` : ""}${own || self ? "" : `<button class="btn sm ghost" data-mdel="${esc(m.user_id)}" data-memail="${esc(m.email || "")}">Remover acesso</button>`}</td></tr>`; }).join("")}
       ${c.invites.map(i => `<tr class="dim"><td>${esc(i.email)} <span class="tag">convite pendente</span>${i.staff_id && staffName(i.staff_id) ? `<div class="small faint">ficha: ${esc(staffName(i.staff_id))}</div>` : ""}</td>
-        <td>${esc(ROLES[i.role] || i.role)}</td><td class="small faint">vence ${esc(fmtDate(String(i.expires_at).slice(0, 10)))}</td>
+        <td></td><td>${esc(ROLES[i.role] || i.role)}</td><td class="small">${esc(cargoLabel(i.cargo))}</td><td class="small faint">vence ${esc(fmtDate(String(i.expires_at).slice(0, 10)))}</td>
         <td class="r nowrap"><button class="btn sm ghost" data-ishare="${esc(i.id)}">Reenviar mensagem</button><button class="btn sm ghost" data-idel="${esc(i.id)}">Cancelar</button></td></tr>`).join("")}
     </tbody></table></div>`}`;
+  $$("[data-macc]", box).forEach(b => b.onclick = () => { const mem = c.members.find(x => x.user_id === b.dataset.macc); if (mem) accessModal(ctx, mem); });
   $$("[data-mrole]", box).forEach(s => s.onchange = async () => {
     try { await sync.setMemberRole(s.dataset.mrole, s.value); toast("Papel alterado."); cache = null; ctx.render(); }
     catch (e) { toast(errMsg(e)); cache = null; ctx.render(); }
@@ -104,15 +143,22 @@ export function inviteModal(ctx, staff, prefill) {
   const m = openModal({ title: "Convidar pessoa", body: `<div class="stack">
     <div class="field"><label class="f" for="ivEmail">E-mail da pessoa</label><input class="input" id="ivEmail" type="email" value="${esc(p.email || "")}" autocomplete="off"></div>
     <div class="field"><label class="f" for="ivRole">Papel</label><select class="input" id="ivRole">${roles.map(r => `<option value="${r}" ${(p.role || "member") === r ? "selected" : ""}>${ROLES[r]}: ${esc(ROLE_HELP[r])}</option>`).join("")}</select></div>
+    <div class="field hidden" id="ivCargoBox"><label class="f" for="ivCargo">Cargo</label>${cargoSelect("ivCargo", state.activeNiche, p.cargo)}
+      <div class="small faint">O cargo sugere o que a pessoa pode acessar. Ajuste abaixo.</div>
+      <div id="ivMatrix" style="margin-top:8px">${matrixHtml(p.perms || defaultPerms(p.cargo || (p.staffJob || "")), getNiche(state.activeNiche))}</div></div>
     <div class="field"><label class="f" for="ivStaff">Ficha na Equipe (opcional)</label><select class="input" id="ivStaff"><option value="">Nenhuma</option>${(staff || []).filter(s => s.active !== false).map(s => `<option value="${esc(s.id)}" ${p.staffId === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select>
       <div class="small faint">Para professor, ligue à ficha dele: é assim que o sistema sabe quais turmas ele vê.</div></div></div>`,
     footer: `<button class="btn pri" id="ivOk">Registrar convite</button>` });
+  const showCargo = () => $("#ivCargoBox", m).classList.toggle("hidden", $("#ivRole", m).value !== "member");
+  showCargo(); $("#ivRole", m).onchange = showCargo;
+  $("#ivCargo", m).onchange = e => { if (e.target.value) setMatrix(m, defaultPerms(e.target.value)); };
   $("#ivOk", m).onclick = async () => {
     const email = $("#ivEmail", m).value.trim().toLowerCase(), role = $("#ivRole", m).value, staffId = $("#ivStaff", m).value;
     if (!EMAIL.test(email)) return toast("E-mail inválido.");
     if (role === "professor" && !staffId) return toast("Escolha a ficha do professor na Equipe.");
     try {
-      await sync.createInvite(email, role, staffId);
+      const isMember = role === "member", cargo = isMember ? $("#ivCargo", m).value : "";
+      await sync.createInvite(email, role, staffId, cargo, isMember ? readMatrix(m, getNiche(state.activeNiche)) : null);
       cache = null; m.close(); ctx.render();
       const s = openModal({ title: "Convite registrado", body: shareBox(inviteText(email, role, sync.orgName), email) }); wireShare(s);
     } catch (e) { toast(errMsg(e)); }

@@ -113,6 +113,7 @@ revoke all on function public.m14_accept_invites() from public, anon;
 grant execute on function public.m14_accept_invites() to authenticated;
 
 -- 3. EQUIPE COM E-MAIL (só dono/admin) -------------------------------------------
+drop function if exists public.m14_org_members();   -- a migração 11 amplia as colunas; o drop deixa rodar de novo sem erro
 create or replace function public.m14_org_members()
 returns table (user_id uuid, email text, role text, created_at timestamptz, last_sign_in_at timestamptz)
 language plpgsql stable security definer set search_path = '' as $$
