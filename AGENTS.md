@@ -37,6 +37,8 @@ agendar.html          página pública de autoagendamento (js/agendar.js; funç�
 css/app.css           visual "premium": IBM Plex, sem emojis, ícones de linha, tema claro/escuro; bloco final "Acabamento premium" (sombras suaves no claro, profundidade por luminância no escuro, gráficos com grade --chart-grid)
 js/niches.js          SÓ DADOS dos nichos (fases, campos, modelos de mensagem, cadência, objeções, catálogo)
 js/store.js           estado (localStorage m14_crm_v1) + sincronização Supabase (upsert por tabela)
+js/kvsync.js          dados que só viviam no navegador (leads captados, metas, fila/histórico dos agentes, preferências, roteiro) sincronizados com a tabela m14_kv (migração 10). Lista de chaves em KV_PREFIXES; chaves de IA/segredos nunca entram. Ver docs/dados-no-banco.md
+js/config.js          URL e chave PUBLICÁVEL do Supabase padrão (só em https; nunca service_role)
 js/app.js             telas: Início, Kanban, Carteira, ficha, Configurações; tema claro/escuro/sistema (m14_crm_theme) e menu recolhível (m14_side_collapsed)
 js/dashboard.js       Início: período (hoje/semana/mês/trimestre/ano/personalizado), indicadores com comparação e clique para ver registros; fórmulas em docs/indicadores.md
 js/pipeline.js        Pipeline: Kanban e Lista (m14_pipe_view), prioridade por regras, painel lateral, mover por teclado (Alt + setas) com confirmação no banco e reversão (store.moveStageSafe)
@@ -144,10 +146,12 @@ sudo -u postgres psql -d m14plat -f tests/sql/20_teste_agenda_publica.sql    # d
 sudo -u postgres psql -d m14plat -f tests/sql/30_teste_equipe_presenca_hub.sql # depois do 20 (banco novo; não roda 2x)
 sudo -u postgres psql -d m14plat -f tests/sql/40_teste_marca_convites.sql      # depois do 30 (banco novo; não roda 2x)
 sudo -u postgres psql -d m14plat -f tests/sql/50_teste_automacoes.sql          # depois do 40; regras, fuso, sem repetir, RLS dos avisos
+sudo -u postgres psql -d m14plat -f tests/sql/60_teste_kv.sql                  # depois do 50; m14_kv: RLS por empresa, professor sem acesso, limite de 2 MB
 # Edge Functions (Node 22, sem rede)
 node --experimental-strip-types --no-warnings tests/functions/test_functions.mjs "$PWD"
 # app no navegador (Playwright instalado)
 node tests/e2e/campanhas_cobrancas.cjs
+node tests/e2e/kv_sync.cjs                    # sincronização com banco SIMULADO (o banco real é testado em tests/sql/60)
 node tests/e2e/operacao.cjs          # agenda + link público, pedidos, financeiro/fiscal, alunos, celular
 node tests/e2e/equipe_presenca_hub.cjs  # equipe, turmas, chamada, relatório 75%/Conselho Tutelar, consentimento, Hub, papel professor
 node tests/e2e/bamba_rota.cjs           # nicho Bamba · Rota Zona Sul: roteiro, Maps/Waze, visita → degustação → pedido → recompra, importação por bairro, celular

@@ -1,5 +1,6 @@
 // M14 CRM — Estado local (localStorage) + sincronização opcional com Supabase.
 // Local-first: tudo funciona sem banco. Com login no Supabase, cada mudança vira upsert por linha.
+import { DEFAULT_SB } from "./config.js";
 import { NICHES, hydrateNiche } from "./niches.js";
 
 const STORAGE_KEY = "m14_crm_v1";
@@ -108,6 +109,7 @@ export function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* cota cheia */ }
+    try { if (sync.afterSave) sync.afterSave(); } catch (e) { /* ignore */ }
   }, 120);
 }
 export function saveNow() {
@@ -437,7 +439,12 @@ function pick(o, cols) {
 
 export const sync = {
   client: null, user: null, status: "local", lastError: "", listeners: [],
-  cfg() { try { return JSON.parse(localStorage.getItem(SB_CFG_KEY) || "{}"); } catch (e) { return {}; } },
+  cfg() {
+    let c = {}; try { c = JSON.parse(localStorage.getItem(SB_CFG_KEY) || "{}"); } catch (e) { c = {}; }
+    // conexão padrão do projeto só no site publicado (https); em localhost e nos testes segue local
+    if ((!c.url || !c.key) && typeof location !== "undefined" && location.protocol === "https:") return { url: c.url || DEFAULT_SB.url, key: c.key || DEFAULT_SB.key };
+    return c;
+  },
   setCfg(c) { localStorage.setItem(SB_CFG_KEY, JSON.stringify({ url: String(c.url || "").trim().replace(/\/+$/, "").replace(/\/rest\/v1$/i, ""), key: String(c.key || "").trim() })); this.client = null; },
   onChange(fn) { this.listeners.push(fn); },
   emit(status, err) { this.status = status; this.lastError = err || ""; this.listeners.forEach(f => { try { f(status, err); } catch (e) { /* ignore */ } }); },
@@ -524,6 +531,7 @@ export const sync = {
     ]);
     const err = acc.error || act.error || nc.error;
     if (err) { this.emit("erro", err.message); return; }
+    this.remoteEmpty = !(acc.data || []).length && !(act.data || []).length;   // banco ainda sem contas: dá para oferecer a importação deste navegador
     const [cp, ch] = await Promise.all([cl.from("m14_campaigns").select("*"), cl.from("m14_charges").select("*")]);
     this.v2 = !missingTable(cp.error) && !missingTable(ch.error);
     if (this.v2 && !cp.error && !ch.error && (cp.data.length || ch.data.length)) {

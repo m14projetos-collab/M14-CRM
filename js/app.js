@@ -31,6 +31,7 @@ import { publicFields } from "./sigilo.js";
 import { startAutomations, openBell, updateBell, autoPanelHtml, bindAutoPanel } from "./automacoes.js";
 import { renderAgentes, startAgents, updateAgentBadge } from "./agentes.js";
 import { renderAgendaCal } from "./agenda_cal.js";
+import { kv } from "./kvsync.js";
 import { emailHref, emailProvider, setEmailProvider, EMAIL_PROVIDERS, mapsHref, wazeHref, siteHref } from "./contato.js";
 import { cnpjBatchModal, cnpjStatusOf } from "./cnpj_lote.js";
 
@@ -739,15 +740,33 @@ function renderConfig(el) {
   };
   $("#sqlCopy", el).onclick = async () => { try { const t = await (await fetch("supabase/m14_plataforma_completo.sql")).text(); await navigator.clipboard.writeText(t); toast("SQL copiado."); } catch (e) { toast("Não foi possível copiar. Use Abrir SQL."); } };
 }
+/** Primeiro login com o banco vazio e dados neste navegador: oferece levar tudo para o banco (nada é apagado daqui). */
+let importOffering = false;
+async function offerImport() {
+  if (importOffering || !sync.user || !sync.remoteEmpty || !state.accounts.length) return;
+  if (sessionStorage.getItem("m14_import_declined") === sync.user.id) return;
+  importOffering = true;
+  try {
+    const nLeads = state.accounts.length, nAct = state.activities.length;
+    const ok = await confirmBox(`O banco ainda está vazio e este navegador tem ${nLeads} ${nLeads === 1 ? "conta" : "contas"} e ${nAct} ${nAct === 1 ? "atividade" : "atividades"}, além de leads captados, metas e agentes. Enviar tudo para o banco agora? Nada é apagado deste navegador.`, "Enviar tudo");
+    if (!ok) { sessionStorage.setItem("m14_import_declined", sync.user.id); return; }
+    await sync.pushAll();
+    let note = "";
+    try { await kv.pushAllKeys(); if (kv.available === false) note = " Leads, metas e agentes aguardam a migração 10 no banco."; } catch (e) { note = " Leads e metas não foram enviados: " + (e.message || e); }
+    sync.remoteEmpty = false;
+    toast("Dados enviados ao banco." + note); render();
+  } catch (e) { toast("Não foi possível enviar: " + (e.message || e)); }
+  finally { importOffering = false; }
+}
 function atobSafe(s) { try { return atob(String(s || "").replace(/-/g, "+").replace(/_/g, "/")); } catch (e) { return ""; } }
 
 function renderAuthBox(box) {
   if (!sync.configured()) { box.innerHTML = '<div class="hint">Salve a URL e a chave para habilitar o login.</div>'; return; }
   if (sync.user) {
-    box.innerHTML = `<div class="notice ok">Conectado como <b>${esc(sync.user.email)}</b>.</div><div class="row" style="margin-top:8px"><button class="btn" id="sbPush">${ic("upload")}Enviar dados deste navegador</button><button class="btn" id="sbPull">${ic("download")}Baixar do banco</button><button class="btn ghost" id="sbOut">Sair</button></div>`;
+    box.innerHTML = `<div class="notice ok">Conectado como <b>${esc(sync.user.email)}</b>.</div><div class="small muted" id="kvStatus" style="margin-top:6px">${esc(kv.statusText())}</div><div class="row" style="margin-top:8px"><button class="btn" id="sbPush">${ic("upload")}Enviar dados deste navegador</button><button class="btn" id="sbPull">${ic("download")}Baixar do banco</button><button class="btn ghost" id="sbOut">Sair</button></div>`;
     $("#sbOut", box).onclick = async () => { await sync.signOut(); render(); };
     $("#sbPull", box).onclick = async () => { await sync.pull(); render(); toast("Dados baixados."); };
-    $("#sbPush", box).onclick = async () => { try { await sync.pushAll(); toast("Dados enviados ao banco."); } catch (e) { toast("Falhou: " + (e.message || e)); } };
+    $("#sbPush", box).onclick = async () => { try { await sync.pushAll(); await kv.pushAllKeys(); toast("Dados enviados ao banco." + (kv.available === false ? " Leads, metas e agentes aguardam a migração 10." : "")); render(); } catch (e) { toast("Falhou: " + (e.message || e)); } };
     return;
   }
   box.innerHTML = `<div class="grid g2"><input class="input" id="lgEmail" type="email" placeholder="E-mail" autocomplete="username"><input class="input" id="lgPass" type="password" placeholder="Senha" autocomplete="current-password"></div>
@@ -902,9 +921,11 @@ function init() {
     if (s === "recovery") { recoveryModal(); return; }
     setSync(s, err);
     if (s === "login" || s === "online") { resetHub(); resetAccess(); render(); }
+    if (s === "online") offerImport();
     renderGate();
     if (s === "online" && sync.invitesAccepted) { toast("Convite aceito. Você agora faz parte da equipe."); sync.invitesAccepted = 0; }
   });
+  kv.install(); kv.onApplied = () => { try { render(); } catch (e) { /* ignore */ } };
   setSync("local");
   const VIEWS = ["hoje", "agentes", "contas", "pipeline", "rota", "os", "ferramentas", "agenda", "prospeccao", "captar", "ligacoes", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
   // Link direto para um nicho: ?nicho=bamba (pode vir com #rota). Só troca para nichos que existem.
