@@ -222,6 +222,26 @@ const OSM = {
   ok((await page.textContent("#gAIOut")).includes("Sugestão da IA") && !JSON.stringify(calls.gemini[calls.gemini.length - 1]).includes("99999-0001"), "sugestões da IA sem enviar telefones");
   await page.screenshot({ path: SHOTS + "06_relatorios_metas.png", fullPage: false });
 
+  await go("hoje");
+  await page.click("[data-m14-agent]");
+  await page.click("#m14Analysis");
+  await page.waitForFunction(() => document.querySelector("#m14Status")?.textContent === "Análise gerada.");
+  const briefingRequest = JSON.stringify(calls.gemini.at(-1));
+  ok(briefingRequest.includes("metasDoMês") && !briefingRequest.includes("99999-0001") && !briefingRequest.includes("Café Exemplo"), "Agente M14 usa indicadores do Início sem nomes nem contatos");
+  ok(await page.locator("#m14WhatsApp").isDisabled(), "briefing interno mantém o WhatsApp desativado");
+  const linksBefore = await page.evaluate(() => window.__opened.length);
+  await page.click("#m14Message");
+  await page.waitForFunction(() => !document.querySelector("#m14WhatsApp")?.disabled);
+  ok(await page.evaluate(() => window.__opened.length) === linksBefore, "gerar rascunho não abre WhatsApp");
+  await page.fill("#m14Draft", "Rascunho revisado");
+  await page.click("#m14WhatsApp");
+  ok(await page.evaluate(() => new URL(window.__opened.at(-1)).searchParams.get("text")) === "Rascunho revisado", "WhatsApp abre só no clique e recebe o rascunho editado");
+  await page.keyboard.press("Escape");
+  for (const view of ["relatorios", "campanhas", "rota", "pedidos", "atendimentos"]) {
+    await go(view);
+    ok(await page.locator("[data-m14-agent]").isVisible(), "Agente M14 disponível em " + view);
+  }
+
   // 12. Playbook: roteiros com o nome do vendedor
   await go("playbook");
   ok((await page.textContent("#view")).includes("Roteiro de visita") && (await page.textContent("#view")).includes("Oi, sou Michel Alessandro, represento o Bamba"), "Playbook com roteiro de visita personalizado");

@@ -127,7 +127,7 @@ export function briefingHtml(n, max) {
   return items.length ? `<ul class="brief">${items.map(b => `<li class="${b.tone ? "t-" + b.tone : ""}"><span>${esc(b.text)}</span>${b.go ? `<button class="btn sm ghost" data-go="${b.go}">Ir</button>` : b.open ? `<button class="btn sm ghost" data-open="${esc(b.open)}">Abrir</button>` : ""}</li>`).join("")}</ul>`
     : `<div class="hint">Sem alertas. Siga o plano do dia.</div>`;
 }
-/** Sugestões da IA: envia só totais e o briefing (sem nomes de pessoas nem contatos). */
+/** Sugestões da IA: envia indicadores agregados, sem o texto de alertas individuais. */
 export async function aiSuggestions(n) {
   const at = attainment(n);
   const accs = nicheAccounts(n.id);
@@ -135,7 +135,8 @@ export async function aiSuggestions(n) {
   const prompt = "Sou vendedor e quero um plano para esta semana. Com base SÓ nestes números, me dê de 4 a 6 ações priorizadas, objetivas, em tópicos curtos, dizendo por que cada uma. Não invente números nem fatos de mercado; se faltar dado, diga qual.\n\n" +
     "Metas do mês (realizado/meta, projeção):\n" + at.map(x => `- ${x.label}: ${x.value}/${x.goal || "sem meta"}, projeção ${x.proj}, mês anterior ${x.prev}`).join("\n") +
     "\n\nFunil: " + stages + "; perdidos: " + accs.filter(a => a.stage === 0).length +
-    "\n\nAlertas do sistema:\n" + briefing(n).map(b => "- " + b.text).join("\n");
+    "\n\nTarefas vencidas: " + openTasks(n.id).filter(t => (daysFromToday(t.due_date) ?? 1) < 0).length +
+    (n.route ? "\nRecompras pendentes: " + reorderDue(n).length : "");
   return agent.ask(n, prompt, { timeout: 45000 });
 }
 

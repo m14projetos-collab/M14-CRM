@@ -7,7 +7,8 @@ import { esc, $, $$, money, fmtDate, toast, openModal, ic, download, csvCell } f
 import { getPeriod, periodRange, inR, periodBarHtml, bindPeriodBar } from "./dashboard.js";
 import { classify, carteiraCfg, customerStage, isOpenDeal, regionOf, STATUS_LABEL, lastPurchase } from "./carteira.js";
 import { daysInStage } from "./pipeline.js";
-import { goalsPanelHtml, bindGoalsPanel } from "./metas.js";
+import { goalsPanelHtml, bindGoalsPanel, attainment } from "./metas.js";
+import { bindM14, m14Button } from "./agent-m14.js";
 import { bambaCommercialOrders, bambaOrdersInRange } from "./products.js";
 import { xlsxBlob, guardText } from "./xlsx.js";
 
@@ -142,7 +143,7 @@ export function renderRelatorios(el, ctx) {
   const segs = [...new Set(all.map(a => a.segment || "Não informado"))].sort((a, b) => a.localeCompare(b, "pt-BR"));
   const kp = def.kpis(rows);
   el.innerHTML = `<div class="page-head"><div><h1>Relatórios</h1><p>${esc(n.name)} · dados que o seu login pode ver neste aparelho ou no banco.</p></div>
-      <div class="row"><button class="btn pri" id="repExport">${ic("download")}Exportar ou compartilhar</button></div></div>
+      <div class="row">${m14Button()}<button class="btn pri" id="repExport">${ic("download")}Exportar ou compartilhar</button></div></div>
     <div class="tabsbar" role="tablist" aria-label="Relatórios">${REP_TABS.map(([k, l]) => `<button role="tab" id="rtab-${k}" aria-selected="${tab === k}" class="${tab === k ? "on" : ""}" data-rt="${k}">${l}</button>`).join("")}</div>
     ${periodBarHtml(per, "", r)}
     <div class="toolbar">${regions.length ? `<select class="input" id="repReg" aria-label="Região"><option value="">Todas as regiões</option>${regions.map(x => `<option ${rep.region === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>` : ""}
@@ -172,6 +173,14 @@ export function renderRelatorios(el, ctx) {
   $$("[data-dk]", el).forEach(b => b.onclick = () => { const k = b.dataset.dk, v = b.dataset.dv; rep.drill = rep.drill && rep.drill.k === k && rep.drill.v === v ? null : { k, v }; re(); });
   $$("#repTable [data-open]", el).forEach(t => t.onclick = () => ctx.openAccount(t.dataset.open));
   $("#repExport", el).onclick = () => exportModal(n, tab, def, rows, r, ctx);
+  bindM14(el, n, {
+    title: "Relatórios",
+    analysis: "Resuma o relatório exibido em três pontos e proponha ações mensuráveis para atingir as metas. Diga quais indicadores correspondem a um retrato de hoje, quando o contexto indicar isso. Mantenha o período do relatório separado das metas do mês.",
+    message: "Crie uma mensagem de acompanhamento comercial a partir da prioridade indicada pelo relatório. Escreva um texto pronto para revisar, sem citar dados internos.",
+    metrics: () => ({ aba: REP_TABS.find(([key]) => key === tab)?.[1], período: r.label, registros: rows.length,
+      definição: def.note, indicadores: kp.filter(([, v]) => typeof v === "number" || /^[\d,.]+%$/.test(String(v))),
+      metasDoMês: attainment(n).filter(x => x.goal && !x.money).map(({ label, value, goal, proj, perDay }) => ({ label, value, goal, proj, perDay })) })
+  });
   if (tab === "visao") bindGoalsPanel(el, n, ctx);
 }
 

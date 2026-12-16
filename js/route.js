@@ -6,6 +6,7 @@
 import { state, save, niche, nicheAccounts, accountById, upsertAccount, addActivity, moveStage, ensureTask, updateActivity, todayIso, nowIso } from "./store.js";
 import { addEntry } from "./vendas.js";
 import { defaultPay, payFieldsHtml, bindPayFields, readPay, payLabel } from "./condicoes.js";
+import { bindM14, m14Button } from "./agent-m14.js";
 import { esc, $, $$, toast, openModal, openExternal, ic, fmtDate, daysFromToday, download, csvCell } from "./ui.js";
 
 let area = "";          // "" = todas as áreas
@@ -192,7 +193,7 @@ export function renderRota(el, ctx) {
 
   el.innerHTML = `
     <div class="page-head"><div><h1>Rota de visitas</h1><p>${esc(n.route.city)}: ${n.route.areas.length} áreas, ${accs.length} ${esc(n.entity.plural.toLowerCase())} cadastrados. Monte o roteiro do dia, registre visita, degustação e pedido na rua.</p></div>
-      <div class="row"><button class="btn" id="rtGoals">${ic("target")}Metas</button><button class="btn" id="rtCsv">${ic("download")}Roteiro CSV</button><button class="btn pri" id="rtNew">${ic("plus")}Cadastrar ponto</button></div></div>
+      <div class="row">${m14Button()}<button class="btn" id="rtGoals">${ic("target")}Metas</button><button class="btn" id="rtCsv">${ic("download")}Roteiro CSV</button><button class="btn pri" id="rtNew">${ic("plus")}Cadastrar ponto</button></div></div>
     ${tabsHtml("plan")}
     <div class="metrics">
       ${goalCell("Visitas na semana", st.visitsWeek, Number(g.visitas_semana) || 0, `${st.visitsToday} hoje`)}
@@ -341,9 +342,16 @@ function tabsHtml(cur) {
 }
 function bindTabs(el, ctx) {
   $$("[data-rtab]", el).forEach(b => b.onclick = () => { try { sessionStorage.setItem(TAB_KEY, b.dataset.rtab); } catch (e) {} ctx.render(); });
+  const n = niche();
+  bindM14(el, n, {
+    title: "Rota de visitas",
+    analysis: "Sugira a ordem das prioridades de campo com base no roteiro e na rotina de visitas, degustação e recompra. Evite inventar endereços, tempos de viagem ou clientes.",
+    message: "Escreva um texto curto para combinar uma visita, retomar uma degustação ou verificar a necessidade de recompra. Use campos editáveis se precisar de data ou horário.",
+    metrics: () => ({ paradasNoRoteiro: routePlan(n).ids.length, ...routeStats(n), metasDaRota: routeGoals(n) })
+  });
 }
 function headSimple(n, accs, sub) {
-  return `<div class="page-head"><div><h1>Rota de visitas</h1><p>${esc(sub)}</p></div></div>`;
+  return `<div class="page-head"><div><h1>Rota de visitas</h1><p>${esc(sub)}</p></div>${m14Button()}</div>`;
 }
 function addDays(iso, d) { const x = new Date(iso + "T12:00:00"); x.setDate(x.getDate() + d); return x.toISOString().slice(0, 10); }
 function dayLabel(iso) {

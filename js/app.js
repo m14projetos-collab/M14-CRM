@@ -20,8 +20,9 @@ import { renderRota, bairroOf, matchBairro } from "./route.js";
 import { nicheMarkHtml } from "./niches.js";
 import { applyBrand, brandTokens, readLogo, HEX } from "./theme.js";
 import { renderCaptar, partnersHtml, bindPartners } from "./leads.js";
-import { renderLigacoes, goalsPanelHtml, bindGoalsPanel, goalsModal, briefingHtml, callScript, visitScript } from "./metas.js";
+import { renderLigacoes, goalsPanelHtml, bindGoalsPanel, goalsModal, briefingHtml, attainment, callScript, visitScript } from "./metas.js";
 import { getPeriod, computeKpis, kpisHtml, openKpiRows, periodBarHtml, bindPeriodBar, formulasHtml } from "./dashboard.js";
+import { bindM14, m14Button } from "./agent-m14.js";
 import { TABS, STATUS_LABEL, classify, carteiraCfg, setCarteiraCfg, matchQuery, regionOf, isOpenDeal } from "./carteira.js";
 import { renderPipeline, closePanel } from "./pipeline.js";
 import { renderRelatorios } from "./relatorios.js";
@@ -272,7 +273,7 @@ function renderHoje(el, n) {
     <div style="margin-top:10px">${formulasHtml()}</div>
     ${nicheCharges().length ? (() => { const bs = billingSummary(); const rq = reguaQueue().length; return `<section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Financeiro</h3><button class="btn ghost sm" data-go="cobrancas">Abrir cobranças</button></div>
       <div class="panel-b"><div class="fin-row"><span>A receber no mês <b class="num">${money(bs.aReceberMes)}</b></span><span>Recebido <b class="num">${money(bs.recebidoMes)}</b></span><span class="${bs.vencidoQtd ? "bad-t" : ""}">Em atraso <b class="num">${money(bs.vencidoValor)}</b> (${bs.vencidoQtd})</span><span>${rq ? `<b>${rq}</b> ${rq === 1 ? "lembrete" : "lembretes"} para enviar hoje` : "Nenhum lembrete hoje"}</span></div></div></section>`; })() : ""}
-    <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Briefing do dia</h3><button class="btn ghost sm" data-go="relatorios">Metas e relatórios</button></div><div class="panel-b">${briefingHtml(n, 4)}</div></section>
+    <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Briefing do dia</h3><div class="row">${m14Button()}<button class="btn ghost sm" data-go="relatorios">Metas e relatórios</button></div></div><div class="panel-b">${briefingHtml(n, 4)}</div></section>
     <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Funil em aberto</h3><button class="btn ghost sm" data-go="pipeline">Abrir pipeline</button></div><div class="panel-b">${railHtml(n, accs)}</div></section>
     <div class="grid g2" style="margin-top:16px">
       <section class="panel"><div class="panel-h"><h3>Para fazer agora</h3><span class="meta">${due.length}</span></div>
@@ -286,6 +287,16 @@ function renderHoje(el, n) {
       <li>Em <b>Prospecção</b>, escolha CNAE, cidade e porte e importe a lista, ou cadastre pelo CNPJ.</li>
       <li>Use WhatsApp, ligação e e-mail pela ficha. O contato fica registrado e o follow-up é agendado.</li></ol></div></section>`}`;
   bindCommon(el);
+  bindM14(el, n, {
+    title: "Briefing do dia",
+    analysis: "Monte um briefing para hoje com três prioridades, um gatilho para agir em cada uma e o próximo passo. Separe os números do período selecionado das metas do mês.",
+    message: "Escreva uma mensagem de acompanhamento comercial ou reativação coerente com a prioridade do dia. Termine com uma pergunta simples.",
+    metrics: () => ({
+      período: kp.range.label, pedidos: kp.orders?.n, tarefasVencidas: kp.late.n, tarefasParaHoje: kp.late.today,
+      recomprasPendentes: kp.reorder.rows.length, semPróximaAtividade: kp.noNext.rows.length,
+      metasDoMês: attainment(n).filter(x => x.goal && !x.money).map(({ label, value, goal, proj, perDay }) => ({ label, value, goal, proj, perDay }))
+    })
+  });
   bindPeriodBar(el, per, () => render());
   const editGoals = $("#homeEditGoals", el); if (editGoals) editGoals.onclick = () => goalsModal(n, ctx);
   $$("[data-kpi]", el).forEach(b => b.onclick = () => openKpiRows(b.dataset.kpi, kp, n, ctx));
@@ -739,7 +750,7 @@ function renderConfig(el) {
         <div><button class="btn" id="sbSaveCfg">Salvar conexão</button></div>
         <div id="sbAuth"></div>`)}
       ${panel("Marca da empresa", brandHint(), `<div id="brandBox"></div>`)}
-      ${panel("Assistente de escrita (Google Gemini)", "Opcional. A chave fica só nesta aba e some ao fechar. Dá para criar uma chave gratuita no Google AI Studio.", `
+      ${panel("Agente M14 (Google Gemini)", "A chave fica só nesta aba. Crie ou consulte sua chave no Google AI Studio.", `
         <div class="field"><label class="f" for="aiKey">Chave da API</label><input class="input" id="aiKey" type="password" autocomplete="off" placeholder="${agent.hasKey() ? "Chave carregada nesta aba" : "Cole a chave aqui"}"></div>
         <div class="field"><label class="f" for="aiModel">Modelo</label><input class="input" id="aiModel" value="${esc(agent.getModel())}"></div>
         <div class="row"><button class="btn pri" id="aiSave">Salvar</button><button class="btn" id="aiTest">Testar</button><button class="btn ghost" id="aiClear">Remover chave</button></div><div class="small" id="aiStatus"></div>`)}
