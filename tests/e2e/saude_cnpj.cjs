@@ -31,9 +31,12 @@ const CN = "11222333000181";
   // tela de saúde
   await page.evaluate(() => { location.hash = "config"; }); await page.waitForTimeout(400);
   ok(await page.locator("#saudePanel").count() === 1 && await page.locator("#saudeTbl tbody tr").count() >= 10, "Configurações lista as integrações");
+  await page.evaluate(() => localStorage.setItem("m14_agent_auto_bamba", JSON.stringify({ at: new Date().toISOString(), tasks: 0, drafts: 0 })));
   modo = "brasil_ok"; await page.click("#saudeRun"); await page.waitForTimeout(6000);
   const st = id => page.locator(`tr[data-t="${id}"] [data-r]`).textContent().then(t => t.trim());
   ok(/OK/.test(await st("brasilapi")), "Saúde: BrasilAPI aparece OK");
+  ok(/OK/.test(await st("receita")), "Saúde: base da Receita ausente (404) aparece como modo um a um (OK), não como falha");
+  ok(/OK/.test(await st("agentes")), "Saúde: rotina dos agentes reconhece a hora gravada em ISO");
   ok(/OK/.test(await st("cnpja")), "Saúde: CNPJá (reserva) aparece OK");
   ok(/Falhou|Atenção/.test(await st("osm")), "Saúde: mapa bloqueado aparece como falha, não como OK");
   ok(/Falhou|Atenção|Não/.test(await st("ia")) && !/OK/.test(await st("ia")), "Saúde: IA sem chave não aparece OK");

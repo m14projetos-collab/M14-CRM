@@ -35,8 +35,9 @@ import { kv } from "./kvsync.js";
 import { viewAllowed, viewArea, level, cargoLabel } from "./permissoes.js";
 import { emailHref, emailProvider, setEmailProvider, EMAIL_PROVIDERS, mapsHref, wazeHref, siteHref } from "./contato.js";
 import { cnpjBatchModal, cnpjStatusOf } from "./cnpj_lote.js";
-import { semCompraModal } from "./clientes_sem_compra.js";
+import { semCompraModal, pendingSeeds } from "./clientes_sem_compra.js";
 import { saudeHtml, bindSaude } from "./saude.js";
+import { renderEstoque, hasStock } from "./estoque.js";
 import { renderAmbulante } from "./ambulante.js";
 import { renderEventos } from "./eventos.js";
 import { renderVendas } from "./vendas.js";
@@ -52,7 +53,7 @@ const PAGE = 50;
 const ctx = { render, accountById, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate, niche: () => niche(), logContact: a => logContactModal(a), scheduleReturn: a => returnModal(a) };
 
 // ---------------------------------------------------------------- tema, rótulos e navegação
-const VIEW_LABEL = { hoje: "Início", agentes: "Agentes", contas: "Carteira", pipeline: "Pipeline", rota: "Rota de visitas", ambulante: "Desafio Ambulante", eventos: "Eventos", vendas: "Vendas e bonificação", os: "Ordens de serviço", ferramentas: "Ferramentas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
+const VIEW_LABEL = { hoje: "Início", estoque: "Estoque", agentes: "Agentes", contas: "Carteira", pipeline: "Pipeline", rota: "Rota de visitas", ambulante: "Desafio Ambulante", eventos: "Eventos", vendas: "Vendas e bonificação", os: "Ordens de serviço", ferramentas: "Ferramentas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
 
 function applyNiche() {
   const n = niche();
@@ -136,6 +137,7 @@ function render() {
   else if (view === "atendimentos") renderAtendimentos(el, ctx);
   else if (view === "alunos" && n.students) renderAlunos(el, ctx);
   else if (view === "produtos") renderProdutos(el, ctx);
+  else if (view === "estoque" && hasStock(n)) renderEstoque(el, ctx);
   else if (view === "financeiro") renderFinanceiro(el, ctx);
   else if (view === "equipe") renderEquipe(el, ctx);
   else if (view === "presenca" && n.students) renderPresenca(el, ctx);
@@ -152,6 +154,7 @@ function render() {
   const late = openTasks().filter(t => (daysFromToday(t.due_date) ?? 1) <= 0).length;
   const b = $("#badgeHoje"); b.textContent = late; b.classList.toggle("hidden", !late);
   $$('[data-view="alunos"],[data-view="presenca"]').forEach(b => b.classList.toggle("hidden", !n.students));
+  $$('[data-view="estoque"]').forEach(b => b.classList.toggle("hidden", !hasStock(n)));
   $$('[data-view="rota"]').forEach(b => b.classList.toggle("hidden", !n.route));
   $$('[data-view="ambulante"]').forEach(b => b.classList.toggle("hidden", !n.challenge));
   $$('[data-view="vendas"]').forEach(b => b.classList.toggle("hidden", !n.route));
@@ -411,6 +414,7 @@ function renderContas(el, n) {
   $$("[data-new]", el).forEach(b => b.onclick = () => newAccount());
   const cl = $("#btnCnpjLote", el); if (cl) cl.onclick = () => cnpjBatchModal(n, ctx);
   const sc = $("#btnSemCompra", el); if (sc) sc.onclick = () => semCompraModal(n, ctx);
+  if (n.route) { const ps = pendingSeeds(); if (ps.length) { el.insertAdjacentHTML("afterbegin", `<div class="notice" id="seedNotice" style="margin-bottom:10px">Listas prontas para importar na sua conta: ${ps.map(esc).join(" e ")}. Você vê o antes e o depois e nada é duplicado. <button class="btn sm pri" id="seedGo">Revisar e importar</button></div>`); $("#seedGo", el).onclick = () => semCompraModal(n, ctx); } }
   $$("a[data-nav]", el).forEach(x => x.addEventListener("click", e => e.stopPropagation()));
   $$("[data-call]", el).forEach(b => b.onclick = () => contact(accountById(b.dataset.call), "call"));
   $$("[data-mail]", el).forEach(b => b.onclick = () => { const a = accountById(b.dataset.mail); const t = n.emailTemplates[0]; contact(a, "email", renderTemplate(t.body, a), renderTemplate(t.subject, a)); });
@@ -956,7 +960,7 @@ function init() {
   });
   kv.install(); kv.onApplied = () => { try { render(); } catch (e) { /* ignore */ } };
   setSync("local");
-  const VIEWS = ["hoje", "agentes", "contas", "pipeline", "rota", "ambulante", "eventos", "vendas", "os", "ferramentas", "agenda", "prospeccao", "captar", "ligacoes", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
+  const VIEWS = ["hoje", "agentes", "contas", "pipeline", "rota", "ambulante", "eventos", "vendas", "os", "ferramentas", "agenda", "prospeccao", "captar", "ligacoes", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "estoque", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
   // Link direto para um nicho: ?nicho=bamba (pode vir com #rota). Só troca para nichos que existem.
   const qn = new URLSearchParams(location.search).get("nicho");
   if (qn && getNiche(qn) && state.activeNiche !== qn) { state.activeNiche = qn; saveNow(); }

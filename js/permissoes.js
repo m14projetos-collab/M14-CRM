@@ -12,7 +12,7 @@ export const AREAS = {
   campo:      { label: "Campo", desc: "Rota de visitas e roteiro do dia", views: ["rota"] },
   campanhas:  { label: "Campanhas", desc: "Páginas de captura e mensagens em massa", views: ["campanhas"] },
   operacao:   { label: "Operação", desc: "Atendimentos, ordens de serviço, pedidos e ferramentas do segmento", views: ["atendimentos", "os", "ferramentas"] },
-  estoque:    { label: "Estoque e produtos", desc: "Produtos, estoque e pedidos", views: ["produtos"] },
+  estoque:    { label: "Estoque e produtos", desc: "Produtos, estoque e pedidos", views: ["produtos", "estoque"] },
   financeiro: { label: "Financeiro", desc: "Cobranças, lançamentos, margem de lucro e relatório financeiro", views: ["financeiro", "cobrancas"] },
   relatorios: { label: "Relatórios da equipe", desc: "Relatórios comerciais e de operação (o financeiro fica na área Financeiro)", views: ["relatorios"] },
   escola:     { label: "Escola", desc: "Alunos, turmas e presença", views: ["alunos", "presenca"] },

@@ -251,6 +251,10 @@ export async function enrichAll(list, n, onStep, fetcher) {
 const STAT = { novo: ["Novo", "ok"], existe: ["Já existe (atualiza a última compra)", ""], parecido: ["Parecido com uma conta existente", "warn"] };
 const RES = { base: "achou na base", mapa: "achou no mapa", nao_achou: "não achou no mapa", ambiguo: "mais de um parecido", erro: "mapa indisponível", nao_encontrado: "sem fonte" };
 
+/** Listas que já estão gravadas na conta (m14_kv) e ainda não foram importadas neste navegador. */
+export function pendingSeeds() {
+  return [[IMPORT_KEY, "clientes sem compra"], [IMPORT_KEY_OMIE, "clientes com venda e bonificação (Omie)"]].filter(([k]) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return !!(v && v.text); } catch (e) { return false; } }).map(x => x[1]);
+}
 export function semCompraModal(n, ctx) {
   let seed = "", seedKey = IMPORT_KEY; for (const k of [IMPORT_KEY, IMPORT_KEY_OMIE]) { try { const v = JSON.parse(localStorage.getItem(k) || "null"); if (v && v.text) { seed = v.text; seedKey = k; break; } } catch (e) { /* ignore */ } }
   const m = openModal({ title: "Clientes sem compra", size: "lg", focus: false, body: `<div id="scBody"></div>` });
