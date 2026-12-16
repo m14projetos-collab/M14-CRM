@@ -17,6 +17,7 @@ import { addEntry } from "./vendas.js";
 import { cnpjBatchModal } from "./cnpj_lote.js";
 
 export const IMPORT_KEY = "m14_import_clientes_sem_compra";
+export const IMPORT_KEY_OMIE = "m14_import_vendas_omie";
 const NOMINATIM = "https://nominatim.openstreetmap.org/search";
 // retângulo do município do Rio de Janeiro (só para limitar a busca; a cidade é conferida de novo no resultado)
 const RIO_VIEWBOX = "-43.80,-22.74,-43.08,-23.09";
@@ -251,7 +252,7 @@ const STAT = { novo: ["Novo", "ok"], existe: ["Já existe (atualiza a última co
 const RES = { base: "achou na base", mapa: "achou no mapa", nao_achou: "não achou no mapa", ambiguo: "mais de um parecido", erro: "mapa indisponível", nao_encontrado: "sem fonte" };
 
 export function semCompraModal(n, ctx) {
-  let seed = ""; try { const v = JSON.parse(localStorage.getItem(IMPORT_KEY) || "null"); if (v && v.text) seed = v.text; } catch (e) { /* ignore */ }
+  let seed = "", seedKey = IMPORT_KEY; for (const k of [IMPORT_KEY, IMPORT_KEY_OMIE]) { try { const v = JSON.parse(localStorage.getItem(k) || "null"); if (v && v.text) { seed = v.text; seedKey = k; break; } } catch (e) { /* ignore */ } }
   const m = openModal({ title: "Clientes sem compra", size: "lg", focus: false, body: `<div id="scBody"></div>` });
   const body = $("#scBody", m); let plan = [], last = [];
   const stepPaste = () => {
@@ -283,7 +284,7 @@ export function semCompraModal(n, ctx) {
     $("#vDo", body).onclick = () => {
       const per = fmtDate($("#vIni", body).value) + " a " + fmtDate($("#vFim", body).value);
       const made = applyVolume(plan, n, per, $("#vIni", body).value, $("#vFim", body).value);
-      try { localStorage.removeItem(IMPORT_KEY); } catch (e) { /* ignore */ }
+      try { localStorage.removeItem(seedKey); } catch (e) { /* ignore */ }
       toast(made.length + " cliente(s) atualizados/importados."); ctx.render();
       stepEnrich(made.filter(a => ((a.custom || {}).a_confirmar || []).length));
     };
@@ -298,7 +299,7 @@ export function semCompraModal(n, ctx) {
     $("#scBack", body).onclick = stepPaste;
     $("#scDo", body).onclick = () => {
       const made = applyImport(plan, n);
-      try { localStorage.removeItem(IMPORT_KEY); } catch (e) { /* ignore */ }
+      try { localStorage.removeItem(seedKey); } catch (e) { /* ignore */ }
       toast(made.length + (made.length === 1 ? " cliente importado." : " clientes importados.")); ctx.render();
       stepEnrich(made);
     };

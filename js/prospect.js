@@ -15,27 +15,67 @@ let lastLookup = [];
 function prefs() { try { return JSON.parse(localStorage.getItem(PREF_KEY) || "{}"); } catch (e) { return {}; } }
 function savePrefs(p) { try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); } catch (e) { /* ignore */ } }
 
-/** Consulta um CNPJ na BrasilAPI. Retorna dados normalizados ou erro legível. */
+// ---------------------------------------------------------------- consulta de CNPJ: BrasilAPI e, se ela falhar, CNPJá (acesso público gratuito, sem chave)
+// Documentação: https://brasilapi.com.br/docs#tag/CNPJ e https://cnpja.com/docs/api/public-access (limite sem chave: 5 por segundo por IP).
+// Erro 404 = CNPJ não encontrado (definitivo). Rede/CORS/429/5xx = tenta de novo e depois a outra fonte. O motivo real vai para a tela.
+export const CNPJ_SOURCES = {
+  brasilapi: { name: "BrasilAPI", url: c => "https://brasilapi.com.br/api/cnpj/v1/" + c },
+  cnpja: { name: "CNPJá (acesso público)", url: c => "https://api.cnpja.com/v2/establishments/" + c }
+};
+/** GET com limite de tempo. Devolve { status, json } ou { error: "timeout" | "rede" }. */
+export async function getJsonSafe(url, ms) {
+  const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), ms || 12000);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal, headers: { Accept: "application/json" } });
+    let json = null; try { json = await r.json(); } catch (e) { /* corpo vazio ou HTML */ }
+    return { status: r.status, json };
+  } catch (e) { return { error: e.name === "AbortError" ? "timeout" : "rede" }; }
+  finally { clearTimeout(t); }
+}
+const WHY = { timeout: "demorou demais para responder", rede: "sem resposta (internet, bloqueio do navegador/extensão ou CORS)" };
+const why = r => r.error ? WHY[r.error] : r.status === 429 ? "limite de consultas atingido (429)" : r.status >= 500 ? "serviço fora do ar (" + r.status + ")" : r.status === 403 ? "acesso recusado (403)" : "resposta inesperada (" + r.status + ")";
+function normBrasilApi(d, c) {
+  const end = [d.descricao_tipo_de_logradouro, d.logradouro, d.numero, d.complemento, d.bairro].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  const tel = d.ddd_telefone_1 ? String(d.ddd_telefone_1).replace(/^(\d{2})(\d+)/, "($1) $2") : "";
+  return { cnpj: c, razao_social: d.razao_social || "", nome_fantasia: d.nome_fantasia || "", cnae: d.cnae_fiscal ? String(d.cnae_fiscal) + (d.cnae_fiscal_descricao ? " " + d.cnae_fiscal_descricao : "") : "",
+    municipio: titleCase(d.municipio || ""), uf: d.uf || "", endereco: end + (d.cep ? " CEP " + d.cep : ""), telefone: tel, email: (d.email || "").toLowerCase(),
+    situacao: d.descricao_situacao_cadastral || "", porte: d.porte || d.descricao_porte || "", bairro: d.bairro || "", abertura: d.data_inicio_atividade || "",
+    // Quadro societário público da Receita: só nome e qualificação (o CPF vem mascarado e não é guardado).
+    socios: (Array.isArray(d.qsa) ? d.qsa : []).map(q => ({ nome: titleCase(q.nome_socio || ""), qualificacao: q.qualificacao_socio || "", desde: q.data_entrada_sociedade || "" })).filter(q => q.nome) };
+}
+export function normCnpja(d, c) {
+  const a = d.address || {}, co = d.company || {}, ph = (d.phones || [])[0], em = (d.emails || [])[0], act = d.mainActivity || d.primaryActivity || {};
+  const st = d.status || {}, lab = st.text || st.label || "";
+  const tel = ph ? (ph.area ? "(" + ph.area + ") " + ph.number : String(ph.number || "")) : "";
+  return { cnpj: c, razao_social: co.name || co.legalName || "", nome_fantasia: d.alias || d.tradeName || "", cnae: act.id || act.code ? String(act.id || act.code) + (act.text || act.label ? " " + (act.text || act.label) : "") : "",
+    municipio: a.city || "", uf: a.state || "", endereco: [a.street, a.number, a.details, a.district].filter(Boolean).join(" ").replace(/\s+/g, " ").trim() + (a.zip || a.postalCode ? " CEP " + (a.zip || a.postalCode) : ""),
+    telefone: tel, email: String((em && (em.address || em)) || "").toLowerCase(), situacao: lab || (st.id === 2 || st.code === 2 || st.code === "ACTIVE" ? "ATIVA" : ""),
+    porte: (co.size && (co.size.text || co.size.label)) || "", bairro: a.district || "", abertura: d.founded || d.incorporationDate || "",
+    socios: ((co.members || co.partners || []).map(m => ({ nome: titleCase((m.person && (m.person.name)) || m.name || ""), qualificacao: (m.role && (m.role.text || m.role.label)) || "", desde: m.since || "" })).filter(q => q.nome)) };
+}
+/** Consulta um CNPJ (numérico ou alfanumérico). Devolve { ok, data, source } ou { ok:false, error, tried:[{source, motivo}] }. */
 export async function lookupCnpj(cnpj) {
   const c = normCnpj(cnpj);
   if (!isValidCnpj(c)) return { ok: false, error: "CNPJ inválido" };
-  try {
-    const r = await fetch("https://brasilapi.com.br/api/cnpj/v1/" + c);
-    if (r.status === 404) return { ok: false, error: "CNPJ não encontrado na base da Receita" };
-    if (r.status === 429) return { ok: false, error: "Muitas consultas seguidas; aguarde um minuto" };
-    if (!r.ok) return { ok: false, error: "BrasilAPI respondeu " + r.status };
-    const d = await r.json();
-    const end = [d.descricao_tipo_de_logradouro, d.logradouro, d.numero, d.complemento, d.bairro].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
-    const tel = d.ddd_telefone_1 ? String(d.ddd_telefone_1).replace(/^(\d{2})(\d+)/, "($1) $2") : "";
-    return { ok: true, data: {
-      cnpj: c, razao_social: d.razao_social || "", nome_fantasia: d.nome_fantasia || "", cnae: d.cnae_fiscal ? String(d.cnae_fiscal) + (d.cnae_fiscal_descricao ? " " + d.cnae_fiscal_descricao : "") : "",
-      municipio: titleCase(d.municipio || ""), uf: d.uf || "", endereco: end + (d.cep ? " CEP " + d.cep : ""), telefone: tel, email: (d.email || "").toLowerCase(),
-      situacao: d.descricao_situacao_cadastral || "", porte: d.porte || d.descricao_porte || "", bairro: d.bairro || "",
-      abertura: d.data_inicio_atividade || "",
-      // Quadro societário público da Receita: só nome e qualificação (o CPF vem mascarado e não é guardado).
-      socios: (Array.isArray(d.qsa) ? d.qsa : []).map(q => ({ nome: titleCase(q.nome_socio || ""), qualificacao: q.qualificacao_socio || "", desde: q.data_entrada_sociedade || "" })).filter(q => q.nome)
-    } };
-  } catch (e) { return { ok: false, error: "Sem conexão com a BrasilAPI" }; }
+  const tried = []; let notFound = 0, brasil404 = false;
+  for (const key of ["brasilapi", "cnpja"]) {
+    const src = CNPJ_SOURCES[key];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await getJsonSafe(src.url(c));
+      if (r.status === 200 && r.json && typeof r.json === "object") {
+        const data = key === "brasilapi" ? normBrasilApi(r.json, c) : normCnpja(r.json, c);
+        if (data.razao_social || data.nome_fantasia) return { ok: true, data, source: src.name };
+        tried.push({ source: src.name, motivo: "resposta sem dados da empresa" }); break;
+      }
+      if (r.status === 404) { notFound++; if (key === "brasilapi") brasil404 = true; tried.push({ source: src.name, motivo: "CNPJ não encontrado" }); break; }
+      if (r.status === 400 || r.status === 401) { tried.push({ source: src.name, motivo: "consulta recusada (" + r.status + ")" }); break; }
+      if (attempt === 0 && (r.error === "timeout" || r.status === 429 || r.status >= 500)) { await new Promise(rs => setTimeout(rs, 1500)); continue; }
+      tried.push({ source: src.name, motivo: why(r) }); break;
+    }
+    if (brasil404) break; // 404 da BrasilAPI é resposta definitiva
+  }
+  const error = brasil404 ? "CNPJ não encontrado na base da Receita" : "Não consegui consultar a Receita agora. " + tried.map(t => t.source + ": " + t.motivo).join("; ") + ". Veja Configurações > Saúde das integrações.";
+  return { ok: false, error, tried, notFound: brasil404 };
 }
 function titleCase(s) { return String(s).toLowerCase().replace(/(^|\s|-)(\S)/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E)\b/g, w => w.toLowerCase()); }
 

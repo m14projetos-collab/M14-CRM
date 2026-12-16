@@ -5,7 +5,8 @@
 // Nada aqui inventa regra: o que o comunicado não diz (prazo, se o ambulante precisa de CNPJ/MEI) aparece como "a confirmar".
 import { state, niche, nicheAccounts, upsertAccount, addActivity, todayIso, nowIso } from "./store.js";
 import { esc, $, toast, openModal, ic, fmtDate } from "./ui.js";
-import { ruleFree, parseNum } from "./revenda.js";
+import { ruleFree, parseNum, printHtml } from "./revenda.js";
+import { heroHtml, docHeaderHtml, cardHtml, tableCss, th, td } from "./bamba_arte.js";
 
 export const CFG_KEY = "m14_desafio_ambulante";
 const brl = v => "R$ " + (Number(v) || 0).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
@@ -47,8 +48,8 @@ export function renderAmbulante(el, ctx) {
   const sim = state.__ambSim || { packs: 6, sell: "" };
   const s = simulate({ packs: sim.packs, price: cfg.pricePerCan, buy: cfg.buyPacks, free: cfg.freePacks, size: pack, sell: fnum(sim.sell), ref });
   el.innerHTML = `
-    <div class="page-head"><div><h1>${esc(ch.name)}</h1><p>Ambulantes indicados, funil até virar ponto de venda e bonificação acumulada. Fonte: ${esc(ch.source)}.</p></div>
-      <div class="row"><button class="btn pri" id="ambNew">${ic("plus")}Indicar ambulante</button></div></div>
+    ${heroHtml(n, ch.name, "Ambulantes indicados, funil até virar ponto de venda e bonificação acumulada. Fonte: " + ch.source + ".", false)}
+    <div class="row" style="margin-bottom:10px"><div class="grow"></div><button class="btn" id="ambPrint">${ic("printer")}Imprimir / PDF</button><button class="btn pri" id="ambNew">${ic("plus")}Indicar ambulante</button></div>
     <div class="grid-4" id="ambKpi">
       <div class="kpi"><div class="kpi-l">Ambulantes indicados</div><div class="kpi-v" id="ambTotal">${t.total}</div></div>
       <div class="kpi"><div class="kpi-l">Viraram ponto de venda</div><div class="kpi-v" id="ambConv">${t.converted}</div><div class="kpi-s">${t.outside ? `${t.outside} fora do período do desafio` : "dentro do período"}</div></div>
@@ -95,6 +96,7 @@ export function renderAmbulante(el, ctx) {
     </div></section>`;
 
   $("#ambNew", el).onclick = () => newModal(n, ctx);
+  $("#ambPrint", el).onclick = () => printHtml(ambulanteDocHtml(n, cfg, t, list, s, pack, stageName));
   const bindCfg = (id, key, conv) => { const i = $(id, el); i.onchange = () => { const c = loadCfg(n); c[key] = conv(i.value); saveCfg(c); ctx.render(); }; };
   bindCfg("#cfgIni", "inicio", v => v); bindCfg("#cfgFim", "fim", v => v);
   bindCfg("#cfgPer", "rewardPer", v => Math.max(1, Math.floor(fnum(v)) || 5)); bindCfg("#cfgVal", "rewardValue", v => fnum(v)); bindCfg("#cfgRec", "recebido", v => fnum(v));
@@ -128,4 +130,16 @@ function newModal(n, ctx) {
       address: $("#ambWhere", m).value.trim(), custom: { ambulante: true, indicado_por: $("#ambBy", m).value.trim(), indicado_em: todayIso() } });
     m.close(); toast("Ambulante indicado."); ctx.render();
   };
+}
+
+/** PDF do desafio, com a cara da Bamba. Só condição do comunicado e contagem; sem custo da Bamba. */
+export function ambulanteDocHtml(n, cfg, t, list, s, pack, stageName) {
+  const ch = n.challenge, prof = state.profile || {};
+  return `<div class="prop-doc">${docHeaderHtml(n, ch.name, "Resumo do desafio em " + fmtDate(todayIso()), false)}
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0">${cardHtml("Indicados", t.total)}${cardHtml("Viraram ponto de venda", t.converted)}${cardHtml("Bonificação acumulada", brl(t.bonus))}${cardHtml("A receber", brl(t.balance))}</div>
+    <p style="font-size:13px"><b>Condição do ambulante:</b> ${brl(cfg.pricePerCan)} por lata; ${cfg.freePacks} pack de bonificação a cada ${cfg.buyPacks} adquiridos (pack de ${pack} latas). <b>Prêmio:</b> ${brl(cfg.rewardValue)} a cada ${t.per} pontos de venda convertidos. Próximo lote: faltam ${t.toNext}. ${cfg.fim ? "Período: " + (cfg.inicio ? fmtDate(cfg.inicio) + " a " : "até ") + fmtDate(cfg.fim) + "." : "Prazo ainda não informado pela Bamba."}</p>
+    <p style="font-size:13px"><b>Kit:</b> ${ch.kit.map(esc).join(", ")}.</p>
+    ${list.length ? `<table style="border-collapse:collapse;width:100%;font-size:12px"><thead><tr><th style="text-align:left;background:#001F5F;color:#fff;padding:5px 7px">Ambulante</th><th style="text-align:left;background:#001F5F;color:#fff;padding:5px 7px">Indicado por</th><th style="text-align:left;background:#001F5F;color:#fff;padding:5px 7px">Fase</th></tr></thead><tbody>${list.map(a => `<tr><td style="border-bottom:1px solid #ddd;padding:5px 7px">${esc(a.name)}</td><td style="border-bottom:1px solid #ddd;padding:5px 7px">${esc((a.custom || {}).indicado_por || "–")}</td><td style="border-bottom:1px solid #ddd;padding:5px 7px">${isConverted(a) ? "Ponto de venda" : esc(stageName(a))}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">Nenhum ambulante indicado ainda.</p>`}
+    <p style="font-size:12px;margin-top:10px">Simulação (${s.paid} packs pagos): ${s.totalPacks} packs, ${s.cans} latas por ${brl(s.pay)}, ${brl(s.eff)} por lata efetiva.</p>
+    ${prof.name ? `<p class="small muted">${esc(prof.name)}${prof.company ? " · " + esc(prof.company) : ""}</p>` : ""}</div>`;
 }

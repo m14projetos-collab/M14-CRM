@@ -36,6 +36,7 @@ import { viewAllowed, viewArea, level, cargoLabel } from "./permissoes.js";
 import { emailHref, emailProvider, setEmailProvider, EMAIL_PROVIDERS, mapsHref, wazeHref, siteHref } from "./contato.js";
 import { cnpjBatchModal, cnpjStatusOf } from "./cnpj_lote.js";
 import { semCompraModal } from "./clientes_sem_compra.js";
+import { saudeHtml, bindSaude } from "./saude.js";
 import { renderAmbulante } from "./ambulante.js";
 import { renderEventos } from "./eventos.js";
 import { renderVendas } from "./vendas.js";
@@ -745,7 +746,8 @@ function renderConfig(el) {
       <li>A prospecção B2B usa dados públicos de empresas (CNPJ). Ofereça sempre a opção de não receber mais contatos.</li>
       <li>Pessoa física só com consentimento registrado. O M14 CRM não tem, e não terá, filtro por restrição de CPF ou dados de crédito.</li>
       <li>Não guarde dados sensíveis (saúde, crédito, religião) nas observações.</li></ul></div></section>`;
-  el.insertAdjacentHTML("beforeend", `<div style="margin-top:16px">${autoPanelHtml()}</div>`);
+  el.insertAdjacentHTML("beforeend", `<div style="margin-top:16px">${autoPanelHtml()}</div><div style="margin-top:16px">${saudeHtml()}</div>`);
+  bindSaude(el);
   bindAutoPanel(el, ctx, Object.fromEntries(allNiches().map(x => [x.id, x.route ? 5 : 6])));
   $("#emailProv", el).onchange = e => { setEmailProvider(e.target.value); toast("E-mail vai abrir em: " + EMAIL_PROVIDERS.find(x => x[0] === e.target.value)[1] + "."); };
   $("#pfSave", el).onclick = () => { state.profile.name = $("#pfName", el).value.trim(); state.profile.company = $("#pfCompany", el).value.trim(); save(); toast("Perfil salvo."); };

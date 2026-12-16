@@ -853,3 +853,13 @@ h3 { font-size: 14.5px; letter-spacing: -.005em; }
 .cand-list{display:flex;flex-direction:column;gap:4px;margin-top:6px}
 .cand{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;padding:6px 8px;border:1px dashed var(--line);border-radius:8px}
 @media (prefers-reduced-motion: reduce){.cnpj-auto .progress span{transition:none}}
+
+/* Identidade Bamba: só Desafio Ambulante e Eventos */
+.bamba-hero { display:flex; align-items:center; justify-content:space-between; gap:16px; background:#001F5F; color:#fff; border-radius:14px; padding:16px 20px; margin-bottom:14px; border-bottom:6px solid #49AE53; box-shadow:inset -120px 0 0 -112px #FFAABF; overflow:hidden; }
+.bamba-hero h1 { color:#fff; margin:6px 0 2px; }
+.bamba-hero p { color:#dbe4ff; margin:0; max-width:60ch; }
+.bamba-hero-logo { height:40px; width:auto; display:block; }
+.bamba-hero-cans { display:flex; gap:8px; flex-shrink:0; }
+.bamba-hero-cans img { height:84px; width:auto; border-radius:8px; }
+.bamba-pill { display:inline-block; margin-top:8px; background:#FFAABF; color:#001F5F; font-weight:700; font-size:12px; padding:2px 10px; border-radius:99px; }
+@media (max-width:700px) { .bamba-hero-cans { display:none; } }

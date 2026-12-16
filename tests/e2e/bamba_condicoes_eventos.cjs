@@ -230,6 +230,23 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   const evSaved = await page.evaluate(() => JSON.parse(localStorage.getItem("m14_eventos_bamba") || "[]"));
   ok(evSaved.length === 1 && evSaved[0].bonif === 80, "evento guardado (chave m14_eventos_, sincroniza com o banco)");
 
+
+  // 8b. visual Bamba e PDFs das duas áreas
+  ok(await page.locator("#bambaHero .bamba-hero-logo").count() === 1 && await page.locator("#bambaHero .bamba-hero-cans img").count() === 3 && await page.locator("#bambaInterno").count() === 1, "Eventos: faixa Bamba com logo, 3 latas e selo de uso interno");
+  await page.click("#evPrint"); await page.waitForTimeout(200);
+  const evDoc = await page.locator("#printDoc").innerHTML(), evTxt = await page.locator("#printDoc").textContent();
+  ok(await page.locator("#bambaDocInterno").count() === 1 && /USO INTERNO/.test(evTxt), "PDF de Eventos carimbado USO INTERNO");
+  ok(/bamba-logo/.test(evDoc) && /icons\/bamba\/acai\.jpg/.test(evDoc) && /#49AE53/i.test(evDoc) && /Feira Exemplo/.test(evTxt), "PDF de Eventos tem logo, latas, cores da marca e o evento");
+  await go("ambulante"); await page.waitForTimeout(250);
+  ok(await page.locator("#bambaHero").count() === 1 && await page.locator("#bambaInterno").count() === 0, "Ambulante: faixa Bamba, sem selo interno");
+  await page.click("#ambPrint"); await page.waitForTimeout(200);
+  const amDoc = await page.locator("#printDoc").innerHTML(), amTxt = await page.locator("#printDoc").textContent();
+  ok(/bamba-logo/.test(amDoc) && await page.locator("#bambaDocInterno").count() === 0 && /Bonificação acumulada/.test(amTxt) && !/custo/i.test(amTxt), "PDF do Desafio: marca Bamba, não interno, sem custo");
+  await go("pipeline"); await page.waitForTimeout(200);
+  ok(await page.locator(".bamba-hero").count() === 0, "o resto do app não ganhou a faixa Bamba");
+  await go("config"); await page.waitForTimeout(250);
+  ok(await page.locator("#saudePanel").count() === 1 && await page.locator("#saudeRun").count() === 1, "Configurações mostra Saúde das integrações");
+
   // 9. permissões: as novas telas pertencem à área Comercial
   const area = await page.evaluate(async () => { const m = await import("/js/permissoes.js"); return [m.viewArea("ambulante"), m.viewArea("eventos")]; });
   ok(area[0] === "comercial" && area[1] === "comercial", "ambulante e eventos seguem a permissão de Comercial");

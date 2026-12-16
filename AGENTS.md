@@ -77,6 +77,8 @@ js/vendas.js          Vendas e bonificação (nichos de rota): livro m14_vendas_
 js/condicoes.js       bloco Condições comerciais na ficha (pagamento, entrega, mínimo, vencimento previsto do boleto = pedido + prazo, latas do Omie, conflitos)
 js/ambulante.js       Desafio Bamba Ambulante (n.challenge): ambulantes indicados (custom.ambulante), funil, convertidos (fase 5+), bônus = lotes de 5 × R$ 300, prazo editável (não informado pela Bamba), simulador R$ 5/lata + 1 pack a cada 3. Config em m14_desafio_ambulante
 js/eventos.js         Eventos (n.eventPolicy): cadastro e funil + checagem pela Cartilha BAMBA 2.0 (venda x bonificação, contrapartidas, região/comunidade foco, estrutura, CEO). Só critérios, sem valores (a cartilha não traz). Uso interno. Chave m14_eventos_<nicho>
+js/bamba_arte.js      identidade Bamba SÓ no Desafio Ambulante e Eventos (faixa .bamba-hero e cabeçalho de PDF com logo, latas e cores da marca; Eventos sai carimbado USO INTERNO). Só material já existente
+js/saude.js           Configurações > Saúde das integrações: testa no navegador BrasilAPI, CNPJá, OSM, Overpass, IBGE, base da Receita, CDN, Supabase, sync, chave/modelo da IA (sem gerar texto, sem custo), rotina dos agentes e memória
 js/sigilo.js          campos `private: true` e nichos `confidential`: fora de exportação, relatórios, captura pública e IA
 js/ops-ui.js          peças comuns das telas de operação (escolher cliente, wa.me, moeda)
 js/studio.js          Estúdio de nichos · js/agent.js assistente (Gemini, chave só na aba) · js/ui.js utilidades
@@ -175,6 +177,7 @@ node tests/e2e/agentes_agenda.cjs       # Assistente Pessoal, fila de aprovaçã
 node tests/e2e/cnpj_auto.cjs           # CNPJ automático: casamento com a base (nome+rua+número, telefone, empate, genérico), conferência na Receita, escolher no empate, Achar e conferir todos, Carteira, celular
 node tests/e2e/modernizacao.cjs         # tema claro/escuro/sistema, menu recolhível, Início com período, Carteira por abas, busca por telefone
 node tests/e2e/bamba_condicoes_eventos.cjs  # PDF de condições on trade (36 latas, D+2, boleto 7 dias) + PDF antigo mantido, clientes sem compra (importar/dedupe/completar com fonte simulada), Desafio Ambulante, Eventos pela cartilha
+node tests/e2e/saude_cnpj.cjs           # consulta de CNPJ com reserva (BrasilAPI -> CNPJá; 404 não troca de fonte) e tela Saúde das integrações
 node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
 ```
 

@@ -1,0 +1,44 @@
+// Teste de navegador: Saúde das integrações + consulta de CNPJ com reserva (BrasilAPI -> CNPJá). Tudo simulado, sem internet.
+const { chromium } = require("playwright");
+const { spawn } = require("child_process");
+const PORT = 8821, BASE = `http://127.0.0.1:${PORT}/`;
+let pass = 0, fail = 0; const errors = [];
+const ok = (c, m) => { if (c) { pass++; console.log("ok  ", m); } else { fail++; console.log("FAIL", m); } };
+const CN = "11222333000181";
+(async () => {
+  const srv = spawn("python3", ["-m", "http.server", String(PORT), "--bind", "127.0.0.1", "--directory", require("path").resolve(__dirname, "../..")], { stdio: "ignore" });
+  await new Promise(r => setTimeout(r, 800));
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com|ibge\.gov\.br|jsdelivr|supabase\.co|nominatim|overpass|mail\.ru|private\.coffee|kumi/, r => r.abort());
+  let modo = "brasil_ok", hits = { br: 0, cj: 0 };
+  await ctx.route(/brasilapi\.com\.br/, r => { hits.br++;
+    if (modo === "brasil_ok") return r.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ cnpj: CN, razao_social: "EXEMPLO LTDA", nome_fantasia: "EXEMPLO", descricao_situacao_cadastral: "ATIVA", municipio: "RIO DE JANEIRO", uf: "RJ", bairro: "CENTRO", logradouro: "RUA A", numero: "1", cep: "20000000" }) });
+    if (modo === "brasil_404") return r.fulfill({ status: 404, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: "{}" });
+    if (modo === "brasil_429") return r.fulfill({ status: 429, headers: { "access-control-allow-origin": "*" }, body: "" });
+    return r.abort(); });
+  await ctx.route(/api\.cnpja\.com/, r => { hits.cj++; r.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ taxId: CN, company: { name: "EXEMPLO RESERVA LTDA" }, alias: "EXEMPLO RESERVA", status: { text: "Ativa", id: 2 }, address: { street: "RUA B", number: "2", district: "CENTRO", city: "Rio de Janeiro", state: "RJ", zip: "20000000" } }) }); });
+  const page = await ctx.newPage();
+  page.on("console", m => { if (m.type() === "error" && !/fonts|Failed to load resource|ibge|ERR_FAILED|net::/.test(m.text())) errors.push("console: " + m.text()); });
+  await page.goto(BASE + "?nicho=bamba"); await page.waitForTimeout(700);
+  const look = () => page.evaluate(async c => { const m = await import("/js/prospect.js"); return await m.lookupCnpj(c); }, CN);
+  let r = await look(); ok(r.ok && /BrasilAPI/.test(r.source), "BrasilAPI responde: usa a BrasilAPI");
+  modo = "brasil_off"; hits = { br: 0, cj: 0 }; r = await look();
+  ok(r.ok && /CNPJá/.test(r.source) && hits.cj >= 1, "BrasilAPI fora do ar: usa a CNPJá como reserva");
+  modo = "brasil_429"; r = await look(); ok(r.ok && /CNPJá/.test(r.source), "BrasilAPI limitou (429): usa a reserva");
+  modo = "brasil_404"; hits = { br: 0, cj: 0 }; r = await look();
+  ok(!r.ok && r.notFound && hits.cj === 0 && /não encontrado/i.test(r.error), "404 é resposta definitiva: não troca de fonte e diz que não existe");
+  // tela de saúde
+  await page.evaluate(() => { location.hash = "config"; }); await page.waitForTimeout(400);
+  ok(await page.locator("#saudePanel").count() === 1 && await page.locator("#saudeTbl tbody tr").count() >= 10, "Configurações lista as integrações");
+  modo = "brasil_ok"; await page.click("#saudeRun"); await page.waitForTimeout(6000);
+  const st = id => page.locator(`tr[data-t="${id}"] [data-r]`).textContent().then(t => t.trim());
+  ok(/OK/.test(await st("brasilapi")), "Saúde: BrasilAPI aparece OK");
+  ok(/OK/.test(await st("cnpja")), "Saúde: CNPJá (reserva) aparece OK");
+  ok(/Falhou|Atenção/.test(await st("osm")), "Saúde: mapa bloqueado aparece como falha, não como OK");
+  ok(/Falhou|Atenção|Não/.test(await st("ia")) && !/OK/.test(await st("ia")), "Saúde: IA sem chave não aparece OK");
+  ok(await page.locator("#saudeRun").isEnabled() && await page.locator("#saudeCopy").isEnabled(), "Saúde: terminou e permite copiar o relatório");
+  ok(errors.length === 0, "sem erros no console" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));
+  console.log(`\n${pass} ok, ${fail} falhas`);
+  await browser.close(); srv.kill(); process.exit(fail ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
