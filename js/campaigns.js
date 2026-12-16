@@ -86,7 +86,7 @@ export function renderCampanhas(el, ctx) {
     </div>`;
   $("#cpNew", el).onclick = () => campaignModal(null, ctx);
   const sb = $("#cpSync", el);
-  if (sb) sb.onclick = async () => { sb.disabled = true; try { await sync.pull(); toast("Atualizado."); } catch (e) { toast("Erro: " + (e.message || e)); } ctx.render(); };
+  if (sb) sb.onclick = async () => { sb.disabled = true; try { const baixou = await sync.pull(); toast(baixou ? "Atualizado." : "Falha ao baixar: " + (sync.lastError || "entre no banco para tentar novamente.")); } catch (e) { toast("Erro: " + (e.message || e)); } ctx.render(); };
   $$("[data-ced]", el).forEach(t => t.onclick = () => campaignModal(t.dataset.ced, ctx));
   $$("[data-clinks]", el).forEach(b => b.onclick = () => linksModal(campaignById(b.dataset.clinks)));
   $$("[data-cimp]", el).forEach(b => b.onclick = () => importModal(campaignById(b.dataset.cimp), ctx));

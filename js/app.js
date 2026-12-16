@@ -798,7 +798,11 @@ function renderAuthBox(box) {
   if (sync.user) {
     box.innerHTML = `<div class="notice ok">Conectado como <b>${esc(sync.user.email)}</b>.${sync.matricula ? ` Matrícula <b>${esc(sync.matricula)}</b>${sync.cargo ? " · " + esc(cargoLabel(sync.cargo)) : ""}.` : ""}</div><div class="small muted" id="kvStatus" style="margin-top:6px">${esc(kv.statusText())}</div><div class="row" style="margin-top:8px"><button class="btn" id="sbPush">${ic("upload")}Enviar dados deste navegador</button><button class="btn" id="sbPull">${ic("download")}Baixar do banco</button><button class="btn ghost" id="sbOut">Sair</button></div>`;
     $("#sbOut", box).onclick = async () => { await sync.signOut(); render(); };
-    $("#sbPull", box).onclick = async () => { await sync.pull(); render(); toast("Dados baixados."); };
+    $("#sbPull", box).onclick = async () => {
+      const baixou = await sync.pull();
+      render();
+      toast(baixou ? "Dados baixados." : "Falha ao baixar: " + (sync.lastError || "entre no banco para tentar novamente."));
+    };
     $("#sbPush", box).onclick = async () => { try { await sync.pushAll(); await kv.pushAllKeys(); toast("Dados enviados ao banco." + (kv.available === false ? " Leads, metas e agentes aguardam a migração 10." : "")); render(); } catch (e) { toast("Falhou: " + (e.message || e)); } };
     return;
   }

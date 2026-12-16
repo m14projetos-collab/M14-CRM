@@ -30,7 +30,13 @@ const ok = (c, m) => { if (c) { pass++; console.log("ok  ", m); } else { fail++;
     const db = { rows: {}, calls: [], clock: 1000, missing: false };
     window.__db = db;
     const stamp = () => new Date(Date.UTC(2026, 11, 16, 12, 0, 0) + (db.clock += 1000)).toISOString();
-    window.__fake = { from(t) {
+    window.__fake = { auth: {
+      async refreshSession() {
+        db.renovacoes = (db.renovacoes || 0) + 1;
+        db.readStatus = null;
+        return { data: { session: { user: { id: "u1" } } }, error: null };
+      }
+    }, from(t) {
       const q = { t, op: null, row: null, k: null };
       const b = {
         select(cols) { if (q.op === "upsert") { q.sel = true; return b; } q.op = "select"; return b; },
@@ -43,6 +49,7 @@ const ok = (c, m) => { if (c) { pass++; console.log("ok  ", m); } else { fail++;
       async function run() {
         db.calls.push({ op: q.op, key: q.k || (q.row && q.row.key) });
         if (db.missing) return { data: null, error: { code: "42P01", message: 'relation "public.m14_kv" does not exist' } };
+        if (q.op === "select" && db.readStatus) return { status: db.readStatus, error: { message: "Leitura recusada" } };
         if (q.op === "select") return { data: Object.entries(db.rows).map(([key, r]) => ({ key, value: r.value, updated_at: r.updated_at })), error: null };
         if (q.op === "upsert") { const r = { value: JSON.parse(JSON.stringify(q.row.value)), updated_at: stamp() }; db.rows[q.row.key] = r; return { data: { updated_at: r.updated_at }, error: null }; }
         if (q.op === "delete") { delete db.rows[q.k]; return { data: null, error: null }; }
@@ -125,6 +132,23 @@ const ok = (c, m) => { if (c) { pass++; console.log("ok  ", m); } else { fail++;
   // 10. lista de chaves
   const keys = await page.evaluate(async () => { const m = await import("/js/kvsync.js"); return { a: m.isSyncKey("m14_agent_queue_bamba"), b: m.isSyncKey("m14_crm_gemini_key"), c: m.isSyncKey("m14_geo_cache"), d: m.isSyncKey("m14_leadpool_x_token"), e: m.isSyncKey("outra") }; });
   ok(keys.a && !keys.b && !keys.c && !keys.d && !keys.e, "isSyncKey: fila dos agentes sim; chave de IA, cache e nomes com token/segredo não");
+
+  const r11 = await page.evaluate(async () => {
+    window.M14.sync.user = { id: "u1", email: "teste@m14.test" };
+    window.__db.readStatus = 403;
+    try { await window.__kv.pullAll(); } catch (e) { /* erro esperado */ }
+    const recusado = window.__kv.statusText().includes("Leitura recusada") && !window.__db.renovacoes;
+    window.__db.readStatus = 401;
+    window.__db.rows.m14_vendas_bamba = {
+      value: [{ account_id: "conta-teste", kind: "bonificacao", latas: 36 }],
+      updated_at: "2026-12-16T18:00:00.000Z"
+    };
+    await window.__kv.pullAll();
+    return { recusado, renovacoes: window.__db.renovacoes, erro: window.__kv.lastError,
+      latas: JSON.parse(localStorage.getItem("m14_vendas_bamba"))[0].latas };
+  });
+  ok(r11.recusado, "erro de permissão permanece visível e não tenta renovar em HTTP 403");
+  ok(r11.renovacoes === 1 && !r11.erro && r11.latas === 36, "HTTP 401 renova a sessão uma vez, baixa a bonificação e limpa o erro");
 
   ok(errors.length === 0, "nenhum erro no console/página" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));
   console.log(`\n${pass} ok, ${fail} falhas`);

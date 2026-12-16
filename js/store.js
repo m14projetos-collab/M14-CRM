@@ -521,17 +521,27 @@ export const sync = {
     const cl = await this.getClient(); if (cl) await cl.auth.signOut();
     this.user = null; this.role = ""; this.perms = null; this.cargo = ""; this.matricula = ""; this.platformAdmin = false; this.orgTheme = null; this.orgName = ""; this.emit("login");
   },
+  /** Repete uma leitura se a API rejeitar a sessão. Gravações seguem o fluxo normal. */
+  async readWithSession(cl, read) {
+    const first = await read();
+    const responses = Array.isArray(first) ? first : [first];
+    const userId = this.user?.id;
+    if (!userId || !responses.some(r => r?.status === 401)) return first;
+    const { data, error } = await cl.auth.refreshSession();
+    if (error || !data?.session || data.session.user?.id !== userId || this.user?.id !== userId) return first;
+    return read();
+  },
   /** Baixa tudo do usuário. Se o banco estiver vazio e houver dados locais, mantém os locais (o usuário pode enviar com pushAll). */
   async pull() {
-    const cl = await this.getClient(); if (!cl || !this.user) return;
+    const cl = await this.getClient(); if (!cl || !this.user) return false;
     this.emit("sincronizando");
-    const [acc, act, nc] = await Promise.all([
+    const [acc, act, nc] = await this.readWithSession(cl, () => Promise.all([
       cl.from("m14_accounts").select("*"),
       cl.from("m14_activities").select("*"),
       cl.from("m14_niche_configs").select("*")
-    ]);
+    ]));
     const err = acc.error || act.error || nc.error;
-    if (err) { this.emit("erro", err.message); return; }
+    if (err) { this.emit("erro", err.message); return false; }
     this.remoteEmpty = !(acc.data || []).length && !(act.data || []).length;   // banco ainda sem contas: dá para oferecer a importação deste navegador
     const [cp, ch] = await Promise.all([cl.from("m14_campaigns").select("*"), cl.from("m14_charges").select("*")]);
     this.v2 = !missingTable(cp.error) && !missingTable(ch.error);
@@ -550,6 +560,7 @@ export const sync = {
     });
     saveNow();
     this.emit("online");
+    return true;
   },
   /** Tabelas de operação (migrações 04/06). Se não existirem no banco, o app segue só local para elas. */
   async pullOps(cl) {
