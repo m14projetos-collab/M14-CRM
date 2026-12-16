@@ -1,7 +1,8 @@
 // M14 CRM — Financeiro e fiscal da empresa (todos os nichos): contas a pagar e a receber, categorias, fluxo de caixa,
 // resultado do mês por categoria e registro de notas (NFS-e/recibos). Cobranças pagas entram sozinhas como receita
 // (mesmo id da cobrança, igual ao gatilho do banco). A emissão automática de NFS-e depende do provedor (fase 2).
-import { state, items, itemById, putItem, delItem, accountById, chargeById, upsertCharge, todayIso, nowIso } from "./store.js";
+import { margemHtml, marginCfg, saveMarginCfg } from "./margem.js";
+import { state, niche, items, itemById, putItem, delItem, accountById, chargeById, upsertCharge, todayIso, nowIso } from "./store.js";
 import { esc, $, $$, fmtDate, toast, openModal, confirmBox, ic, moneyShort, daysFromToday, safeUrl, download, csvCell } from "./ui.js";
 import { brl, num } from "./ops-ui.js";
 
@@ -50,12 +51,14 @@ export function renderFinanceiro(el, ctx) {
       <div class="metric"><div class="l">Saldo do mês</div><div class="v ${s.saldo < 0 ? "bad" : ""}">${moneyShort(s.saldo)}</div><div class="s">entrou menos saiu</div></div>
       <div class="metric"><div class="l">A pagar</div><div class="v ${s.atrasadas ? "bad" : ""}">${moneyShort(s.aPagar)}</div><div class="s">${s.aPagarQtd} ${s.aPagarQtd === 1 ? "conta" : "contas"}${s.atrasadas ? ", " + s.atrasadas + " em atraso" : ""}</div></div>
     </div>
-    <div class="seg" style="margin-top:16px">${[["lancamentos", "Lançamentos"], ["fluxo", "Fluxo e resultado"], ["fiscal", "Fiscal"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-ft="${k}">${l}</button>`).join("")}</div>
+    <div class="seg" style="margin-top:16px">${[["lancamentos", "Lançamentos"], ["fluxo", "Fluxo e resultado"], ["margem", "Margem e DRE"], ["fiscal", "Fiscal"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-ft="${k}">${l}</button>`).join("")}</div>
     <div id="fnBody" style="margin-top:12px"></div>`;
   const body = $("#fnBody", el);
   if (tab === "fluxo") body.innerHTML = fluxoHtml();
+  else if (tab === "margem") body.innerHTML = margemHtml(niche(), month);
   else if (tab === "fiscal") body.innerHTML = fiscalHtml();
   else body.innerHTML = lancHtml();
+  const mgc = $("#mgCusto", el); if (mgc) mgc.onchange = () => { saveMarginCfg(niche().id, Object.assign(marginCfg(niche().id), { custoLata: mgc.value.trim() })); ctx.render(); };
   $("#fnNew", el).onclick = () => entryModal(null, {}, ctx);
   $("#fnCat", el).onclick = () => catsModal(ctx);
   $("#fnCsv", el).onclick = () => exportEntries();

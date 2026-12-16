@@ -52,7 +52,8 @@ export const TESTS = [
   { id: "receita", nome: "Base da Receita (CNPJ automático)", run: async () => {
     const r = await getJsonSafe("data/receita/index.json");
     if (r.status === 200) return ok("Base publicada no site.");
-    return aviso("Base ainda não publicada (" + (r.status || "sem resposta") + ").", "Sem ela o app consulta CNPJ um a um pela BrasilAPI/CNPJá, mais devagar. A base é gerada pelo fluxo 'Base da Receita' ou pelo script scripts/base_receita.py.");
+    if (r.status === 404) return ok("Modo um a um (oficial): a base mensal da Receita não está publicada, e o app consulta cada CNPJ na BrasilAPI, com a CNPJá de reserva.");
+    return aviso("Não consegui verificar a base (" + (r.status || "sem resposta") + ").", "Isso não impede nada: o app consulta CNPJ um a um pela BrasilAPI/CNPJá.");
   } },
   { id: "cdn", nome: "Biblioteca do banco (cdn.jsdelivr.net)", run: async () => {
     const r = await ping("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm", 15000);
@@ -84,7 +85,7 @@ export const TESTS = [
   { id: "agentes", nome: "Rotina automática dos agentes", run: async () => {
     const n = niche(); let cfg = {}; try { cfg = JSON.parse(localStorage.getItem("m14_agent_cfg") || "{}"); } catch (e) { /* ignore */ }
     if (cfg.auto === false) return aviso("A rotina automática está desligada.", "Ligue em Agentes para o app criar as tarefas do dia sozinho.");
-    let last = 0; try { last = Number((JSON.parse(localStorage.getItem("m14_agent_auto_" + n.id) || "{}") || {}).at || 0) || 0; } catch (e) { /* ignore */ }
+    let last = 0; try { { const at = (JSON.parse(localStorage.getItem("m14_agent_auto_" + n.id) || "{}") || {}).at; last = typeof at === "number" ? at : (Date.parse(at) || 0); } } catch (e) { /* ignore */ }
     if (!last) return aviso("Ainda não rodou neste navegador para " + n.name + ".", "Roda ao abrir o app e a cada 30 minutos com o app aberto.");
     const min = Math.round((Date.now() - last) / 60000);
     return min > 120 ? aviso("Última rotina há " + min + " minutos.", "Só roda com o app aberto. Para avisos com o app fechado, use as automações do servidor (pg_cron).") : ok("Última rotina há " + min + " minuto(s).");
