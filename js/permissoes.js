@@ -7,7 +7,7 @@ export const LEVELS = { none: "Sem acesso", view: "Só ver", edit: "Ver e altera
 
 /** Áreas do sistema. views = telas que a área libera. O banco aplica por área; itens dentro da área seguem a mesma regra. */
 export const AREAS = {
-  comercial:  { label: "Comercial", desc: "Carteira, pipeline, agenda, ligações, agentes e metas", views: ["contas", "pipeline", "agenda", "ligacoes", "agentes", "playbook"] },
+  comercial:  { label: "Comercial", desc: "Carteira, pipeline, agenda, ligações, agentes e metas", views: ["contas", "pipeline", "agenda", "ligacoes", "agentes", "playbook", "ambulante", "eventos"] },
   captacao:   { label: "Captação e Receita", desc: "Captar leads, prospecção e busca de CNPJ na base da Receita", views: ["captar", "prospeccao"] },
   campo:      { label: "Campo", desc: "Rota de visitas e roteiro do dia", views: ["rota"] },
   campanhas:  { label: "Campanhas", desc: "Páginas de captura e mensagens em massa", views: ["campanhas"] },

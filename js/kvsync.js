@@ -8,7 +8,7 @@
 import { sync, state, saveNow } from "./store.js";
 
 export const KV_PREFIXES = ["m14_leadpool_", "m14_goals", "m14_lead_prefs", "m14_agent_queue_", "m14_agent_audit_", "m14_agent_cfg", "m14_agent_auto_",
-  "m14_cnpj_lote_", "m14_cnpj_auto_", "m14_os_cfg", "m14_cmv_fichas", "m14_carteira_cfg", "m14_auto_cfg", "m14_crm_prospect_prefs", "m14_email_provider"];
+  "m14_cnpj_lote_", "m14_cnpj_auto_", "m14_os_cfg", "m14_cmv_fichas", "m14_carteira_cfg", "m14_auto_cfg", "m14_crm_prospect_prefs", "m14_email_provider", "m14_import_", "m14_desafio_", "m14_eventos_"];
 const ROUTE_KEY = "m14_route_state";   // roteiro e metas de visita (vivem dentro do estado principal)
 const META_KEY = "m14_kv_meta";
 export const isSyncKey = k => typeof k === "string" && !/key$|secret|token|senha|password/i.test(k) && KV_PREFIXES.some(p => k === p || k.startsWith(p));

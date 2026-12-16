@@ -35,6 +35,9 @@ import { kv } from "./kvsync.js";
 import { viewAllowed, viewArea, level, cargoLabel } from "./permissoes.js";
 import { emailHref, emailProvider, setEmailProvider, EMAIL_PROVIDERS, mapsHref, wazeHref, siteHref } from "./contato.js";
 import { cnpjBatchModal, cnpjStatusOf } from "./cnpj_lote.js";
+import { semCompraModal } from "./clientes_sem_compra.js";
+import { renderAmbulante } from "./ambulante.js";
+import { renderEventos } from "./eventos.js";
 
 let view = "hoje";
 let agTick = null, lastAgNiche = "";
@@ -46,7 +49,7 @@ const PAGE = 50;
 const ctx = { render, accountById, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate, niche: () => niche(), logContact: a => logContactModal(a), scheduleReturn: a => returnModal(a) };
 
 // ---------------------------------------------------------------- tema, rótulos e navegação
-const VIEW_LABEL = { hoje: "Início", agentes: "Agentes", contas: "Carteira", pipeline: "Pipeline", rota: "Rota de visitas", os: "Ordens de serviço", ferramentas: "Ferramentas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
+const VIEW_LABEL = { hoje: "Início", agentes: "Agentes", contas: "Carteira", pipeline: "Pipeline", rota: "Rota de visitas", ambulante: "Desafio Ambulante", eventos: "Eventos", os: "Ordens de serviço", ferramentas: "Ferramentas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
 
 function applyNiche() {
   const n = niche();
@@ -135,6 +138,8 @@ function render() {
   else if (view === "presenca" && n.students) renderPresenca(el, ctx);
   else if (view === "hub") renderHub(el, ctx);
   else if (view === "rota" && n.route) renderRota(el, ctx);
+  else if (view === "ambulante" && n.challenge) renderAmbulante(el, ctx);
+  else if (view === "eventos" && n.eventPolicy) renderEventos(el, ctx);
   else if (view === "os" && n.workOrders) renderOS(el, ctx);
   else if (view === "ferramentas" && (n.tools || []).length) renderFerramentas(el, ctx);
   else (views[view] || renderHoje)(el, n);
@@ -144,9 +149,11 @@ function render() {
   const b = $("#badgeHoje"); b.textContent = late; b.classList.toggle("hidden", !late);
   $$('[data-view="alunos"],[data-view="presenca"]').forEach(b => b.classList.toggle("hidden", !n.students));
   $$('[data-view="rota"]').forEach(b => b.classList.toggle("hidden", !n.route));
+  $$('[data-view="ambulante"]').forEach(b => b.classList.toggle("hidden", !n.challenge));
+  $$('[data-view="eventos"]').forEach(b => b.classList.toggle("hidden", !n.eventPolicy));
   $$('[data-view="os"]').forEach(b => b.classList.toggle("hidden", !n.workOrders));
   $$('[data-view="ferramentas"]').forEach(b => { b.classList.toggle("hidden", !(n.tools || []).length); const s = b.querySelector("span"); if (s) s.textContent = (n.tools || [])[0] === "honorarios" ? "Honorários" : "CMV e fichas"; });
-  $$(".nav-campo").forEach(g => g.classList.toggle("hidden", !n.route));
+  $$(".nav-campo").forEach(g => g.classList.toggle("hidden", !(n.route || n.challenge || n.eventPolicy)));
   $$('[data-view="captar"]').forEach(b => b.classList.toggle("hidden", !!n.pf));
   applyRole(); applyPerms();
   const pend = nicheAppointments().filter(x => x.status === "pendente").length; const ba = $("#badgeAtend"); if (ba) { ba.textContent = pend; ba.classList.toggle("hidden", !pend); }
@@ -360,7 +367,7 @@ function renderContas(el, n) {
     inativos: `Clientes sem compra há mais de ${cfg.inativoDias} dias e negócios perdidos.`, reativacao: `Clientes inativos${cfg.recompraDias ? `, com recompra vencida (${cfg.recompraDias} dias)` : ""} e perdidos há mais de ${cfg.reativarPerdidoDias} dias.` }[accFilter.tab];
   el.innerHTML = `
     ${head("Carteira", `${esc(n.entity.plural)}: ${list.length} de ${all.length}${tabHint ? ". " + esc(tabHint) : ""}`,
-      `${n.pf ? "" : `<button class="btn" id="btnCnpjLote" title="Conferir e completar CNPJs na Receita">${ic("search")}Achar CNPJs</button>`}<button class="btn ghost" id="btnCartCfg" title="Prazos da carteira">${ic("settings")}Prazos</button><button class="btn" id="btnCsv">${ic("download")}Exportar CSV</button><button class="btn pri" data-new>${ic("plus")}Adicionar</button>`)}
+      `${n.route ? `<button class="btn" id="btnSemCompra" title="Importar e completar a lista de clientes sem compra">${ic("upload")}Clientes sem compra</button>` : ""}${n.pf ? "" : `<button class="btn" id="btnCnpjLote" title="Conferir e completar CNPJs na Receita">${ic("search")}Achar CNPJs</button>`}<button class="btn ghost" id="btnCartCfg" title="Prazos da carteira">${ic("settings")}Prazos</button><button class="btn" id="btnCsv">${ic("download")}Exportar CSV</button><button class="btn pri" data-new>${ic("plus")}Adicionar</button>`)}
     <div class="tabsbar" role="tablist" aria-label="Situação na carteira">${TABS.map(([k, l]) => `<button role="tab" id="tab-${k}" aria-selected="${accFilter.tab === k}" data-tab2="${k}">${l}<span class="n">${counts[k]}</span></button>`).join("")}</div>
     <div class="toolbar">
       <label class="search" style="width:300px">${ic("search")}<input id="fQ" placeholder="Empresa, contato, telefone, e-mail, CNPJ, bairro" value="${esc(accFilter.q)}" aria-label="Buscar na carteira"></label>
@@ -398,6 +405,7 @@ function renderContas(el, n) {
   $$("[data-sort]", el).forEach(h => { const go = () => { const k = h.dataset.sort; accSort = { key: k, dir: accSort.key === k ? -accSort.dir : 1 }; render(); }; h.onclick = go; h.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; });
   $$("[data-new]", el).forEach(b => b.onclick = () => newAccount());
   const cl = $("#btnCnpjLote", el); if (cl) cl.onclick = () => cnpjBatchModal(n, ctx);
+  const sc = $("#btnSemCompra", el); if (sc) sc.onclick = () => semCompraModal(n, ctx);
   $$("a[data-nav]", el).forEach(x => x.addEventListener("click", e => e.stopPropagation()));
   $$("[data-call]", el).forEach(b => b.onclick = () => contact(accountById(b.dataset.call), "call"));
   $$("[data-mail]", el).forEach(b => b.onclick = () => { const a = accountById(b.dataset.mail); const t = n.emailTemplates[0]; contact(a, "email", renderTemplate(t.body, a), renderTemplate(t.subject, a)); });
@@ -941,7 +949,7 @@ function init() {
   });
   kv.install(); kv.onApplied = () => { try { render(); } catch (e) { /* ignore */ } };
   setSync("local");
-  const VIEWS = ["hoje", "agentes", "contas", "pipeline", "rota", "os", "ferramentas", "agenda", "prospeccao", "captar", "ligacoes", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
+  const VIEWS = ["hoje", "agentes", "contas", "pipeline", "rota", "ambulante", "eventos", "os", "ferramentas", "agenda", "prospeccao", "captar", "ligacoes", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
   // Link direto para um nicho: ?nicho=bamba (pode vir com #rota). Só troca para nichos que existem.
   const qn = new URLSearchParams(location.search).get("nicho");
   if (qn && getNiche(qn) && state.activeNiche !== qn) { state.activeNiche = qn; saveNow(); }

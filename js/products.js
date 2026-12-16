@@ -35,8 +35,9 @@ export function renderProdutos(el, ctx) {
       <div class="metric"><div class="l">Catálogo</div><div class="v">${prods.filter(p => p.active !== false).length}</div><div class="s">${lowStock.length ? lowStock.length + " com estoque baixo" : "itens ativos"}</div></div>
     </div>
     <div class="seg" style="margin-top:16px">${[["pedidos", "Pedidos"], ["catalogo", "Catálogo"], ["revenda", "Calculadora de revenda"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-pt="${k}">${l}</button>`).join("")}</div>
-    ${tab === "revenda" ? `<div id="rvBox"></div>` : tab === "catalogo" ? `<section class="panel" style="margin-top:12px"><div class="panel-h"><h3>Catálogo</h3><div class="row" style="gap:8px"><span class="meta">${prods.length}</span>${vitrineItems(prods, n).length ? `<button class="btn sm" id="prPrint">${ic("note")}Catálogo para o cliente (PDF)</button>` : ""}${(n.productCatalog || []).length ? `<button class="btn sm" id="prSeed">Carregar catálogo do nicho</button>` : ""}</div></div>
+    ${tab === "revenda" ? `<div id="rvBox"></div>` : tab === "catalogo" ? `<section class="panel" style="margin-top:12px"><div class="panel-h"><h3>Catálogo</h3><div class="row" style="gap:8px"><span class="meta">${prods.length}</span>${vitrineItems(prods, n).length ? `<button class="btn sm" id="prPrint">${ic("note")}Catálogo para o cliente (PDF)</button>` : ""}${n.terms ? `<button class="btn sm" id="prTerms">${ic("note")}Condições on trade (PDF)</button>` : ""}${(n.productCatalog || []).length ? `<button class="btn sm" id="prSeed">Carregar catálogo do nicho</button>` : ""}</div></div>
       ${(n.productCatalog || []).length && prods.some(p => p.price == null || p.price === "") ? `<div class="notice" style="margin:0 16px 12px">Itens com preço pendente${n.id === "bamba" ? ": a Bamba ainda não enviou a tabela de preço ao ponto" : ""}. Não invente valores; preencha quando houver fonte.</div>` : ""}<div class="panel-b flush">
+      ${termsPanelHtml(n)}
       ${vitrineHtml(prods, n)}
       ${prods.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Item</th><th>Tipo</th><th class="r">Preço</th><th class="r">Custo</th><th class="r">Margem</th><th class="r">Estoque</th><th></th></tr></thead><tbody>
         ${prods.map(p => { const mg = num(p.price) > 0 && p.cost != null && p.cost !== "" ? (num(p.price) - num(p.cost)) / num(p.price) : null;
@@ -58,6 +59,7 @@ export function renderProdutos(el, ctx) {
   $$("[data-pt]", el).forEach(b => b.onclick = () => { tab = b.dataset.pt; ctx.render(); });
   const rv = $("#rvBox", el); if (rv) renderCalculadora(rv, prods.filter(p => p.active !== false), n);
   const vt = $("#prPrint", el); if (vt) vt.onclick = () => printHtml(catalogDocHtml(prods, n));
+  const tm = $("#prTerms", el); if (tm) tm.onclick = () => printHtml(termsDocHtml(prods, n));
   const sd = $("#prSeed", el); if (sd) sd.onclick = () => { const k = seedNicheProducts(n); toast(k ? k + (k === 1 ? " item adicionado" : " itens adicionados") + (n.productCatalog && n.productCatalog.some(c=>c.price)?" com o preço informado.":" sem preço.") : "Catálogo já carregado: nada duplicado."); ctx.render(); };
   $$("[data-of]", el).forEach(b => b.onclick = () => { oflt = b.dataset.of; ctx.render(); });
   $$("[data-pe]", el).forEach(b => b.onclick = () => productModal(b.dataset.pe, ctx));
@@ -80,6 +82,22 @@ function vitrineHtml(prods, n) {
 function factsHtml(n) {
   const f = n.facts; if (!f || !Array.isArray(f.rows)) return "";
   return `<div id="prFacts" class="small" style="padding:0 16px 16px"><b>Informação nutricional (${esc(f.portion)})</b>: ${f.rows.map(([k, v]) => `${esc(k)} ${esc(v)}`).join(" · ")}. ${esc((f.claims || []).join(", "))}. <span class="faint">Fonte: ${esc(f.source)}.</span></div>`;
+}
+/** Condições comerciais da tabela on trade (só o que consta no PDF da Bamba; cita a fonte). */
+function termsPanelHtml(n) {
+  const t = n.terms; if (!t) return "";
+  return `<div id="prTermsBox" style="padding:12px 16px 0"><div class="small"><b>Condições on trade (${esc(t.audience)})</b>: valor NF ${brl(t.unitNF)} por lata · pedido mínimo ${t.minCans} latas (${t.minPacks} packs de ${n.pack ? n.pack.size : 6}) · entrega ${esc(t.delivery)} · pagamento ${esc(t.payment)}. <span class="faint">Fonte: ${esc(t.source)}. Exclusividade, comissão e frete não constam do PDF.</span></div></div>`;
+}
+/** Material de condições comerciais para o cliente (segundo PDF; o catálogo com imagens continua separado). Nada de custo interno, margem ou dados de investidor. */
+function termsDocHtml(prods, n) {
+  const t = n.terms || {}, prof = state.profile || {}, f = n.facts, items = n.productCatalog || [];
+  const card = (k, v) => `<div style="border:1px solid #ccc;border-left:6px solid #49AE53;border-radius:8px;padding:8px 10px"><div class="small" style="color:#555;text-transform:uppercase;letter-spacing:.04em">${esc(k)}</div><div style="font-size:16px"><b>${v}</b></div></div>`;
+  return `<div class="prop-doc"><div class="prop-h" style="background:${esc(n.color || "#001F5F")};color:#fff;padding:14px 16px;border-radius:10px;align-items:center;gap:12px">${n.logo ? `<img src="${esc(n.logo)}" alt="${esc(n.name)}" style="height:46px;width:auto;display:block">` : ""}<div style="flex:1"><div class="prop-t" style="color:#fff">Condições comerciais · Rio de Janeiro · On trade</div><div style="color:#FFAABF">Clientes: ${esc(t.audience || "")}</div></div></div>
+    <div style="display:grid;grid-template-columns:repeat(${Math.min(3, items.length || 1)},1fr);gap:12px;margin:14px 0">${items.map(c => `<div style="border:1px solid #ccc;border-radius:10px;padding:10px"><div style="font-size:18px"><b>${esc((c.name || "").replace(/^Bamba\s+/, "").replace(/\s+lata.*$/, ""))}</b></div>${c.tagline ? `<div style="color:#B8459B"><b>${esc(c.tagline)}</b></div>` : ""}<div class="small" style="margin-top:6px">${esc((c.description || "").replace(/\s*Valor NF.*$/, ""))}</div></div>`).join("")}</div>
+    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:10px 0">${card("Pedido mínimo", `${t.minCans} latas (${t.minPacks} packs de ${n.pack ? n.pack.size : 6} un.)`)}${card("Prazo de entrega", esc(t.delivery || ""))}${card("Prazo de pagamento", esc(t.payment || ""))}${card("Valor unitário (NF)", brl(t.unitNF))}</div>
+    ${f && Array.isArray(f.claims) ? `<p class="small" style="margin-top:10px"><b>${esc(f.claims.join(" · "))}</b></p>` : ""}
+    <p class="small muted">Condições da tabela on trade da Bamba para o Rio de Janeiro. Pedidos fora dessas condições são combinados caso a caso.</p>
+    ${prof.name ? `<p class="small muted">${esc(prof.name)}${prof.company ? " · " + esc(prof.company) : ""}</p>` : ""}</div>`;
 }
 /** Catálogo para o cliente: só o que serve ao ponto de venda (sabores, preço ao ponto, atributos da lata). Nada de custo, margem interna ou dados de investidor. */
 function catalogDocHtml(prods, n) {
