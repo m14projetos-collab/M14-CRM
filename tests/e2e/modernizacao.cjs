@@ -36,10 +36,13 @@ const ts = d => new Date(day(d) + "T12:00:00").toISOString();
   ];
   const activities = [
     { id: "t1", account_id: "a4", niche: "bamba", kind: "task", title: "Retorno da degustação", due_date: day(-2), channel: "WhatsApp", created_at: ts(-4) },
-    { id: "o1", account_id: "a1", niche: "bamba", kind: "meeting", channel: "Pedido", title: "Pedido: 48 latas", done_at: ts(-5), created_at: ts(-5) }
+    { id: "o1", account_id: "a1", niche: "bamba", kind: "meeting", channel: "Pedido", title: "Pedido: 48 latas", done_at: ts(-5), created_at: ts(-5) },
+    { id: "on-note", account_id: "a1", niche: "bamba", kind: "note", title: "Pedido On Trade criado", created_at: ts(0) }
   ];
+  const order = (id, status, tipo, created_at = ts(0)) => ({ id, account_id: "a1", status, on_trade: { tipo }, created_at });
+  const orders = [order("ab1234-sale", "aberto", "venda"), order("000001-cancel", "cancelado", "venda"), order("000002-bonus", "aberto", "bonificacao"), order("000003-old", "pago", "venda", "2026-05-01T01:30:00Z")];
   await page.goto(BASE);
-  await page.evaluate(({ accounts, activities }) => { localStorage.setItem("m14_crm_v1", JSON.stringify({ activeNiche: "bamba", profile: { name: "Michel Alessandro", company: "Bamba", phone: "" }, accounts, activities })); }, { accounts, activities });
+  await page.evaluate(({ accounts, activities, orders }) => { localStorage.setItem("m14_crm_v1", JSON.stringify({ activeNiche: "bamba", profile: { name: "Michel Alessandro", company: "Bamba", phone: "" }, accounts, activities, orders })); }, { accounts, activities, orders });
   await page.reload(); await page.waitForTimeout(300);
 
   // 1. tema: sistema (escuro emulado) → claro → escuro; preferência persistida
@@ -76,7 +79,26 @@ const ts = d => new Date(day(d) + "T12:00:00").toISOString();
   ok(await page.locator(".kpi").count() >= 10, "Início mostra os indicadores comerciais");
   const kpi = async id => (await page.locator(`.kpi[data-kpi="${id}"]`).first().textContent()).replace(/\s+/g, " ");
   ok((await kpi("won")).includes("720"), "vendas fechadas no mês = valor estimado do cliente ganho (120 × R$ 6)");
-  ok((await kpi("orders")).includes("1"), "pedidos no período (rota) = 1");
+  const ordersCard = page.locator('.kpi[data-kpi="orders"]:not(.lead)');
+  ok((await ordersCard.locator(".v").textContent()).trim() === "2", "pedidos no mês incluem ficha e Rota, sem cancelamento, bonificação exclusiva ou nota duplicada");
+  ok((await page.textContent(".goal-of")).includes("2 de 15"), "meta mensal usa a mesma contagem");
+  await ordersCard.click();
+  const orderDetails = await page.textContent(".modal");
+  ok(orderDetails.includes("#AB1234") && orderDetails.includes("Pedido: 48 latas") && !orderDetails.includes("#000002"), "detalhe do indicador mostra as linhas que entraram na meta");
+  await closeModals();
+  const dateCheck = await page.evaluate(async () => {
+    const { bambaCommercialOrders, bambaOrdersInRange } = await import("/js/products.js");
+    const rows = bambaCommercialOrders();
+    return [bambaOrdersInRange(rows, [new Date(2026, 3, 30), new Date(2026, 4, 1)]).some(o => o.title === "Pedido #000003"),
+      bambaOrdersInRange(rows, [new Date(2026, 4, 1), new Date(2026, 4, 2)]).some(o => o.title === "Pedido #000003")];
+  });
+  ok(dateCheck[0] && !dateCheck[1], "pedido logo após meia-noite UTC pertence ao dia anterior em São Paulo");
+  await page.click("#homeEditGoals");
+  await page.fill("#g_pedidos", "12");
+  await page.getByRole("button", { name: "Salvar metas" }).click();
+  ok((await page.textContent(".goal-of")).includes("2 de 12") && await page.locator("#homeEditGoals").isVisible(), "meta editada e atualizada sem sair do Início");
+  await page.reload();
+  ok((await page.textContent(".goal-of")).includes("2 de 12"), "meta editada continua salva após recarregar");
   ok((await kpi("late")).includes("1"), "follow-ups vencidos = 1");
   ok((await kpi("newLeads")).includes("2"), "novos leads no mês = 2");
   ok((await kpi("reorder")).includes("2"), "recompra vencida = 2 (último pedido acima de 21 dias)");

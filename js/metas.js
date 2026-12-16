@@ -1,15 +1,17 @@
 // M14 CRM — Metas do mês, atingimento, gráficos, briefing (regras locais + IA opcional) e Roteiro de ligações.
-// Metas ficam neste aparelho (localStorage m14_goals). Números vêm só dos dados cadastrados; a IA recebe totais, nunca contatos.
+// Metas usam m14_goals, sincronizado pelo m14_kv quando conectado. A IA recebe totais.
 import { state, niche, nicheAccounts, accountById, addActivity, updateActivity, ensureTask, moveStage, openTasks, accountValue, todayIso, nowIso, onlyDigits } from "./store.js";
 import { esc, $, $$, toast, openModal, money, moneyShort, fmtDate, daysFromToday, relDay, ic, confirmBox } from "./ui.js";
 import { ROUTE_CH, reorderDue, bairroOf } from "./route.js";
 import { loadPool } from "./leads.js";
 import * as agent from "./agent.js";
+import { bambaCalendarToday, bambaCommercialOrders, bambaOrdersInRange } from "./products.js";
+import { canEdit } from "./permissoes.js";
 
 const GOALS_KEY = "m14_goals";
 
 // ---------------------------------------------------------------- períodos
-function monthRange(offset) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(1); d.setMonth(d.getMonth() + (offset || 0)); const e = new Date(d); e.setMonth(e.getMonth() + 1); return [d, e]; }
+function monthRange(offset, today = new Date()) { const d = new Date(today); d.setHours(0, 0, 0, 0); d.setDate(1); d.setMonth(d.getMonth() + offset); const e = new Date(d); e.setMonth(e.getMonth() + 1); return [d, e]; }
 function businessDays(from, to) { let k = 0; const d = new Date(from); while (d < to) { const w = d.getDay(); if (w && w !== 6) k++; d.setDate(d.getDate() + 1); } return k; }
 function inRange(iso, r) { if (!iso) return false; const t = new Date(iso); return t >= r[0] && t < r[1]; }
 
@@ -26,7 +28,7 @@ export function metricDefs(n) {
   if (n.route) list.push(
     { id: "visitas", label: "Visitas", count: r => acts(r, x => x.channel === ROUTE_CH.visit) },
     { id: "degustacoes", label: "Degustações", count: r => acts(r, x => x.channel === ROUTE_CH.tasting) },
-    { id: "pedidos", label: "Pedidos", count: r => acts(r, x => x.channel === ROUTE_CH.order) });
+    { id: "pedidos", label: "Pedidos", count: r => n.id === "bamba" ? bambaOrdersInRange(bambaCommercialOrders(), r).length : acts(r, x => x.channel === ROUTE_CH.order) });
   else list.push({ id: "reunioes", label: "Reuniões", count: r => acts(r, x => x.kind === "meeting") });
   list.push(
     { id: "ganhos", label: n.route ? "Pontos que viraram clientes" : "Clientes ganhos", count: r => accs().filter(a => a.stage === 6 && inRange(a.won_at, r)).length },
@@ -47,20 +49,22 @@ export function setGoals(n, g) { const all = allGoals(); all[n.id] = g; try { lo
 
 /** Atingimento do mês: realizado, meta, %, projeção pelo ritmo de dias úteis e quanto falta por dia útil. */
 export function attainment(n) {
-  const r = monthRange(0); const today = new Date(); today.setHours(0, 0, 0, 0); const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1);
+  const today = n.id === "bamba" ? bambaCalendarToday() : new Date(); today.setHours(0, 0, 0, 0);
+  const r = monthRange(0, today), previous = monthRange(-1, today);
+  const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1);
   const total = businessDays(r[0], r[1]), done = Math.max(1, businessDays(r[0], tomorrow)), left = Math.max(0, businessDays(tomorrow, r[1]));
   const g = getGoals(n);
   return metricDefs(n).map(m => {
     const v = m.count(r); const goal = Number(g[m.id]) || 0;
     const proj = Math.round(v / done * total);
     return { id: m.id, label: m.label, money: !!m.money, value: v, goal, pct: goal ? Math.round(v / goal * 100) : null,
-      proj, onTrack: goal ? proj >= goal : null, perDay: goal && left ? Math.max(0, Math.ceil((goal - v) / left)) : 0, prev: m.count(monthRange(-1)) };
+      proj, onTrack: goal ? proj >= goal : null, perDay: goal && left ? Math.max(0, Math.ceil((goal - v) / left)) : 0, prev: m.count(previous) };
   });
 }
 /** Série semanal (últimas 8 semanas, segunda a domingo). */
 export function weeklySeries(n, id, weeks) {
   const m = metricDefs(n).find(x => x.id === id); if (!m) return [];
-  const w = weeks || 8; const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  const w = weeks || 8; const d = n.id === "bamba" ? bambaCalendarToday() : new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
   const out = [];
   for (let i = w - 1; i >= 0; i--) { const s = new Date(d); s.setDate(s.getDate() - i * 7); const e = new Date(s); e.setDate(e.getDate() + 7); out.push({ label: s.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }), v: m.count([s, e]) }); }
   return out;
@@ -138,10 +142,10 @@ export async function aiSuggestions(n) {
 // ---------------------------------------------------------------- painel de metas (Relatórios)
 export function goalsPanelHtml(n) {
   const at = attainment(n); const g = getGoals(n);
-  const mName = new Date().toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  const mName = (n.id === "bamba" ? bambaCalendarToday() : new Date()).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
   const keys = n.route ? ["visitas", "pedidos", "leads"] : ["contatos", "ganhos", "leads"];
   const colors = ["var(--niche, #3B6FD8)", "#22955A", "#7352C7"];
-  return `<section class="panel goals"><div class="panel-h"><h3>Metas de ${esc(mName)}</h3><div class="row" style="gap:6px"><button class="btn sm no-print" id="gEdit">${ic("target")}Editar metas</button></div></div>
+  return `<section class="panel goals"><div class="panel-h"><h3>Metas de ${esc(mName)}</h3>${canEdit("relatorios") ? `<button class="btn sm no-print" id="gEdit">${ic("target")}Editar metas</button>` : ""}</div>
     <div class="panel-b">
       ${g._premissa ? `<div class="hint" style="margin-bottom:10px">Metas iniciais vindas das premissas da rota (semana vezes 4). Ajuste em Editar metas.</div>` : ""}
       <div class="goal-grid">${at.map(x => `<div class="goal ${x.goal ? (x.onTrack ? "on" : "off") : "none"}">
@@ -164,13 +168,21 @@ export function bindGoalsPanel(el, n, ctx) {
   $$("[data-go]", el).forEach(b => b.onclick = () => ctx.switchView(b.dataset.go));
   $$("[data-open]", el).forEach(b => b.onclick = ev => { ev.preventDefault(); ctx.openAccount(b.dataset.open); });
 }
-function goalsModal(n, ctx) {
+export function goalsModal(n, ctx) {
+  if (!canEdit("relatorios")) return;
   const g = getGoals(n); const defs = metricDefs(n);
-  const m = openModal({ title: "Metas do mês", size: "sm", body: `<div class="stack"><div class="hint">Deixe em branco o que não quer acompanhar. As metas ficam neste aparelho.</div>
+  const m = openModal({ title: "Metas do mês", size: "sm", body: `<div class="stack"><div class="hint">Deixe em branco o que não quer acompanhar. Os valores se aplicam a cada mês.</div>
     ${defs.map(d => `<div class="field"><label class="f" for="g_${d.id}">${esc(d.label)}${d.money ? " (R$)" : ""}</label><input class="input" type="number" min="0" step="${d.money ? "0.01" : "1"}" id="g_${d.id}" value="${g[d.id] ?? ""}"></div>`).join("")}</div>`,
     footer: `<button class="btn" data-x>Cancelar</button><button class="btn pri" data-ok>Salvar metas</button>` });
   m.querySelector("[data-x]").onclick = () => m.close();
-  m.querySelector("[data-ok]").onclick = () => { const out = {}; defs.forEach(d => { const v = $("#g_" + d.id, m).value; if (v !== "") out[d.id] = Number(v); }); setGoals(n, out); m.close(); toast("Metas salvas."); ctx.render(); };
+  m.querySelector("[data-ok]").onclick = () => {
+    if (!canEdit("relatorios")) return;
+    const invalid = m.querySelector("input:invalid");
+    if (invalid) { invalid.reportValidity(); return; }
+    const out = {};
+    defs.forEach(d => { const v = $("#g_" + d.id, m).value; if (v !== "") out[d.id] = Number(v); });
+    setGoals(n, out); m.close(); toast("Metas salvas."); ctx.render();
+  };
 }
 
 // ---------------------------------------------------------------- roteiros (visita e ligação)

@@ -5,6 +5,8 @@ import { esc, $, $$, money, moneyShort, fmtDate, daysFromToday, relDay, ic, open
 import { getGoals } from "./metas.js";
 import { ROUTE_CH, reorderDue } from "./route.js";
 import { carteiraCfg, classify, isCustomer, isOpenDeal, noNextAction, stalledDeals } from "./carteira.js";
+import { bambaCalendarToday, bambaCommercialOrders, bambaOrdersInRange } from "./products.js";
+import { canEdit, canView } from "./permissoes.js";
 
 const PKEY = "m14_period";
 export const PERIODS = [["hoje", "Hoje"], ["semana", "Semana"], ["mes", "Mês"], ["trimestre", "Trimestre"], ["ano", "Ano"], ["custom", "Período"]];
@@ -19,8 +21,8 @@ export function setPeriod(p) { try { sessionStorage.setItem(PKEY, JSON.stringify
 function d0(x) { const d = new Date(x); d.setHours(0, 0, 0, 0); return d; }
 function iso(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
 /** Intervalo [início, fim) em horário local, mais o período anterior de mesmo tamanho. */
-export function periodRange(p) {
-  const t = d0(new Date()); let a, b, prevA, prevB;
+export function periodRange(p, n) {
+  const t = n?.id === "bamba" ? bambaCalendarToday() : d0(new Date()); let a, b, prevA, prevB;
   const k = (p && p.kind) || "mes";
   if (k === "hoje") { a = t; b = new Date(t); b.setDate(b.getDate() + 1); prevA = new Date(t); prevA.setDate(prevA.getDate() - 1); prevB = t; }
   else if (k === "semana") { a = new Date(t); a.setDate(a.getDate() - ((a.getDay() + 6) % 7)); b = new Date(a); b.setDate(b.getDate() + 7); prevA = new Date(a); prevA.setDate(prevA.getDate() - 7); prevB = a; }
@@ -38,8 +40,8 @@ export function inR(v, r) { if (!v) return false; const s = String(v); const t =
 /** Fórmulas exibidas na tela e na documentação (docs/indicadores.md). */
 export const FORMULAS = [
   ["Vendas fechadas", "Contas que passaram a ganho (data do ganho, won_at) dentro do período. Valor = soma de quantidade × valor unitário da ficha (estimativa cadastrada)."],
-  ["Pedidos (rota)", "Registros de Pedido na Rota de visitas com data dentro do período."],
-  ["Meta", "Meta mensal definida em Relatórios > Metas. Só aparece com o período Mês. Atingido = realizado ÷ meta."],
+  ["Pedidos (rota)", "Registros de Pedido da Rota no período. Na Bamba, também inclui os pedidos comerciais da ficha, sem cancelados ou pedidos só de bonificação. Datas da Bamba no horário de Brasília."],
+  ["Meta", "Atingido = realizado ÷ meta mensal. Selecione Mês para comparar. Na Bamba, o editor também está no Início."],
   ["Pipeline aberto", "Soma do valor das oportunidades em aberto (antes de virar cliente), hoje. Não depende do período."],
   ["Previsão ponderada", "Soma de valor × probabilidade da fase de cada oportunidade em aberto. É estimativa, não garantia."],
   ["Taxa de conversão", "Ganhos ÷ (ganhos + perdidos) com data de ganho ou perda no período."],
@@ -55,11 +57,13 @@ export const FORMULAS = [
 
 /** Calcula os indicadores do Início para o nicho e o período. Cada um traz as linhas que o explicam (clique). */
 export function computeKpis(n, p) {
-  const r = periodRange(p); const R = [r.from, r.to]; const P = r.prev;
+  const r = periodRange(p, n); const R = [r.from, r.to]; const P = r.prev;
   const accs = nicheAccounts(n.id); const cfg = carteiraCfg(n);
   const won = rg => accs.filter(a => isCustomer(a, n) && inR(a.won_at, rg));
   const lost = rg => accs.filter(a => a.stage === 0 && inR(a.lost_at, rg));
-  const orders = rg => state.activities.filter(x => x.niche === n.id && x.kind !== "task" && x.channel === ROUTE_CH.order && inR(x.done_at || x.created_at, rg));
+  const bambaOrders = n.id === "bamba" ? bambaCommercialOrders() : null;
+  const orders = rg => bambaOrders ? bambaOrdersInRange(bambaOrders, rg) : state.activities.filter(x => x.niche === n.id && x.kind !== "task" && x.channel === ROUTE_CH.order && inR(x.done_at || x.created_at, rg));
+  const periodOrders = n.route ? orders(R) : [];
   const sum = l => l.reduce((s, a) => s + accountValue(a), 0);
   const open = accs.filter(a => isOpenDeal(a, n));
   const tasks = openTasks(n.id);
@@ -73,14 +77,14 @@ export function computeKpis(n, p) {
   const goals = getGoals(n);
   const goalKey = n.route ? "pedidos" : (Number(goals.receita) ? "receita" : "ganhos");
   const goal = Number(goals[goalKey]) || 0;
-  const goalDone = goalKey === "pedidos" ? orders(R).length : goalKey === "receita" ? sum(w) : w.length;
+  const goalDone = goalKey === "pedidos" ? periodOrders.length : goalKey === "receita" ? sum(w) : w.length;
   const charges = nicheCharges(n.id).filter(c => c.status !== "cancelada");
   const fat = charges.filter(c => inR(c.due_date, R)), rec = charges.filter(c => c.status === "paga" && inR(c.paid_at || c.due_date, R));
   const newLeads = accs.filter(a => inR(a.created_at, R)), newLeadsPrev = accs.filter(a => inR(a.created_at, P));
   return {
     range: r, goalKey, goal, goalDone, goalPremissa: !!goals._premissa, isMonth: r.kind === "mes",
     won: { n: w.length, v: sum(w), prevN: wp.length, prevV: sum(wp), rows: w },
-    orders: n.route ? { n: orders(R).length, prevN: orders(P).length, rows: orders(R) } : null,
+    orders: n.route ? { n: periodOrders.length, prevN: orders(P).length, rows: periodOrders } : null,
     lost: { n: l.length, prevN: lp.length, rows: l },
     conv, convPrev,
     pipe: { v: sum(open), n: open.length, rows: open },
@@ -103,8 +107,8 @@ function delta(cur, prev, label) {
 }
 
 /** Faixa de período reaproveitável (Início e Relatórios). onChange recebe o novo período. */
-export function periodBarHtml(p, extra) {
-  const r = periodRange(p);
+export function periodBarHtml(p, extra, range = periodRange(p)) {
+  const r = range;
   return `<div class="periodbar" role="group" aria-label="Período">
     <div class="seg" role="tablist">${PERIODS.map(([k, l]) => `<button role="tab" aria-selected="${p.kind === k}" class="${p.kind === k ? "on" : ""}" data-period="${k}">${l}</button>`).join("")}</div>
     ${p.kind === "custom" ? `<div class="dates"><label class="hidden" for="pFrom">De</label><input class="input" type="date" id="pFrom" value="${esc(p.from || todayIso(-30))}" aria-label="De"><span class="muted small">a</span><input class="input" type="date" id="pTo" value="${esc(p.to || todayIso())}" aria-label="Até"></div>` : ""}
@@ -125,9 +129,14 @@ export function kpisHtml(k, n) {
   const wonLabel = n.route ? "Pontos que viraram clientes" : "Vendas fechadas";
   const wonVal = k.won.v ? moneyShort(k.won.v) : String(k.won.n);
   const wonSub = k.won.v ? `${k.won.n} ${k.won.n === 1 ? "negócio" : "negócios"} · valor estimado na ficha` : (k.won.n ? "Valor indisponível: ficha sem quantidade × preço" : "Nenhum fechamento no período");
+  const editBambaGoals = n.id === "bamba" && canEdit("relatorios");
   let meta;
   if (!k.isMonth) meta = `<div class="kpi lead na"><span class="l">Meta comercial</span><span class="v">Escolha Mês</span><span class="s">A meta é mensal. Selecione o período Mês para comparar.</span></div>`;
-  else if (!k.goal) meta = `<button class="kpi lead na" data-go="relatorios" type="button"><span class="l">Meta comercial</span><span class="v">Sem meta definida</span><span class="s">Defina em Relatórios &gt; Metas do mês.</span></button>`;
+  else if (!k.goal) {
+    const emptyGoal = '<span class="l">Meta comercial</span><span class="v">Sem meta definida</span>';
+    meta = editBambaGoals ? `<div class="kpi lead na">${emptyGoal}<span class="s">Defina a meta de pedidos.</span></div>`
+      : `<button class="kpi lead na" data-go="relatorios" type="button">${emptyGoal}<span class="s">Defina em Relatórios &gt; Metas do mês.</span></button>`;
+  }
   else {
     const pct = Math.round(k.goalDone / k.goal * 100);
     const lbl = { pedidos: "pedidos", receita: "receita", ganhos: "clientes ganhos" }[k.goalKey];
@@ -136,10 +145,13 @@ export function kpisHtml(k, n) {
       <span class="v">${pct}% <span class="goal-of">${fmt(k.goalDone)} de ${fmt(k.goal)}</span></span><span class="bar" aria-hidden="true"><i style="width:${Math.min(100, pct)}%"></i></span>
       <span class="s">Falta ${fmt(Math.max(0, k.goal - k.goalDone))}</span></button>`;
   }
+  if (editBambaGoals) {
+    meta = `<div class="kpi lead goal-kpi">${meta}<button class="btn sm ghost" id="homeEditGoals" type="button">${ic("target")}Editar metas</button></div>`;
+  }
   const cards = [
     card("won", wonLabel, wonVal, wonSub, "lead", delta(k.won.v || k.won.n, k.won.prevV || k.won.prevN, prevLbl)),
     meta,
-    k.orders ? card("orders", "Pedidos no período", k.orders.n, "Registrados na Rota de visitas", "", delta(k.orders.n, k.orders.prevN, prevLbl)) : "",
+    k.orders ? card("orders", "Pedidos no período", k.orders.n, n.id === "bamba" && canView("operacao") ? "Pedidos comerciais da ficha e da Rota" : "Registrados na Rota de visitas", "", delta(k.orders.n, k.orders.prevN, prevLbl)) : "",
     card("pipe", "Pipeline aberto", moneyShort(k.pipe.v), `${k.pipe.n} ${k.pipe.n === 1 ? "oportunidade" : "oportunidades"} em aberto`),
     k.weighted.hasProb ? card("pipe", "Previsão ponderada", moneyShort(k.weighted.v), "Valor × probabilidade da fase (estimativa)") : "",
     card("late", "Follow-ups vencidos", `<span class="${k.late.n ? "bad" : ""}">${k.late.n}</span>`, `${k.late.today} para hoje · ${k.late.total} abertos`, k.late.n ? "warn" : ""),
@@ -174,7 +186,7 @@ export function openKpiRows(id, k, n, ctx) {
       if (kind === "acc") return `<tr><td class="name" data-open="${x.id}"><b>${esc(x.name)}</b></td><td>${esc(stageName(x))}</td><td class="r num">${accountValue(x) ? money(accountValue(x)) : '<span class="faint">–</span>'}</td><td>${esc(fmtDate(x.won_at || x.lost_at || x.created_at))}</td></tr>`;
       const a = acc(x.account_id);
       if (kind === "task") return `<tr><td>${esc(x.title)}</td><td class="name" ${a ? `data-open="${a.id}"` : ""}>${esc(a ? a.name : "")}</td><td class="due ${daysFromToday(x.due_date) < 0 ? "late" : "today"}">${esc(relDay(x.due_date))}</td></tr>`;
-      if (kind === "act") return `<tr><td>${esc(x.title)}</td><td class="name" ${a ? `data-open="${a.id}"` : ""}>${esc(a ? a.name : "")}</td><td>${esc(fmtDate(x.done_at || x.created_at))}</td></tr>`;
+      if (kind === "act") return `<tr><td>${esc(x.title)}${x.source ? `<div class="small faint">${esc(x.source)}</div>` : ""}</td><td class="name" ${a ? `data-open="${a.id}"` : ""}>${esc(a ? a.name : "")}</td><td>${esc(fmtDate(x.day || x.done_at || x.created_at))}</td></tr>`;
       return `<tr><td>${esc(x.description || "Cobrança")}</td><td class="name" ${a ? `data-open="${a.id}"` : ""}>${esc(a ? a.name : "")}</td><td class="r num">${money(x.amount)}</td><td>${esc(chargeStatus(x))}</td></tr>`;
     }).join("")}</tbody></table></div>${rows.length > 300 ? `<div class="hint">Mostrando 300 de ${rows.length}.</div>` : ""}`;
   const m = openModal({ title: titles[id] || "Registros", body: `<div class="muted small" style="margin-bottom:10px">${rows.length} ${rows.length === 1 ? "registro" : "registros"} · ${esc(k.range.label)}</div>${body}` });

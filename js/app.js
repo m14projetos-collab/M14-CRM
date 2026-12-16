@@ -20,7 +20,7 @@ import { renderRota, bairroOf, matchBairro } from "./route.js";
 import { nicheMarkHtml } from "./niches.js";
 import { applyBrand, brandTokens, readLogo, HEX } from "./theme.js";
 import { renderCaptar, partnersHtml, bindPartners } from "./leads.js";
-import { renderLigacoes, goalsPanelHtml, bindGoalsPanel, briefingHtml, callScript, visitScript } from "./metas.js";
+import { renderLigacoes, goalsPanelHtml, bindGoalsPanel, goalsModal, briefingHtml, callScript, visitScript } from "./metas.js";
 import { getPeriod, computeKpis, kpisHtml, openKpiRows, periodBarHtml, bindPeriodBar, formulasHtml } from "./dashboard.js";
 import { TABS, STATUS_LABEL, classify, carteiraCfg, setCarteiraCfg, matchQuery, regionOf, isOpenDeal } from "./carteira.js";
 import { renderPipeline, closePanel } from "./pipeline.js";
@@ -267,7 +267,7 @@ function renderHoje(el, n) {
   el.innerHTML = `
     ${head(greet, `${esc(date.charAt(0).toUpperCase() + date.slice(1))}. ${due.length ? `${due.length} ${due.length === 1 ? "tarefa pede" : "tarefas pedem"} atenção.` : "Nenhuma tarefa atrasada."}`,
       `${n.route ? `<button class="btn pri" data-go="rota">${ic("route")}Rota de hoje</button>` : ""}${n.pf ? "" : `<button class="btn" data-go="captar">${ic("pin")}Captar leads</button>`}<button class="btn" data-go="agentes">${ic("assist")}Assistente do dia</button><button class="btn" data-go="ligacoes">${ic("phone")}Ligações</button>`)}
-    ${periodBarHtml(per)}
+    ${periodBarHtml(per, "", kp.range)}
     ${kpisHtml(kp, n)}
     <div style="margin-top:10px">${formulasHtml()}</div>
     ${nicheCharges().length ? (() => { const bs = billingSummary(); const rq = reguaQueue().length; return `<section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Financeiro</h3><button class="btn ghost sm" data-go="cobrancas">Abrir cobranças</button></div>
@@ -287,6 +287,7 @@ function renderHoje(el, n) {
       <li>Use WhatsApp, ligação e e-mail pela ficha. O contato fica registrado e o follow-up é agendado.</li></ol></div></section>`}`;
   bindCommon(el);
   bindPeriodBar(el, per, () => render());
+  const editGoals = $("#homeEditGoals", el); if (editGoals) editGoals.onclick = () => goalsModal(n, ctx);
   $$("[data-kpi]", el).forEach(b => b.onclick = () => openKpiRows(b.dataset.kpi, kp, n, ctx));
   $$("[data-plan]", el).forEach(b => b.onclick = () => { ensureTask(b.dataset.plan, "Próximo contato", 2, "WhatsApp"); toast("Tarefa criada para daqui a 2 dias."); render(); });
 }
