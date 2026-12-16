@@ -115,7 +115,11 @@ const ok = (c, m) => { if (c) { pass++; console.log("ok  ", m); } else { fail++;
   ok(await page.evaluate(async () => (await import("./js/billing.js")).reguaQueue().length === 0), "régua zera após o envio");
   ok(await page.evaluate(() => window.M14.state.activities.some(a => a.kind === "whatsapp" && /Cobrança enviada/.test(a.title))), "envio registrado no histórico da ficha");
   // baixa
-  await page.locator("[data-fs=vencidas]").click(); await page.waitForTimeout(100);
+  await page.locator("#bgAtraso").click(); await page.waitForTimeout(100);
+  ok(await page.locator("#bgClientesAtrasados [data-bg-cliente]").count() === 1 &&
+    /dia de atraso/.test(await page.locator("#bgClientesAtrasados").textContent()), "indicador Em atraso abre vencidas agrupadas por cliente com dias de atraso");
+  await page.locator("#bgClientesAtrasados [data-bg-cliente]").click();
+  ok(await page.locator("#bgLimparCliente").isVisible() && await page.locator("[data-cp]").count() === 1, "selecionar cliente filtra suas cobranças vencidas");
   await page.click("[data-cp]"); await page.fill("#pyNf", "2027/000123"); await page.click("#pyOk"); await page.waitForTimeout(150);
   ok(await page.evaluate(() => { const c = window.M14.state.charges.find(c => c.description === "Taxa de matrícula"); return c.status === "paga" && c.paid_amount === 400 && c.nfse_number === "2027/000123"; }), "baixa manual com NFS-e");
   ok((await page.textContent(".metrics")).replace(/\s/g, " ").includes("R$ 400"), "recebido no mês atualizado");

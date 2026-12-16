@@ -78,6 +78,7 @@ export function chargeMessage(c, kind) {
 }
 const BRL2 = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 function money2(v) { return BRL2.format(Number(v) || 0); }
+function atrasoDias(dias) { return dias === 1 ? "1 dia de atraso" : `${dias} dias de atraso`; }
 function waUrl(phone, text) {
   let d = onlyDigits(phone); if (!d) return "";
   if (d.length <= 11) d = "55" + d.replace(/^0+/, "");
@@ -135,16 +136,33 @@ export function billingSummary(nid) {
 }
 
 // ---------------------------------------------------------------- tela
-let filter = { status: "pendentes", q: "" };
+let filter = { status: "pendentes", q: "", accountId: "" };
+
+function clientesEmAtraso(charges) {
+  const clientes = new Map();
+  for (const c of charges) {
+    if (!c.account_id || chargeStatus(c) !== "vencida") continue;
+    const cliente = clientes.get(c.account_id) || { id: c.account_id, nome: accountById(c.account_id)?.name || "Cliente", qtd: 0, valor: 0, dias: 0 };
+    cliente.qtd += 1;
+    cliente.valor += Number(c.amount) || 0;
+    cliente.dias = Math.max(cliente.dias, -daysFromToday(c.due_date));
+    clientes.set(c.account_id, cliente);
+  }
+  return [...clientes.values()].sort((a, b) => b.dias - a.dias || b.valor - a.valor || a.nome.localeCompare(b.nome));
+}
 
 export function renderCobrancas(el, ctx) {
   const n = niche();
   const all = nicheCharges().slice().sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)));
   const sum = billingSummary();
+  const atrasados = clientesEmAtraso(all);
+  if (filter.accountId && !atrasados.some(a => a.id === filter.accountId)) filter.accountId = "";
+  const clienteFiltro = atrasados.find(a => a.id === filter.accountId);
   const queue = reguaQueue();
   const q = filter.q.trim().toLowerCase();
   const list = all.filter(c => {
     const st = chargeStatus(c);
+    if (filter.accountId && c.account_id !== filter.accountId) return false;
     if (filter.status === "pendentes" && !(st === "aberta" || st === "vencida")) return false;
     if (filter.status === "vencidas" && st !== "vencida") return false;
     if (filter.status === "pagas" && st !== "paga") return false;
@@ -160,17 +178,21 @@ export function renderCobrancas(el, ctx) {
     <div class="metrics">
       <div class="metric"><div class="l">A receber no mês</div><div class="v">${moneyShort(sum.aReceberMes)}</div><div class="s">${sum.dueMonthTotal ? Math.round(sum.dueMonthPaid / sum.dueMonthTotal * 100) + "% do mês já pago" : "Nada vencendo no mês"}</div></div>
       <div class="metric"><div class="l">Recebido no mês</div><div class="v">${moneyShort(sum.recebidoMes)}</div><div class="s">Baixas registradas</div></div>
-      <div class="metric"><div class="l">Em atraso</div><div class="v ${sum.vencidoQtd ? "bad" : ""}">${moneyShort(sum.vencidoValor)}</div><div class="s">${sum.vencidoQtd} ${sum.vencidoQtd === 1 ? "cobrança" : "cobranças"}${sum.dueMonthTotal ? ", inadimplência do mês " + (sum.inadimplenciaMes * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%" : ""}</div></div>
+      <button type="button" class="metric metric-action" id="bgAtraso" aria-label="Ver ${sum.vencidoQtd} cobranças vencidas de ${atrasados.length} clientes em atraso" aria-pressed="${filter.status === "vencidas"}"><span class="l">Em atraso</span><span class="v ${sum.vencidoQtd ? "bad" : ""}">${moneyShort(sum.vencidoValor)}</span><span class="s">${sum.vencidoQtd} ${sum.vencidoQtd === 1 ? "cobrança" : "cobranças"} · ${atrasados.length} ${atrasados.length === 1 ? "cliente" : "clientes"}${sum.dueMonthTotal ? " · inadimplência do mês " + (sum.inadimplenciaMes * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "%" : ""}</span></button>
       <div class="metric"><div class="l">Recorrente ativo</div><div class="v">${moneyShort(sum.recorrente)}</div><div class="s">${sum.recorrenteQtd} ${sum.recorrenteQtd === 1 ? "mensalidade" : "mensalidades"}${sum.semNota ? `, ${sum.semNota} pagas sem NFS-e` : ""}</div></div>
     </div>
     <div class="split" style="margin-top:16px">
       <section class="panel"><div class="panel-h wrap"><h3>Cobranças</h3>
         <div class="row" style="gap:8px"><div class="seg" role="tablist">${[["pendentes", "A receber"], ["vencidas", "Vencidas"], ["pagas", "Pagas"], ["todas", "Todas"]].map(([k, l]) => `<button class="${filter.status === k ? "on" : ""}" data-fs="${k}">${l}</button>`).join("")}</div>
-        <input class="input" id="bgQ" placeholder="Buscar" value="${esc(filter.q)}" style="width:160px;height:30px"></div></div>
+        <input class="input" id="bgQ" placeholder="Buscar" aria-label="Buscar cobrança" value="${esc(filter.q)}" style="width:160px;height:30px"></div></div>
+        ${clienteFiltro ? `<div class="panel-b row wrap"><span>Vencidas de <b>${esc(clienteFiltro.nome)}</b></span><button class="btn sm" id="bgLimparCliente">Ver todos os clientes</button></div>` : ""}
         <div class="panel-b flush">${list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Cliente</th><th>Descrição</th><th>Vencimento</th><th class="r">Valor</th><th>Situação</th><th></th></tr></thead><tbody>
           ${list.map(c => rowHtml(c)).join("")}</tbody></table></div>`
           : `<div class="empty">${all.length ? "Nada neste filtro." : `Nenhuma cobrança ainda. Crie uma <b>mensalidade</b> (gera as parcelas do período) ou uma <b>cobrança avulsa</b>${n.id === "reparos" ? " para um serviço ou produto" : ""}.`}</div>`}</div></section>
       <div class="stack">
+        ${filter.status === "vencidas" ? `<section class="panel" id="bgClientesAtrasados"><div class="panel-h"><h3>Clientes em atraso</h3><span class="meta">${atrasados.length}</span></div><div class="panel-b flush">
+          ${atrasados.length ? atrasados.map(a => `<div class="li"><div class="grow"><div class="t">${esc(a.nome)}</div><div class="s">${a.qtd} ${a.qtd === 1 ? "cobrança vencida" : "cobranças vencidas"} · ${money2(a.valor)} · até ${atrasoDias(a.dias)}</div></div><button class="btn sm" data-bg-cliente="${esc(a.id)}" aria-label="Ver cobranças vencidas de ${esc(a.nome)}" aria-pressed="${filter.accountId === a.id}">Ver vencidas</button></div>`).join("") : '<div class="empty">Nenhum cliente em atraso.</div>'}
+        </div></section>` : ""}
         <section class="panel"><div class="panel-h"><h3>Régua de hoje</h3><span class="meta">${queue.length}</span></div><div class="panel-b flush">
           ${queue.length ? queue.map(({ c, step }) => { const a = accountById(c.account_id); return `<div class="li"><div class="grow" style="min-width:0"><div class="t">${esc(a ? a.name : "Sem cliente")}</div><div class="s">${esc(step.label)}, ${money(c.amount)}</div></div><button class="btn sm wa" data-rg="${c.id}" data-step="${step.key}">${ic("chat")}Enviar</button></div>`; }).join("")
             : '<div class="empty">Nenhum lembrete para hoje.</div>'}
@@ -184,7 +206,10 @@ export function renderCobrancas(el, ctx) {
   $("#bgCfg", el).onclick = () => cfgModal(ctx);
   const c2 = $("#bgCfg2", el); if (c2) c2.onclick = e => { e.preventDefault(); cfgModal(ctx); };
   $("#bgCsv", el).onclick = () => exportCharges(all);
-  $$("[data-fs]", el).forEach(b => b.onclick = () => { filter.status = b.dataset.fs; ctx.render(); });
+  $("#bgAtraso", el).onclick = () => { Object.assign(filter, { status: "vencidas", accountId: "", q: "" }); ctx.render(); };
+  $$("[data-fs]", el).forEach(b => b.onclick = () => { Object.assign(filter, { status: b.dataset.fs, accountId: "" }); ctx.render(); });
+  $$("[data-bg-cliente]", el).forEach(b => b.onclick = () => { Object.assign(filter, { accountId: b.dataset.bgCliente, q: "" }); ctx.render(); });
+  const clearClient = $("#bgLimparCliente", el); if (clearClient) clearClient.onclick = () => { filter.accountId = ""; ctx.render(); };
   const qi = $("#bgQ", el); qi.oninput = () => { filter.q = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => { ctx.render(); const x = $("#bgQ"); if (x) { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } }, 250); };
   bindRows(el, ctx);
   $$("[data-rg]", el).forEach(b => b.onclick = () => { const c = chargeById(b.dataset.rg); if (c && sendChargeWhatsApp(c, null, b.dataset.step)) { toast("Lembrete registrado."); ctx.render(); } });
@@ -197,7 +222,7 @@ function rowHtml(c, compact) {
   return `<tr data-row="${c.id}">
     ${compact ? "" : `<td>${a ? `<a href="#" data-open="${a.id}">${esc(a.name)}</a>` : '<span class="faint">Sem cliente</span>'}</td>`}
     <td>${esc(c.description)}${c.installments ? ` <span class="faint num">${c.installment}/${c.installments}</span>` : ""}<div class="small faint">${esc(METHODS[c.method] || c.method || "")}${c.nfse_number ? ", NFS-e " + esc(c.nfse_number) : ""}</div></td>
-    <td class="num">${esc(fmtDate(c.due_date))}${st === "aberta" || st === "vencida" ? `<div class="small ${d < 0 ? "bad-t" : "faint"}">${esc(relDay(c.due_date))}</div>` : (c.paid_at ? `<div class="small faint">pago ${esc(fmtDate(c.paid_at))}</div>` : "")}</td>
+    <td class="num">${esc(fmtDate(c.due_date))}${st === "aberta" || st === "vencida" ? `<div class="small ${d < 0 ? "bad-t" : "faint"}">${esc(st === "vencida" ? atrasoDias(-d) : relDay(c.due_date))}</div>` : (c.paid_at ? `<div class="small faint">pago ${esc(fmtDate(c.paid_at))}</div>` : "")}</td>
     <td class="r num">${money2(c.amount)}</td>
     <td><span class="tag ${S.cls}">${S.label}</span></td>
     <td class="r nowrap">${st === "aberta" || st === "vencida" ? `<button class="icon-btn wa" data-cw="${c.id}" title="Enviar pelo WhatsApp" aria-label="Enviar pelo WhatsApp">${ic("chat")}</button><button class="icon-btn" data-cc="${c.id}" title="Copiar link ou Pix" aria-label="Copiar link ou Pix">${ic("copy")}</button><button class="btn sm" data-cp="${c.id}">Baixar</button>` : ""}<button class="icon-btn" data-ce="${c.id}" title="Editar" aria-label="Editar">${ic("note")}</button></td></tr>`;
@@ -220,11 +245,13 @@ export function paneCharges(m, a, ctx) {
   const el = $('[data-pane="cobrancas"]', m);
   const list = accountCharges(a.id);
   const open = list.filter(c => ["aberta", "vencida"].includes(chargeStatus(c)));
+  const atraso = clientesEmAtraso(list)[0];
   const rerender = () => paneCharges(m, a, ctx);
   const subCtx = Object.assign({}, ctx, { render: () => { ctx.render(); rerender(); } });
   el.innerHTML = `<div class="stack">
     <div class="row"><button class="btn pri" id="pcNew">${ic("plus")}Nova cobrança</button><button class="btn" id="pcSeries">${ic("calendar")}Nova mensalidade</button>
       <span class="grow"></span><span class="small muted">${open.length} em aberto, ${money(open.reduce((s, c) => s + (Number(c.amount) || 0), 0))}</span></div>
+    ${atraso ? `<div class="notice warn"><b>Em atraso:</b> ${atraso.qtd} ${atraso.qtd === 1 ? "cobrança vencida" : "cobranças vencidas"} · ${money2(atraso.valor)} · até ${atrasoDias(atraso.dias)}.</div>` : ""}
     ${list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Descrição</th><th>Vencimento</th><th class="r">Valor</th><th>Situação</th><th></th></tr></thead><tbody>${list.map(c => rowHtml(c, true)).join("")}</tbody></table></div>` : '<div class="empty">Nenhuma cobrança para este cliente.</div>'}
   </div>`;
   $("#pcNew", el).onclick = () => chargeModal(null, { account_id: a.id }, subCtx);

@@ -11,14 +11,47 @@ export const KINDS = { produto: "Produto", servico: "Serviço avulso", infoprodu
 export const ORDER_STATUS = { aberto: { label: "Aberto", cls: "warn" }, pago: { label: "Pago", cls: "ok" }, entregue: { label: "Entregue", cls: "ok" }, cancelado: { label: "Cancelado", cls: "" } };
 let tab = "pedidos";
 let oflt = "abertos";
+let historyStatus = "todos";
+const orderFilter = { period: "all", from: "", to: "", q: "" };
+const ORDER_PERIODS = [["today", "Hoje"], ["week", "Esta semana"], ["month", "Este mês"], ["custom", "Período"], ["all", "Todo o histórico"]];
+const ORDER_DATE = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
+
+function orderDay(value) {
+  const iso = String(value || "");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return "";
+  return ORDER_DATE.format(date);
+}
+
+function orderInPeriod(o, today) {
+  if (orderFilter.period === "all") return true;
+  const day = orderDay(o.created_at);
+  if (!day) return false;
+  if (orderFilter.period === "today") return day === today;
+  if (orderFilter.period === "month") return day.slice(0, 7) === today.slice(0, 7);
+  if (orderFilter.period === "week") {
+    const monday = new Date(today + "T00:00:00Z");
+    monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+    const from = monday.toISOString().slice(0, 10);
+    monday.setUTCDate(monday.getUTCDate() + 6);
+    return day >= from && day <= monday.toISOString().slice(0, 10);
+  }
+  return (!orderFilter.from || day >= orderFilter.from) && (!orderFilter.to || day <= orderFilter.to);
+}
+
+const orderSearch = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
 export function nicheProducts(all) { const nid = state.activeNiche; return items("products").filter(p => (p.niche === nid || !p.niche) && (all || p.active !== false)); }
 export function nicheOrders() { const ids = new Set(state.accounts.filter(a => a.niche === state.activeNiche).map(a => a.id)); return items("orders").filter(o => ids.has(o.account_id)); }
 export function orderTotal(o) { return Math.round((o.items || []).reduce((t, it) => t + num(it.qty) * num(it.unit_price), 0) * 100) / 100; }
 const shortId = id => String(id || "").replace(/-/g, "").slice(0, 6).toUpperCase();
 
-export function renderProdutos(el, ctx) {
+export function renderProdutos(el, ctx, ordersOnly = false) {
   const n = niche();
+  const viewTab = ordersOnly ? "pedidos" : tab;
+  const statusFilter = ordersOnly ? historyStatus : oflt;
+  const canManage = !ordersOnly || canEdit("operacao");
   const prods = nicheProducts(true).sort((a, b) => a.name.localeCompare(b.name));
   const orders = nicheOrders().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
   const month = todayIso().slice(0, 7);
@@ -26,18 +59,22 @@ export function renderProdutos(el, ctx) {
   const abertos = orders.filter(o => o.status === "aberto");
   const ticket = vendMes.length ? vendMes.reduce((t, o) => t + orderTotal(o), 0) / vendMes.length : 0;
   const lowStock = prods.filter(p => p.active !== false && p.stock != null && p.stock !== "" && num(p.stock) <= 2);
-  const olist = orders.filter(o => oflt === "todos" || (oflt === "abertos" ? ["aberto", "pago"].includes(o.status) : ["entregue", "cancelado"].includes(o.status)));
+  const today = orderDay(nowIso()), query = orderSearch(orderFilter.q);
+  const olist = orders.filter(o => {
+    const statusOk = statusFilter === "todos" || (statusFilter === "abertos" ? ["aberto", "pago"].includes(o.status) : ["entregue", "cancelado"].includes(o.status));
+    return statusOk && orderInPeriod(o, today) && (!query || orderSearch(`#${shortId(o.id)} ${accountById(o.account_id)?.name || ""}`).includes(query));
+  });
   el.innerHTML = `
-    <div class="page-head"><div><h1>Produtos e pedidos</h1><p>Catálogo de ${esc(n.name)} (produtos, serviços avulsos e infoprodutos) e pedidos com cobrança em 1 clique.</p></div>
-      <div class="row"><button class="btn" id="prNewP">${ic("plus")}Novo produto</button><button class="btn pri" id="prNewO">${ic("plus")}Novo pedido</button></div></div>
-    <div class="metrics">
+    <div class="page-head"><div><h1>${ordersOnly ? "Pedidos" : "Produtos e pedidos"}</h1><p>${ordersOnly ? "Histórico de " + esc(n.name) : "Catálogo de " + esc(n.name) + " (produtos, serviços avulsos e infoprodutos) e pedidos com cobrança em 1 clique."}</p></div>
+      <div class="row">${ordersOnly ? "" : `<button class="btn" id="prNewP">${ic("plus")}Novo produto</button>`}${canManage ? `<button class="btn pri" id="prNewO">${ic("plus")}Novo pedido</button>` : ""}</div></div>
+    ${ordersOnly ? "" : `<div class="metrics">
       <div class="metric"><div class="l">Vendido no mês</div><div class="v">${moneyShort(vendMes.reduce((t, o) => t + orderTotal(o), 0))}</div><div class="s">${vendMes.length} ${vendMes.length === 1 ? "pedido pago" : "pedidos pagos"}</div></div>
       <div class="metric"><div class="l">Pedidos em aberto</div><div class="v">${abertos.length}</div><div class="s">${moneyShort(abertos.reduce((t, o) => t + orderTotal(o), 0))} a receber</div></div>
       <div class="metric"><div class="l">Ticket médio</div><div class="v">${moneyShort(ticket)}</div><div class="s">pedidos pagos no mês</div></div>
       <div class="metric"><div class="l">Catálogo</div><div class="v">${prods.filter(p => p.active !== false).length}</div><div class="s">${lowStock.length ? lowStock.length + " com estoque baixo" : "itens ativos"}</div></div>
     </div>
-    <div class="seg" style="margin-top:16px">${[["pedidos", "Pedidos"], ["catalogo", "Catálogo"], ["revenda", "Calculadora de revenda"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-pt="${k}">${l}</button>`).join("")}</div>
-    ${tab === "revenda" ? `<div id="rvBox"></div>` : tab === "catalogo" ? `<section class="panel" style="margin-top:12px"><div class="panel-h"><h3>Catálogo</h3><div class="row" style="gap:8px"><span class="meta">${prods.length}</span>${vitrineItems(prods, n).length ? `<button class="btn sm" id="prPrint">${ic("note")}Catálogo para o cliente (PDF)</button>` : ""}${n.terms ? `<button class="btn sm" id="prTerms">${ic("note")}Condições on trade (PDF)</button>` : ""}${(n.productCatalog || []).length ? `<button class="btn sm" id="prSeed">Carregar catálogo do nicho</button>` : ""}</div></div>
+    <div class="seg" style="margin-top:16px">${[["pedidos", "Pedidos"], ["catalogo", "Catálogo"], ["revenda", "Calculadora de revenda"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-pt="${k}">${l}</button>`).join("")}</div>`}
+    ${viewTab === "revenda" ? `<div id="rvBox"></div>` : viewTab === "catalogo" ? `<section class="panel" style="margin-top:12px"><div class="panel-h"><h3>Catálogo</h3><div class="row" style="gap:8px"><span class="meta">${prods.length}</span>${vitrineItems(prods, n).length ? `<button class="btn sm" id="prPrint">${ic("note")}Catálogo para o cliente (PDF)</button>` : ""}${n.terms ? `<button class="btn sm" id="prTerms">${ic("note")}Condições on trade (PDF)</button>` : ""}${(n.productCatalog || []).length ? `<button class="btn sm" id="prSeed">Carregar catálogo do nicho</button>` : ""}</div></div>
       ${(n.productCatalog || []).length && prods.some(p => p.price == null || p.price === "") ? `<div class="notice" style="margin:0 16px 12px">Itens com preço pendente${n.id === "bamba" ? ": a Bamba ainda não enviou a tabela de preço ao ponto" : ""}. Não invente valores; preencha quando houver fonte.</div>` : ""}<div class="panel-b flush">
       ${termsPanelHtml(n)}
       ${vitrineHtml(prods, n)}
@@ -48,24 +85,46 @@ export function renderProdutos(el, ctx) {
           <td class="r num">${mg != null ? Math.round(mg * 100) + "%" : ""}</td><td class="r num ${p.stock != null && p.stock !== "" && num(p.stock) <= 2 ? "bad-t" : ""}">${p.stock != null && p.stock !== "" ? num(p.stock) : '<span class="faint">—</span>'}</td>
           <td class="r"><button class="icon-btn" data-pe="${p.id}" aria-label="Editar">${ic("note")}</button></td></tr>`; }).join("")}</tbody></table></div>`
         : `<div class="empty">Nenhum item no catálogo. Cadastre produtos físicos, serviços avulsos, infoprodutos (com link de acesso) ou planos.</div>`}</div></section>`
-    : `<section class="panel" style="margin-top:12px"><div class="panel-h wrap"><h3>Pedidos</h3><div class="seg">${[["abertos", "A receber ou entregar"], ["fechados", "Entregues e cancelados"], ["todos", "Todos"]].map(([k, l]) => `<button class="${oflt === k ? "on" : ""}" data-of="${k}">${l}</button>`).join("")}</div></div><div class="panel-b flush">
+    : `<section class="panel" style="margin-top:12px"><div class="panel-h wrap"><h3>Histórico de pedidos <span class="meta">${olist.length}</span></h3><div class="seg">${[["abertos", "A receber ou entregar"], ["fechados", "Entregues e cancelados"], ["todos", "Todos"]].map(([k, l]) => `<button class="${statusFilter === k ? "on" : ""}" data-of="${k}">${l}</button>`).join("")}</div></div>
+      <form id="prFiltros" class="panel-b row wrap">
+        <div class="field"><label class="f" for="prPeriodo">Data do pedido</label><select class="input" id="prPeriodo">${ORDER_PERIODS.map(([k,l]) => `<option value="${k}" ${orderFilter.period === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        ${orderFilter.period === "custom" ? `<div class="field"><label class="f" for="prDe">De</label><input class="input" id="prDe" type="date" value="${esc(orderFilter.from)}"></div><div class="field"><label class="f" for="prAte">Até</label><input class="input" id="prAte" type="date" value="${esc(orderFilter.to)}"></div>` : ""}
+        <div class="field"><label class="f" for="prBusca">Buscar cliente ou número</label><input class="input" id="prBusca" type="search" value="${esc(orderFilter.q)}"></div>
+        <button type="submit" class="btn">Filtrar</button>
+      </form><div class="panel-b flush">
       ${olist.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Pedido</th><th>Cliente</th><th>Itens</th><th class="r">Total</th><th>Situação</th><th></th></tr></thead><tbody>
         ${olist.map(o => { const a = accountById(o.account_id); const S = ORDER_STATUS[o.status] || ORDER_STATUS.aberto; const ch = o.charge_id ? chargeById(o.charge_id) : null;
-          return `<tr><td class="num"><a href="#" data-oe="${o.id}">#${shortId(o.id)}</a><div class="small faint">${esc(fmtDate(o.created_at))}</div></td><td>${a ? `<a href="#" data-open="${a.id}">${esc(a.name)}</a>` : ""}</td>
+          return `<tr><td class="num">${canManage || o.on_trade ? `<a href="#" data-oe="${o.id}">#${shortId(o.id)}</a>` : `#${shortId(o.id)}`}<div class="small faint">${esc(fmtDate(orderDay(o.created_at)))}</div></td><td>${a ? `<a href="#" data-open="${a.id}">${esc(a.name)}</a>` : ""}</td>
           <td class="small">${esc((o.items || []).map(it => (num(it.qty) !== 1 ? num(it.qty) + "× " : "") + it.description).join(", ").slice(0, 90))}</td><td class="r num">${brl(orderTotal(o))}</td>
           <td><span class="tag ${S.cls}">${S.label}</span>${ch ? `<div class="small faint">cobrança ${esc(chargeStatus(ch))}</div>` : ""}</td>
-          <td class="r nowrap">${o.status === "aberto" && !o.charge_id && o.on_trade?.tipo !== "bonificacao" ? `<button class="btn sm" data-ocb="${o.id}">${ic("wallet")}Cobrar</button>` : ""}${o.status === "pago" || (o.status === "aberto" && o.on_trade?.tipo === "bonificacao") ? `<button class="btn sm" data-odl="${o.id}">${ic("check")}Entregar</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
+          <td class="r nowrap">${canManage && o.status === "aberto" && !o.charge_id ? `<button class="btn sm" data-order-edit="${o.id}">Editar</button>${o.on_trade?.tipo !== "bonificacao" ? ` <button class="btn sm" data-ocb="${o.id}">${ic("wallet")}Cobrar</button>` : ""}` : ""}${canManage && (o.status === "pago" || (o.status === "aberto" && o.on_trade?.tipo === "bonificacao")) ? ` <button class="btn sm" data-odl="${o.id}">${ic("check")}Entregar</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
         : `<div class="empty">${orders.length ? "Nada neste filtro." : "Nenhum pedido ainda. Crie um pedido escolhendo o cliente e os itens do catálogo; depois gere a cobrança em 1 clique."}</div>`}</div></section>`}`;
-  $("#prNewP", el).onclick = () => productModal(null, ctx);
-  $("#prNewO", el).onclick = () => orderModal(null, {}, ctx);
+  const newProduct = $("#prNewP", el); if (newProduct) newProduct.onclick = () => productModal(null, ctx);
+  const newOrder = $("#prNewO", el); if (newOrder) newOrder.onclick = () => orderModal(null, {}, ctx);
+  const filters = $("#prFiltros", el);
+  if (filters) {
+    const apply = () => {
+      const from = $("#prDe", el)?.value ?? orderFilter.from, to = $("#prAte", el)?.value ?? orderFilter.to;
+      const period = $("#prPeriodo", el).value;
+      if (period === "custom" && from && to && from > to) { toast("A data inicial deve ser anterior ou igual à final."); return; }
+      Object.assign(orderFilter, { period, from, to, q: $("#prBusca", el).value });
+      ctx.render();
+    };
+    filters.onsubmit = e => { e.preventDefault(); apply(); };
+    $("#prPeriodo", el).onchange = apply;
+  }
   $$("[data-pt]", el).forEach(b => b.onclick = () => { tab = b.dataset.pt; ctx.render(); });
   const rv = $("#rvBox", el); if (rv) renderCalculadora(rv, prods.filter(p => p.active !== false), n);
   const vt = $("#prPrint", el); if (vt) vt.onclick = () => printHtml(catalogDocHtml(prods, n));
   const tm = $("#prTerms", el); if (tm) tm.onclick = () => printHtml(termsDocHtml(prods, n));
   const sd = $("#prSeed", el); if (sd) sd.onclick = () => { const k = seedNicheProducts(n); toast(k ? k + (k === 1 ? " item adicionado" : " itens adicionados") + (n.productCatalog && n.productCatalog.some(c=>c.price)?" com o preço informado.":" sem preço.") : "Catálogo já carregado: nada duplicado."); ctx.render(); };
-  $$("[data-of]", el).forEach(b => b.onclick = () => { oflt = b.dataset.of; ctx.render(); });
+  $$("[data-of]", el).forEach(b => b.onclick = () => {
+    if (ordersOnly) historyStatus = b.dataset.of; else oflt = b.dataset.of;
+    ctx.render();
+  });
   $$("[data-pe]", el).forEach(b => b.onclick = () => productModal(b.dataset.pe, ctx));
   $$("[data-oe]", el).forEach(b => b.onclick = e => { e.preventDefault(); orderModal(b.dataset.oe, {}, ctx); });
+  $$("[data-order-edit]", el).forEach(b => b.onclick = () => orderModal(b.dataset.orderEdit, {}, ctx));
   $$("[data-open]", el).forEach(b => b.onclick = e => { e.preventDefault(); ctx.openAccount(b.dataset.open); });
   $$("[data-ocb]", el).forEach(b => b.onclick = () => { chargeOrder(itemById("orders", b.dataset.ocb)); ctx.render(); });
   $$("[data-odl]", el).forEach(b => b.onclick = () => { deliverOrder(itemById("orders", b.dataset.odl)); ctx.render(); });
