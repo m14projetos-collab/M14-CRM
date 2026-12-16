@@ -36,7 +36,17 @@ export const kv = {
     Storage.prototype.setItem = function (k, v) { raw.set.call(this, k, v); if (this === localStorage && !self.applying && isSyncKey(k)) self.mark(k, false); };
     Storage.prototype.removeItem = function (k) { raw.rem.call(this, k); if (this === localStorage && !self.applying && isSyncKey(k)) self.mark(k, true); };
     const origPull = sync.pull.bind(sync);
-    sync.pull = async function () { await origPull(); await self.pullAll().catch(e => { self.lastError = e.message || String(e); }); };
+    sync.pull = async function () {
+      if (!await origPull()) return false;
+      try {
+        await self.pullAll();
+        return true;
+      } catch (e) {
+        self.lastError = e.message || String(e);
+        sync.emit("erro", self.lastError);
+        return false;
+      }
+    };
     sync.afterSave = () => self.touchRoute();
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && self.active() && Date.now() - self.lastPull > 120000) self.pullAll().catch(() => {}); });
     window.addEventListener("pagehide", () => { if (self.active()) self.flush().catch(() => {}); });
@@ -86,8 +96,13 @@ export const kv = {
   async pullAll() {
     if (!sync.user) return { baixou: 0, enviou: 0 };
     const cl = await sync.getClient(); if (!cl) return { baixou: 0, enviou: 0 };
-    const res = await cl.from("m14_kv").select("key,value,updated_at");
-    if (res.error) { if (missing(res.error)) { this.available = false; return { baixou: 0, enviou: 0, semMigracao: true }; } throw res.error; }
+    const res = await sync.readWithSession(cl, () => cl.from("m14_kv").select("key,value,updated_at"));
+    if (res.error) {
+      this.lastError = res.error.message;
+      if (missing(res.error)) { this.available = false; return { baixou: 0, enviou: 0, semMigracao: true }; }
+      throw res.error;
+    }
+    this.lastError = "";
     this.available = true; this.lastPull = Date.now();
     const m = readMeta(); let baixou = 0; const seen = new Set();
     this.applying = true;
@@ -133,6 +148,8 @@ export const kv = {
   statusText() {
     if (!sync.user) return "";
     if (this.available === false) return "Leads, metas e agentes ainda só neste navegador: falta aplicar a migração 10 no banco.";
+    if (this.lastError) return "Falha na sincronização: " + this.lastError;
+    if (!this.lastPull) return "Aguardando a primeira sincronização dos dados.";
     const p = this.pending();
     return p ? `Leads, metas e agentes: ${p} ${p === 1 ? "item" : "itens"} a enviar.` : "Leads, metas e agentes sincronizados com o banco.";
   }
