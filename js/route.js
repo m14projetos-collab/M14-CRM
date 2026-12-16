@@ -5,6 +5,7 @@
 // O roteiro do dia e as metas ficam só neste aparelho (state.routePlans / state.routeGoals).
 import { state, save, niche, nicheAccounts, accountById, upsertAccount, addActivity, moveStage, ensureTask, updateActivity, todayIso, nowIso } from "./store.js";
 import { addEntry } from "./vendas.js";
+import { defaultPay, payFieldsHtml, bindPayFields, readPay, payLabel } from "./condicoes.js";
 import { esc, $, $$, toast, openModal, openExternal, ic, fmtDate, daysFromToday, download, csvCell } from "./ui.js";
 
 let area = "";          // "" = todas as áreas
@@ -94,7 +95,7 @@ export function registerTasting(a, sabores, notes) {
   if (a.stage < 3) moveStage(a.id, 3);
   ensureTask(a.id, "Retorno da degustação", 2, "WhatsApp");
 }
-export function registerOrder(a, latas, sabores, n) {
+export function registerOrder(a, latas, sabores, n, pay) {
   const k = Number(latas) || 0;
   const custom = Object.assign({}, a.custom || {});
   custom.pedidos = (Number(custom.pedidos) || 0) + 1;
@@ -102,10 +103,10 @@ export function registerOrder(a, latas, sabores, n) {
   if (sabores) custom.sabores = sabores;
   const patch = { id: a.id, custom };
   if (k && !(Number(a.qty) > 0)) patch.qty = k;   // primeira estimativa de volume mensal, se ainda não houver
-  const nn = n || niche(), tm = nn.terms, due = tm && tm.paymentDays ? addDays(custom.ultimo_pedido, tm.paymentDays) : "";
-  if (due) custom.boleto_venc = due;
+  const nn = n || niche(), tm = nn.terms, pg = pay || defaultPay(nn), due = tm && pg.dias > 0 ? addDays(custom.ultimo_pedido, pg.dias) : "";
+  if (tm) { custom.forma_pagamento = pg.forma; custom.prazo_pagamento = pg.dias; custom.venc = due; }
   upsertAccount(patch);
-  if (k) addEntry(nn.id, { account_id: a.id, name: a.name, kind: "venda", date: custom.ultimo_pedido, latas: k, valor: tm && tm.unitNF ? Math.round(k * tm.unitNF * 100) / 100 : null, valor_fonte: tm && tm.unitNF ? "estimado: latas × tabela on trade" : "", boleto_venc: due, fonte: "pedido lançado na Rota" });
+  if (k) addEntry(nn.id, { account_id: a.id, name: a.name, kind: "venda", date: custom.ultimo_pedido, latas: k, valor: tm && tm.unitNF ? Math.round(k * tm.unitNF * 100) / 100 : null, valor_fonte: tm && tm.unitNF ? "estimado: latas × tabela on trade" : "", forma: tm ? pg.forma : "", prazo: tm ? pg.dias : null, venc: due, fonte: "pedido lançado na Rota" });
   addActivity({ account_id: a.id, niche: a.niche, kind: "meeting", channel: ROUTE_CH.order, title: "Pedido" + (k ? ": " + k + " latas" : "") + (sabores ? " (" + sabores + ")" : ""), notes: "", done_at: nowIso() });
   closeTasks(a, ["Retorno da degustação", "Revisita para fechar o 1º pedido", "Recompra"]);
   const target = custom.pedidos >= 2 ? 6 : 5;
@@ -308,11 +309,13 @@ function orderModal(a, n, ctx) {
       <div class="field"><label class="f" for="odQty">Quantidade (latas)</label><input class="input" id="odQty" type="number" min="1" inputmode="numeric"></div>
       <div><div class="f" style="margin-bottom:6px">Sabores</div>${flavorPicks(n, c.sabores)}</div>
       <div class="hint">${Number(c.pedidos) ? `Este será o pedido nº ${Number(c.pedidos) + 1}: o ponto passa para <b>${esc(n.stages[5].name)}</b>.` : `Primeiro pedido: o ponto passa para <b>${esc(n.stages[4].name)}</b>; no segundo, vira <b>${esc(n.stages[5].name)}</b>.`} A recompra é lembrada em ${Number(routeGoals(n).recompra_dias) || 21} dias.</div>
+      ${n.terms ? payFieldsHtml("odPay", defaultPay(n), n) : ""}
       <div class="hint">O valor do pedido e a forma de entrega seguem as condições da Bamba.</div></div>`,
     footer: `<button class="btn pri" id="odOk">Registrar pedido</button>` });
+  if (n.terms) bindPayFields(m, "odPay", n);
   $("#odOk", m).onclick = () => {
     const k = Number($("#odQty", m).value); if (!(k > 0)) return toast("Informe a quantidade de latas.");
-    registerOrder(a, k, picked(m), n); m.close(); toast("Pedido registrado."); ctx.render();
+    registerOrder(a, k, picked(m), n, n.terms ? readPay(m, "odPay") : null); m.close(); toast("Pedido registrado."); ctx.render();
   };
 }
 function goalsModal(n, ctx) {

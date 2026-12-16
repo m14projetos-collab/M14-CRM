@@ -54,7 +54,8 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   if (await page.locator("#ppNew").count()) await page.click("#ppNew");
   await page.waitForTimeout(100);
   const notes = await page.locator("#ppNotes").inputValue();
-  ok(/36 latas/.test(notes) && /D\+2/.test(notes) && /Boleto 7 dias/.test(notes), "observações da proposta já vêm com as condições do PDF");
+  ok(/36 latas/.test(notes) && /D\+2/.test(notes), "observações da proposta já vêm com mínimo e entrega do PDF");
+  ok(await page.locator("#ppPayForma").inputValue() === "boleto" && await page.locator("#ppPayDias").inputValue() === "7", "forma de pagamento padrão = boleto em 7 dias (PDF), editável");
   if (await page.locator("#ppMode_lata").count()) await page.click("#ppMode_lata");
   const first = await page.evaluate(() => window.M14.state.products.find(p => p.niche === "bamba").id);
   await page.selectOption("#ppAdd", first); await page.waitForTimeout(100);
@@ -141,9 +142,9 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   await page.evaluate(async () => { const m = await import("/js/route.js"); const a = window.M14.state.accounts.find(x => x.name === "CLIENTE ALFA"); m.registerOrder(a, 36, "", window.M14.ctx.niche()); window.M14.render(); });
   await page.waitForTimeout(250);
   ok((await page.locator("#kVenda").textContent()).trim() === "144", "pedido novo lançado na Rota entra nas somas sem digitar de novo (108 + 36)");
-  const ord = await page.evaluate(() => { const a = window.M14.state.accounts.find(x => x.name === "CLIENTE ALFA"); const l = JSON.parse(localStorage.getItem("m14_vendas_bamba")); const e = l.find(x => x.fonte === "pedido lançado na Rota"); return { due: a.custom.boleto_venc, today: a.custom.ultimo_pedido, e }; });
+  const ord = await page.evaluate(() => { const a = window.M14.state.accounts.find(x => x.name === "CLIENTE ALFA"); const l = JSON.parse(localStorage.getItem("m14_vendas_bamba")); const e = l.find(x => x.fonte === "pedido lançado na Rota"); return { due: a.custom.venc, today: a.custom.ultimo_pedido, e }; });
   const d7 = new Date(ord.today + "T12:00:00"); d7.setDate(d7.getDate() + 7);
-  ok(ord.due === d7.toISOString().slice(0, 10) && ord.e.boleto_venc === ord.due && ord.e.valor === 192.24 && /estimado/.test(ord.e.valor_fonte), "boleto vence em 7 dias; valor marcado como estimado (36 × R$ 5,34)");
+  ok(ord.due === d7.toISOString().slice(0, 10) && ord.e.venc === ord.due && ord.e.forma === "boleto" && ord.e.prazo === 7 && ord.e.valor === 192.24 && /estimado/.test(ord.e.valor_fonte), "boleto vence em 7 dias; valor marcado como estimado (36 × R$ 5,34)");
   ok((await page.locator("#kValor").count()) === 1 && /R\$ 192,24/.test(await page.locator("#kValor").textContent()), "com acesso ao Financeiro: mercadoria faturada aparece");
   await page.selectOption("#fAcc", { label: "CLIENTE ALFA" }); await page.waitForTimeout(200);
   ok((await page.locator("#kVenda").textContent()).trim() === "72", "filtro por cliente (36 do Omie + 36 do pedido)");
@@ -166,7 +167,19 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   await page.evaluate(() => { document.documentElement.classList.remove("printing-doc"); const s = window.M14.sync; s.user = null; s.role = null; s.perms = null; window.M14.render(); });
   // ficha: condições comerciais com vencimento do boleto
   const cond = await page.evaluate(async () => { const m = await import("/js/condicoes.js"); const a = window.M14.state.accounts.find(x => x.name === "CLIENTE ALFA"); return m.condicoesHtml(a, window.M14.ctx.niche()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); });
-  ok(/Boleto 7 dias/.test(cond) && /D\+2/.test(cond) && /36 latas/.test(cond) && /Boleto: vencimento previsto/.test(cond), "ficha mostra pagamento, entrega, mínimo e vencimento do boleto");
+  ok(/Boleto 7 dias/.test(cond) && /D\+2/.test(cond) && /36 latas/.test(cond) && /Vencimento previsto/.test(cond) && /Boleto 7 dias/.test(cond), "ficha mostra pagamento, entrega, mínimo e vencimento do boleto");
+  await page.evaluate(() => { document.querySelector("#modalRoot").innerHTML = ""; });
+
+  // 6d. forma de pagamento escolhida por pedido: Pix à vista sem vencimento; cartão com prazo editável; ledger e relatório mostram
+  await page.evaluate(async () => { const m = await import("/js/route.js"); const a = window.M14.state.accounts.find(x => x.name === "CLIENTE NOVO UM & CIA LTDA"); m.registerOrder(a, 36, "", window.M14.ctx.niche(), { forma: "pix", dias: 0 }); const b = window.M14.state.accounts.find(x => x.name === "CLIENTE GAMA"); m.registerOrder(b, 36, "", window.M14.ctx.niche(), { forma: "cartao", dias: 30 }); window.M14.render(); });
+  const pays = await page.evaluate(() => { const l = JSON.parse(localStorage.getItem("m14_vendas_bamba")); const f = n => l.filter(x => x.name === n && x.forma).pop(); return { pix: f("CLIENTE NOVO UM & CIA LTDA"), card: f("CLIENTE GAMA") }; });
+  ok(pays.pix.forma === "pix" && pays.pix.prazo === 0 && pays.pix.venc === "", "Pix à vista: sem vencimento");
+  ok(pays.card.forma === "cartao" && pays.card.prazo === 30 && pays.card.venc > pays.card.date, "cartão em 30 dias: vencimento previsto depois do pedido");
+  await go("vendas"); await page.waitForTimeout(250);
+  ok(/Pix à vista/.test(await page.locator("#vdRows").textContent()) && /Cartão 30 dias/.test(await page.locator("#vdRows").textContent()), "histórico mostra a forma de pagamento de cada venda");
+  await page.click("#vdVenda"); await page.waitForTimeout(100);
+  await page.selectOption("#enPayForma", "pix"); await page.waitForTimeout(50);
+  ok(await page.locator("#enPayDias").inputValue() === "0", "trocar para Pix zera o prazo (editável)");
   await page.evaluate(() => { document.querySelector("#modalRoot").innerHTML = ""; });
 
   // 7. Desafio Bamba Ambulante

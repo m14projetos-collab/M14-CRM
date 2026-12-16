@@ -8,6 +8,7 @@ import { esc, $, toast, openModal, ic, fmtDate, download, csvCell } from "./ui.j
 import { canView, canEdit } from "./permissoes.js";
 import { xlsxBlob } from "./xlsx.js";
 import { printHtml } from "./revenda.js";
+import { defaultPay, payFieldsHtml, bindPayFields, readPay, payLabel } from "./condicoes.js";
 import { parseNum } from "./revenda.js";
 
 export const LEDGER_KEY = "m14_vendas_";
@@ -20,7 +21,7 @@ function saveLedger(nid, l) { try { localStorage.setItem(LEDGER_KEY + nid, JSON.
 /** Lança uma entrada. `dedupe` (opcional): substitui a entrada anterior com a mesma chave (cargas repetidas não duplicam). */
 export function addEntry(nid, e) {
   const l = loadLedger(nid);
-  const x = Object.assign({ id: uid(), date: "", periodo: "", pIni: "", pFim: "", valor: null, valor_fonte: "", boleto_venc: "", fonte: "", nota: "", at: nowIso() }, e);
+  const x = Object.assign({ id: uid(), date: "", periodo: "", pIni: "", pFim: "", valor: null, valor_fonte: "", forma: "", prazo: null, venc: "", fonte: "", nota: "", at: nowIso() }, e);
   if (x.dedupe) { const i = l.findIndex(z => z.dedupe === x.dedupe); if (i >= 0) { x.id = l[i].id; l[i] = x; saveLedger(nid, l); return x; } }
   l.push(x); saveLedger(nid, l); return x;
 }
@@ -46,10 +47,10 @@ const when = e => e.date ? fmtDate(e.date) : (e.periodo ? "período " + e.period
 const kindLabel = k => k === "venda" ? "Venda faturada" : "Bonificação";
 
 function matrix(s, money) {
-  const head = ["Cliente", "Data / período", "Tipo", "Latas"].concat(money ? ["Valor (R$)", "Origem do valor"] : []).concat(["Origem do lançamento", "Observação"]);
-  const rows = s.rows.slice().sort((a, b) => String(b.date || b.pFim).localeCompare(String(a.date || a.pFim))).map(e => [e.name, when(e), kindLabel(e.kind), e.latas].concat(money ? [e.valor != null ? e.valor : "", e.valor_fonte || ""] : []).concat([e.fonte || "", e.nota || ""]));
-  const tot = ["TOTAL", "", "Venda faturada", s.venda].concat(money ? [s.valor, ""] : []).concat(["", ""]);
-  const tot2 = ["TOTAL", "", "Bonificação", s.bonif].concat(money ? ["", ""] : []).concat(["", s.ratio != null ? "Bonificação / venda: " + pct(s.ratio) : ""]);
+  const head = ["Cliente", "Data / período", "Tipo", "Latas", "Pagamento", "Vencimento previsto"].concat(money ? ["Valor (R$)", "Origem do valor"] : []).concat(["Origem do lançamento", "Observação"]);
+  const rows = s.rows.slice().sort((a, b) => String(b.date || b.pFim).localeCompare(String(a.date || a.pFim))).map(e => [e.name, when(e), kindLabel(e.kind), e.latas, e.forma ? payLabel(e.forma, e.prazo) : "", e.venc ? fmtDate(e.venc) : ""].concat(money ? [e.valor != null ? e.valor : "", e.valor_fonte || ""] : []).concat([e.fonte || "", e.nota || ""]));
+  const tot = ["TOTAL", "", "Venda faturada", s.venda, "", ""].concat(money ? [s.valor, ""] : []).concat(["", ""]);
+  const tot2 = ["TOTAL", "", "Bonificação", s.bonif, "", ""].concat(money ? ["", ""] : []).concat(["", s.ratio != null ? "Bonificação / venda: " + pct(s.ratio) : ""]);
   return [head, ...rows, tot, tot2];
 }
 function printDoc(n, s, money) {
@@ -83,7 +84,7 @@ export function renderVendas(el, ctx) {
       <section class="panel"><div class="panel-h"><h3>Por cliente</h3></div><div class="panel-b">${s.clients.length ? `<div class="tbl-wrap"><table class="tbl" id="vdCli"><thead><tr><th>Cliente</th><th class="r">Faturadas</th><th class="r">Bonificadas</th><th class="r">Bonif./venda</th>${money ? '<th class="r">Valor</th>' : ""}</tr></thead><tbody>
         ${s.clients.map(c => `<tr><td>${esc(c.name)}</td><td class="r num">${c.venda}</td><td class="r num">${c.bonif}</td><td class="r num">${c.venda ? pct(c.bonif / c.venda) : "–"}</td>${money ? `<td class="r num">${c.comValor ? brl(c.valor) : "–"}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : `<div class="empty">Nenhum lançamento neste filtro.</div>`}</div></section>
       <section class="panel"><div class="panel-h"><h3>Lançamentos</h3></div><div class="panel-b">${s.rows.length ? `<div class="tbl-wrap"><table class="tbl" id="vdRows"><thead><tr><th>Cliente</th><th>Data</th><th>Tipo</th><th class="r">Latas</th>${money ? '<th class="r">Valor</th>' : ""}<th></th></tr></thead><tbody>
-        ${s.rows.slice().sort((a, b) => String(b.date || b.pFim).localeCompare(String(a.date || a.pFim))).map(e => `<tr><td>${esc(e.name)}<div class="small faint">${esc(e.fonte || "")}${e.boleto_venc ? " · boleto vence " + esc(fmtDate(e.boleto_venc)) : ""}</div></td><td class="small">${esc(when(e))}</td><td><span class="tag ${e.kind === "venda" ? "ok" : "warn"}">${kindLabel(e.kind)}</span></td><td class="r num">${e.latas}</td>${money ? `<td class="r num">${e.valor != null ? brl(e.valor) : "–"}${e.valor_fonte && e.valor != null ? `<div class="small faint">${esc(e.valor_fonte)}</div>` : ""}</td>` : ""}<td class="r">${edit ? `<button class="btn sm ghost" data-del="${e.id}" aria-label="Excluir lançamento">${ic("x")}</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Sem lançamentos.</div>`}</div></section>
+        ${s.rows.slice().sort((a, b) => String(b.date || b.pFim).localeCompare(String(a.date || a.pFim))).map(e => `<tr><td>${esc(e.name)}<div class="small faint">${esc(e.fonte || "")}${e.forma ? " · " + esc(payLabel(e.forma, e.prazo)) : ""}${e.venc ? " · vence " + esc(fmtDate(e.venc)) : ""}</div></td><td class="small">${esc(when(e))}</td><td><span class="tag ${e.kind === "venda" ? "ok" : "warn"}">${kindLabel(e.kind)}</span></td><td class="r num">${e.latas}</td>${money ? `<td class="r num">${e.valor != null ? brl(e.valor) : "–"}${e.valor_fonte && e.valor != null ? `<div class="small faint">${esc(e.valor_fonte)}</div>` : ""}</td>` : ""}<td class="r">${edit ? `<button class="btn sm ghost" data-del="${e.id}" aria-label="Excluir lançamento">${ic("x")}</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Sem lançamentos.</div>`}</div></section>
     </div>`;
   const setF = (id, k) => { $(id, el).onchange = e => { F[k] = e.target.value; ctx.render(); }; };
   setF("#fFrom", "from"); setF("#fTo", "to"); setF("#fAcc", "account"); setF("#fKind", "kind");
@@ -102,14 +103,16 @@ function entryModal(n, kind, ctx, money) {
     <label class="fld"><span>Cliente</span><select class="input" id="enAcc"><option value="">Escolha</option>${accs.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("")}</select></label>
     <div class="grid-2"><label class="fld"><span>Data</span><input class="input" type="date" id="enDate" value="${todayIso()}"></label><label class="fld"><span>Latas</span><input class="input" id="enQty" inputmode="numeric"></label></div>
     ${kind === "venda" && money ? `<label class="fld"><span>Valor da mercadoria (R$), se souber</span><input class="input" id="enVal" placeholder="vazio = não informado"></label>` : ""}
+    ${kind === "venda" && n.terms ? payFieldsHtml("enPay", defaultPay(n), n) : ""}
     <label class="fld"><span>Observação</span><input class="input" id="enNote"></label>
     <div class="row"><div class="grow small muted" id="enMsg"></div><button class="btn pri" id="enSave">Salvar</button></div></div>` });
+  if (kind === "venda" && n.terms) bindPayFields(m, "enPay", n);
   $("#enSave", m).onclick = () => {
     const a = accs.find(x => x.id === $("#enAcc", m).value), q = Math.round(parseNum($("#enQty", m).value));
     if (!a) { $("#enMsg", m).textContent = "Escolha o cliente."; return; } if (!(q > 0)) { $("#enMsg", m).textContent = "Informe as latas."; return; }
-    const d = $("#enDate", m).value || todayIso(), ve = $("#enVal", m) ? parseNum($("#enVal", m).value) : NaN, terms = n.terms;
+    const pg = kind === "venda" && n.terms ? readPay(m, "enPay") : null, d = $("#enDate", m).value || todayIso(), ve = $("#enVal", m) ? parseNum($("#enVal", m).value) : NaN, terms = n.terms;
     addEntry(n.id, { account_id: a.id, name: a.name, kind, date: d, latas: q, valor: kind === "venda" && Number.isFinite(ve) ? ve : null, valor_fonte: kind === "venda" && Number.isFinite(ve) ? "informado" : "",
-      boleto_venc: kind === "venda" && terms && terms.paymentDays ? addDays(d, terms.paymentDays) : "", fonte: "lançamento manual", nota: $("#enNote", m).value.trim() });
+      forma: kind === "venda" && terms ? pg.forma : "", prazo: kind === "venda" && terms ? pg.dias : null, venc: kind === "venda" && terms && pg.dias > 0 ? addDays(d, pg.dias) : "", fonte: "lançamento manual", nota: $("#enNote", m).value.trim() });
     m.close(); toast("Lançamento salvo."); ctx.render();
   };
 }
