@@ -4,7 +4,8 @@
 // Uso interno: esta área não entra em proposta nem em catálogo do cliente.
 import { state, niche, todayIso, uid } from "./store.js";
 import { esc, $, toast, openModal, ic, fmtDate } from "./ui.js";
-import { parseNum } from "./revenda.js";
+import { parseNum, printHtml } from "./revenda.js";
+import { heroHtml, docHeaderHtml, cardHtml } from "./bamba_arte.js";
 
 export const EV_KEY = "m14_eventos_";
 export const FUNIL = ["Prospecção", "Em negociação", "Aprovado", "Realizado", "Não participar"];
@@ -66,8 +67,8 @@ export function renderEventos(el, ctx) {
   const list = load(n.id).sort((a, b) => String(a.data || "9999").localeCompare(String(b.data || "9999")));
   const by = s => list.filter(e => e.funil === s).length;
   el.innerHTML = `
-    <div class="page-head"><div><h1>Eventos</h1><p>Cadastro, funil e checagem pelos critérios da cartilha. Fonte: ${esc(n.eventPolicy.source)}. Uso interno, não vai para o cliente.</p></div>
-      <div class="row"><button class="btn pri" id="evNew">${ic("plus")}Novo evento</button></div></div>
+    ${heroHtml(n, "Eventos", "Cadastro, funil e checagem pelos critérios da cartilha. Fonte: " + n.eventPolicy.source + ". Não vai para o cliente.", true)}
+    <div class="row" style="margin-bottom:10px"><div class="grow"></div><button class="btn" id="evPrint">${ic("printer")}Imprimir / PDF (interno)</button><button class="btn pri" id="evNew">${ic("plus")}Novo evento</button></div>
     <div class="grid-4" id="evKpi">${FUNIL.map(s => `<div class="kpi"><div class="kpi-l">${esc(s)}</div><div class="kpi-v" data-fn="${esc(s)}">${by(s)}</div></div>`).join("").slice(0)}</div>
     <section class="panel" style="margin-top:12px"><div class="panel-b">
       ${list.length ? `<div class="tbl-wrap"><table class="tbl" id="evTbl"><thead><tr><th>Evento</th><th>Data e local</th><th>Contato</th><th class="r">Pessoas</th><th>Funil</th><th>Pela cartilha</th></tr></thead><tbody>
@@ -75,7 +76,18 @@ export function renderEventos(el, ctx) {
         : `<div class="empty">Nenhum evento cadastrado. Use "Novo evento".</div>`}
     </div></section>`;
   $("#evNew", el).onclick = () => eventModal(n, null, ctx);
+  $("#evPrint", el).onclick = () => printHtml(eventosDocHtml(n, list));
   el.querySelectorAll("[data-ev]").forEach(r => { const open = () => eventModal(n, load(n.id).find(x => x.id === r.dataset.ev), ctx); r.onclick = open; r.onkeydown = e => { if (e.key === "Enter") open(); }; });
+}
+
+/** PDF interno dos eventos: sempre carimbado "USO INTERNO". Sem valores (a cartilha não traz). */
+export function eventosDocHtml(n, list) {
+  const th = `style="text-align:left;background:#001F5F;color:#fff;padding:5px 7px"`, td = `style="border-bottom:1px solid #ddd;padding:5px 7px"`;
+  const cnt = s => list.filter(e => e.funil === s).length;
+  return `<div class="prop-doc">${docHeaderHtml(n, "Eventos", "Pela Cartilha BAMBA 2.0 · " + fmtDate(todayIso()), true)}
+    <div style="display:grid;grid-template-columns:repeat(${FUNIL.length},1fr);gap:8px;margin:10px 0">${FUNIL.map(f => cardHtml(f, cnt(f))).join("")}</div>
+    ${list.length ? `<table style="border-collapse:collapse;width:100%;font-size:12px"><thead><tr><th ${th}>Evento</th><th ${th}>Data e local</th><th ${th}>Pessoas</th><th ${th}>Funil</th><th ${th}>Pela cartilha</th></tr></thead><tbody>${list.map(e => { const r = evaluate(e), v = VT[r.verdict]; return `<tr><td ${td}><b>${esc(e.nome)}</b><br>${e.tipo === "proprio" ? "Ação própria" : "Evento de terceiro"}</td><td ${td}>${e.data ? esc(fmtDate(e.data)) : "sem data"}<br>${esc(e.local || "")}</td><td ${td}>${e.pessoas || "–"}</td><td ${td}>${esc(e.funil)}</td><td ${td}><b>${v[0]}</b>${r.reasons.length ? `<br>${r.reasons.map(q => esc(q.text)).join(" ")}` : ""}</td></tr>`; }).join("")}</tbody></table>` : `<p>Nenhum evento cadastrado.</p>`}
+    <p style="font-size:11px;margin-top:10px">Documento interno da operação. Critérios da Cartilha BAMBA 2.0 / Eventos; a cartilha não traz valores, volumes nem verba.</p></div>`;
 }
 
 function eventModal(n, ev, ctx) {

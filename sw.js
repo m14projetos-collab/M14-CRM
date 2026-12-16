@@ -1,7 +1,7 @@
 // M14 CRM — service worker: página e arquivos do app com rede primeiro (cache como reserva offline).
 // Nunca guarda respostas do Supabase, BrasilAPI, IBGE ou da IA.
-const CACHE = "m14-crm-v24";
-const NO_CACHE = /supabase\.co|brasilapi\.com\.br|servicodados\.ibge\.gov\.br|generativelanguage\.googleapis\.com/;
+const CACHE = "m14-crm-v25";
+const NO_CACHE = /supabase\.co|brasilapi\.com\.br|cnpja\.com|nominatim\.openstreetmap\.org|overpass|servicodados\.ibge\.gov\.br|generativelanguage\.googleapis\.com/;
 self.addEventListener("install", e => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", e => {
