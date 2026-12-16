@@ -42,6 +42,17 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   await page.click("#prSeed"); await page.waitForTimeout(150);
   ok((await prods()).length === 3, "carregar de novo não duplica");
   await page.screenshot({ path: SHOTS + "01_catalogo_preco.png" });
+  // vitrine com imagens ilustrativas do deck e catálogo para o cliente
+  ok((await page.locator("#prVitrine img").count()) === 3, "vitrine mostra a imagem dos 3 sabores");
+  ok(await page.evaluate(() => [...document.querySelectorAll("#prVitrine img")].every(i => i.complete && i.naturalWidth > 100)), "as 3 imagens carregam (arquivos do próprio app)");
+  ok((await page.locator("#prVitrine img").evaluateAll(l => l.every(i => /\(imagem ilustrativa\)/.test(i.alt)))), "texto alternativo marca como imagem ilustrativa");
+  await page.screenshot({ path: SHOTS + "01b_vitrine.png" });
+  await page.evaluate(() => { window.__prints = 0; });
+  await page.click("#prPrint"); await page.waitForTimeout(150);
+  const catDoc = clean(await page.locator("#printDoc").textContent());
+  ok((await page.evaluate(() => window.__prints)) === 1 && catDoc.includes("Catálogo Bamba") && catDoc.includes("R$ 5,34") && catDoc.includes("R$ 32,04 por pack de 6") && catDoc.includes("Açaí") && !/custo|margem|investidor/i.test(catDoc), "catálogo do cliente imprime sabores e preço ao ponto, sem custo, margem ou dado de investidor");
+  ok((await page.locator("#printDoc img").count()) === 3, "catálogo do cliente leva as 3 imagens");
+  await page.evaluate(() => { window.__prints = 0; document.documentElement.classList.remove("printing-doc"); });
   // item sem preço (ex.: criado antes) é completado ao carregar o catálogo, mas preço digitado nunca é sobrescrito
   await page.evaluate(() => { const P = window.M14.state.products; P.find(p => p.sku === "BAMBA-COL-269").price = null; P.find(p => p.sku === "BAMBA-ACA-269").price = 6; });
   await page.click("#prSeed"); await page.waitForTimeout(150);
@@ -86,13 +97,13 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   await go("pipeline"); await page.click('.kcard[data-id="c1"] .n'); await page.waitForTimeout(150);
   await page.click("#dpProp"); await page.waitForTimeout(150);
   ok(await page.locator("#ppSave").isVisible(), "painel abre a proposta com formulário da versão 1");
-  await page.selectOption("#ppAdd", gua.id); await page.waitForTimeout(80);
+  if (await page.locator("#ppMode_lata").count()) await page.click("#ppMode_lata"); await page.selectOption("#ppAdd", gua.id); await page.waitForTimeout(80);
   const cola = (await prods()).find(p => p.sku === "BAMBA-COL-269");
   await page.evaluate(id => { window.M14.state.products.find(x => x.id === id).price = null; }, cola.id);
   await page.keyboard.press("Escape"); await go("hoje"); await go("pipeline"); await page.click('.kcard[data-id="c1"] .n'); await page.waitForTimeout(150);
   await page.click("#dpProp"); await page.waitForTimeout(150);
-  await page.selectOption("#ppAdd", gua.id); await page.waitForTimeout(80);
-  await page.selectOption("#ppAdd", cola.id); await page.waitForTimeout(80);
+  if (await page.locator("#ppMode_lata").count()) await page.click("#ppMode_lata"); await page.selectOption("#ppAdd", gua.id); await page.waitForTimeout(80);
+  if (await page.locator("#ppMode_lata").count()) await page.click("#ppMode_lata"); await page.selectOption("#ppAdd", cola.id); await page.waitForTimeout(80);
   ok((await page.locator(".modal .notice").textContent()).includes("Preço pendente"), "item sem preço avisa que é pendente");
   await page.click("#ppSave"); await page.waitForTimeout(80);
   ok((await page.locator(".toast").textContent()).includes("Bamba Cola"), "não salva com preço vazio");
@@ -113,7 +124,7 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   ok(docTxt.includes("37,5%"), "margem do ponto calculada (9,60 sobre 6,00 = 37,5%)");
   await page.click("#ppCopy"); await page.waitForTimeout(150);
   const clip = clean(await page.evaluate(() => navigator.clipboard.readText()));
-  ok(clip.includes("48 × Bamba Guaraná lata 269 ml: R$ 6,00") && clip.includes("Total: R$ 444,00") && !clip.includes("4,20"), "texto copiado com itens e total, sem custo interno");
+  ok(clip.includes("48 latas × Bamba Guaraná lata 269 ml: R$ 6,00") && clip.includes("Total: R$ 444,00") && !clip.includes("4,20"), "texto copiado com itens e total, sem custo interno");
   await page.click("#ppPdf"); await page.waitForTimeout(100);
   ok((await page.evaluate(() => window.__prints)) === 1 && (await page.locator("#printDoc .prop-doc").count()) === 1, "PDF usa a impressão só com a proposta");
   ok(await page.evaluate(() => window.M14.state.activities.filter(x => x.account_id === "c1" && /Proposta versão 1/.test(x.title)).length) >= 3, "histórico registra salvar, copiar e PDF");
@@ -123,7 +134,7 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   await page.evaluate(id => { window.M14.state.products.find(x => x.id === id).price = 7; }, gua.id);
   await page.click("#dpProp"); await page.waitForTimeout(150);
   ok((clean(await page.locator(".modal .prop-doc").textContent())).includes("R$ 444,00"), "depois do aumento de preço a versão 1 continua R$ 444,00");
-  await page.click("#ppNew"); await page.selectOption("#ppAdd", gua.id); await page.waitForTimeout(80);
+  await page.click("#ppNew"); if (await page.locator("#ppMode_lata").count()) await page.click("#ppMode_lata"); await page.selectOption("#ppAdd", gua.id); await page.waitForTimeout(80);
   await page.fill('[data-q="0"]', "48"); await page.press('[data-q="0"]', "Tab"); await page.waitForTimeout(60);
   ok(await txt("#ppTot") === "R$ 336,00", "nova versão usa o preço novo (48 × 7,00)");
   await page.click("#ppSave"); await page.waitForTimeout(150);
@@ -139,6 +150,7 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   await page.keyboard.press("Escape"); await page.waitForTimeout(80);
   await go("hoje"); await go("produtos"); await page.click('[data-pt="revenda"]'); await page.waitForTimeout(150);
   ok((await page.inputValue("#rbUnit")) === "5.34" && (await page.inputValue("#rbRetail")) === "9.15", "calculadora traz R$ 5,34 do catálogo e o varejo de referência R$ 9,15 (54,90 ÷ 6)");
+  await page.click("#rbMode_lata"); await page.waitForTimeout(60);
   const setQ = async v => { for (const i of [0, 1, 2]) await page.fill("#rbQ" + i, String(v)); await page.waitForTimeout(80); };
   await setQ(32);
   ok((await txt("#rbUnits")).startsWith("96") && !(await txt("#rbUnits")).includes("grátis"), "bonificação vem desligada: 96 latas, preço normal");
@@ -147,7 +159,7 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   await page.click('[data-rule="3,1"]'); await page.waitForTimeout(80);
   ok((await txt("#rbUnits")).startsWith("128") && await txt("#rbEff") === "R$ 4,01", "atalho 3+1 editável: 32 grátis, R$ 4,01 por lata");
   await page.fill("#rbBuy", "16"); await page.fill("#rbGet", "1"); await page.waitForTimeout(80);
-  ok((await txt("#rbRuleHint")).includes("faltam 6 a escolher"), "cliente ainda não escolheu o sabor dos 6 grátis: aviso, preço não muda");
+  ok((await txt("#rbRuleHint")).includes("faltam 6 latas a escolher"), "cliente ainda não escolheu o sabor dos 6 grátis: aviso, preço não muda");
   await page.fill("#rbF2", "4"); await page.fill("#rbF1", "2"); await page.waitForTimeout(80);
   ok((await txt("#rbRuleHint")).includes("todos escolhidos"), "bonificação por sabor: 4 de Cola + 2 de Guaraná = 6 escolhidos"); await page.fill("#rbCost", "3"); await page.waitForTimeout(80);
   await page.fill("#rbVol", "96"); await page.waitForTimeout(80);
@@ -173,7 +185,7 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   await go("pipeline"); await page.click('.kcard[data-id="c1"] .n'); await page.waitForTimeout(150);
   await page.click("#dpProp"); await page.waitForTimeout(150); await page.click("#ppNew"); await page.waitForTimeout(80);
   const aca = (await prods()).find(p => p.sku === "BAMBA-ACA-269");
-  await page.selectOption("#ppAdd", aca.id); await page.waitForTimeout(80);
+  if (await page.locator("#ppMode_lata").count()) await page.click("#ppMode_lata"); await page.selectOption("#ppAdd", aca.id); await page.waitForTimeout(80);
   await page.fill('[data-q="0"]', "96"); await page.press('[data-q="0"]', "Tab"); await page.waitForTimeout(60);
   ok((await page.locator('[data-b]').count()) === 0 && !(await page.locator("#ppRows").textContent()).includes("Grátis"), "proposta nova: bonificação desligada, sem coluna de grátis");
   await page.check("#ppBon"); await page.fill("#ppBuy", "16"); await page.press("#ppBuy", "Tab"); await page.fill("#ppGet", "1"); await page.press("#ppGet", "Tab"); await page.waitForTimeout(80);
@@ -194,7 +206,73 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   await page.screenshot({ path: SHOTS + "08_proposta_ganho_cliente.png" });
   await page.click("#ppCopy"); await page.waitForTimeout(150);
   const clipB = clean(await page.evaluate(() => navigator.clipboard.readText()));
-  ok(clipB.includes("Bonificação (compra 16, ganha 1): 6 grátis") && clipB.includes("Quanto você pode ganhar") && clipB.includes("R$ 10,90") && !clipB.includes("3,00"), "texto copiado traz bonificação e ganho do cliente, sem custo interno");
+  ok(clipB.includes("Bonificação (compra 16, ganha 1): 6 latas grátis") && clipB.includes("Quanto você pode ganhar") && clipB.includes("R$ 10,90") && !clipB.includes("3,00"), "texto copiado traz bonificação e ganho do cliente, sem custo interno");
+
+  // 5d. matemática conferida à mão (funções puras)
+  const M = await page.evaluate(async () => {
+    const m = await import("/js/revenda.js");
+    const a = m.calcResale(5, "markup", 100), b = m.calcResale(4, "margem", 20), c = m.calcResale(5.34, "markup", 90), d = m.calcBonus({ unit: 5.34, paid: 30, bonus: 6, cost: 3 });
+    return { a, b, c, d, rf: [m.ruleFree(30, 5, 1), m.ruleFree(4, 5, 1), m.ruleFree(96, 16, 1), m.ruleFree(5, 0, 1), m.ruleFree(30, 3, 1), m.ruleFree(35, 5, 2)],
+      sp: [m.shelfPrice(10.146), m.shelfPrice(10.95), m.shelfPrice(9.9), m.shelfPrice(5)], pn: ["5,34", "5.34", "1.234,56", "R$ 5,34", "", "abc", " 7 "].map(x => m.parseNum(x)) };
+  });
+  ok(M.a.price === 10 && M.a.profit === 5 && M.a.margin === 0.5 && M.a.markup === 1, "R$ 5 com markup 100% = R$ 10, lucro R$ 5, margem 50%");
+  ok(M.b.price === 5 && M.b.profit === 1 && M.b.markup === 0.25, "custo R$ 4 com margem 20% = R$ 5, markup 25%");
+  ok(M.c.price === 10.15 && M.c.profit === 4.81 && Math.abs(M.c.margin - 4.81 / 10.15) < 1e-9, "R$ 5,34 com markup 90% = R$ 10,15 (10,146 arredondado), lucro R$ 4,81");
+  ok(M.d.total === 160.2 && M.d.units === 36 && M.d.eff === 4.45 && Math.abs(M.d.discount - 1 / 6) < 1e-9, "30 latas a R$ 5,34 + 6 grátis: total R$ 160,20, 36 latas, R$ 4,45 por lata, desconto 16,7%");
+  ok(M.d.internal.costTotal === 108 && M.d.internal.profit === 52.2 && M.d.internal.noBonusProfit === 70.2 && Math.abs(M.d.internal.margin - 52.2 / 160.2) < 1e-9, "custo R$ 3: custo total R$ 108 (paga as 6 grátis), lucro R$ 52,20 (R$ 70,20 sem bonificar)");
+  ok(JSON.stringify(M.rf) === JSON.stringify([6, 0, 6, 0, 10, 14]), "regra compra X ganha Y: 30→5+1=6; 4→0; 96→16+1=6; regra vazia=0; 30→3+1=10; 35→5+2=14");
+  ok(JSON.stringify(M.sp) === JSON.stringify([10.9, 11.9, 9.9, 5.9]), "preço de prateleira sobe para o próximo ,90");
+  ok(M.pn[0] === 5.34 && M.pn[1] === 5.34 && M.pn[2] === 1234.56 && M.pn[3] === 5.34 && M.pn[4] === 0 && Number.isNaN(M.pn[5]) && M.pn[6] === 7, "digitação aceita 5,34 / 5.34 / 1.234,56 / R$ 5,34; vazio=0; texto inválido=NaN");
+
+  // 5e. digitar tecla a tecla: "5,34" não pode virar "345"
+  await page.reload(); await page.waitForTimeout(400); // zera o estado da calculadora (campos novos)
+  await go("produtos"); await page.click('[data-pt="revenda"]'); await page.waitForTimeout(150);
+  await page.click("#rvCost"); await page.keyboard.type("5,34", { delay: 40 });
+  ok((await page.inputValue("#rvCost")) === "5,34", "calculadora de revenda: custo digitado tecla a tecla fica 5,34");
+  await page.click("#rvVal"); await page.keyboard.type("90", { delay: 40 });
+  ok((await txt("#rvPrice")) === "R$ 10,15" && (await txt("#rvMargin")) === "47,4%", "R$ 5,34 + markup 90% → R$ 10,15, margem 47,4%");
+  await page.click("#rbUnit"); await page.fill("#rbUnit", ""); await page.keyboard.type("5,34", { delay: 40 });
+  ok((await page.inputValue("#rbUnit")) === "5,34", "preço por lata digitado tecla a tecla fica 5,34 (não 345)");
+  ok((await page.inputValue("#rbPP")) === "32.04", "preço por pack calculado na hora: 5,34 × 6 = R$ 32,04");
+  await page.keyboard.press("ArrowLeft"); await page.keyboard.press("ArrowLeft"); await page.keyboard.type("9", { delay: 40 });
+  ok((await page.inputValue("#rbUnit")) === "5,934" && (await page.evaluate(() => document.activeElement.id)) === "rbUnit", "cursor continua onde estava e o campo mantém o foco");
+  await page.fill("#rbUnit", ""); await page.keyboard.type("5.34", { delay: 40 });
+  ok((await page.inputValue("#rbUnit")) === "5.34", "ponto também é aceito");
+  await page.click("#rbCost"); await page.keyboard.type("3,5", { delay: 40 });
+  ok((await page.inputValue("#rbCost")) === "3,5", "custo digitado com vírgula");
+  await page.click("#rbPP"); await page.fill("#rbPP", ""); await page.keyboard.type("30,00", { delay: 40 });
+  ok((await page.inputValue("#rbUnit")) === "5" && (await page.inputValue("#rbPP")) === "30,00", "digitar o preço do pack R$ 30,00 ajusta a lata para R$ 5,00");
+  await page.fill("#rbPP", ""); await page.keyboard.type("32,04", { delay: 40 });
+  ok((await page.inputValue("#rbUnit")) === "5.34", "pack R$ 32,04 volta a lata para R$ 5,34");
+
+  // 5f. packs: padrão é vender em packs (5 packs = 30 latas), bonificação em packs
+  await page.fill("#rbCost", "3");
+  ok((await page.locator("#rbMode_pack.on").count()) === 1, "o padrão é vender em packs");
+  await page.fill("#rbQ0", "2"); await page.fill("#rbQ1", "2"); await page.fill("#rbQ2", "1"); await page.waitForTimeout(80);
+  ok(await txt("#rbTotal") === "R$ 160,20" && (await txt("#rbUnits")).startsWith("30") && (await txt("#rbPacks")).startsWith("5"), "5 packs (2+2+1) = 30 latas a R$ 5,34 = R$ 160,20");
+  ok((await txt("#rbPackEff")) === "R$ 32,04 / R$ 32,04", "pack: tabela R$ 32,04 e efetivo igual sem bonificação");
+  await page.check("#rbRuleOn"); await page.click('[data-rule="5,1"]'); await page.waitForTimeout(80);
+  ok((await txt("#rbUnits")).startsWith("36") && await txt("#rbEff") === "R$ 4,45" && await txt("#rbDisc") === "16,7%", "compra 5 packs, ganha 1: 36 latas, R$ 4,45 por lata, desconto 16,7%");
+  ok((await txt("#rbPackEff")) === "R$ 32,04 / R$ 26,70" && (await txt("#rbPacks")).startsWith("5 + 1 grátis"), "pack efetivo R$ 26,70 (160,20 ÷ 6 packs) e 5 pagos + 1 grátis");
+  ok((await txt("#rbRuleHint")).includes("1 packs (6 latas) grátis") && (await txt("#rbRuleHint")).includes("faltam 1 packs a escolher"), "regra em packs: 1 pack (6 latas) grátis, sabor a escolher");
+  await page.fill("#rbF2", "1"); await page.waitForTimeout(80);
+  ok((await txt("#rbRuleHint")).includes("todos escolhidos"), "cliente escolheu o pack grátis de Cola");
+  ok((await txt("#rbIntProfit")).includes("R$ 52,20") && await txt("#rbIntNo") === "R$ 70,20", "lucro interno com bonificação de 1 pack R$ 52,20 (R$ 70,20 sem)");
+  ok(await cell(1, "unit") === "R$ 6,45" && await cell(1, "pack") === "R$ 38,70", "ganho do cliente com custo R$ 4,45: venda R$ 10,90 → R$ 6,45 por lata e R$ 38,70 por pack");
+  await page.screenshot({ path: SHOTS + "09_calculadora_packs.png", fullPage: true });
+
+  // 5g. proposta em packs
+  await page.keyboard.press("Escape"); await page.waitForTimeout(80);
+  await go("pipeline"); await page.click('.kcard[data-id="c1"] .n'); await page.waitForTimeout(150);
+  await page.click("#dpProp"); await page.waitForTimeout(150); await page.click("#ppNew"); await page.waitForTimeout(80);
+  ok((await page.locator("#ppMode_pack.on").count()) === 1, "proposta nova também vende em packs por padrão");
+  await page.selectOption("#ppAdd", aca.id); await page.waitForTimeout(80);
+  await page.fill('[data-q="0"]', "5"); await page.press('[data-q="0"]', "Tab"); await page.waitForTimeout(60);
+  ok((await txt("#ppTot")) === "R$ 160,20" && (await txt("#ppRows")).includes("R$ 32,04"), "5 packs de Açaí = R$ 160,20; coluna mostra R$ 32,04 por pack");
+  await page.click("#ppSave"); await page.waitForTimeout(150);
+  const docP = clean(await page.locator(".modal .prop-doc").textContent());
+  ok(docP.includes("5 packs de 6 (30 latas)") && docP.includes("R$ 32,04") && docP.includes("R$ 5,34 por lata") && docP.includes("R$ 160,20"), "proposta em packs: 5 packs de 6 (30 latas), R$ 32,04 por pack, total R$ 160,20");
+  await page.screenshot({ path: SHOTS + "10_proposta_packs.png" });
 
   // 6. celular
   await page.keyboard.press("Escape"); await page.setViewportSize({ width: 390, height: 844 }); await go("produtos"); await page.click('[data-pt="revenda"]'); await page.waitForTimeout(150);

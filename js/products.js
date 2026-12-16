@@ -2,7 +2,7 @@
 // pedido com itens, cobrança do pedido em 1 clique e entrega (link do infoproduto pelo WhatsApp).
 import { state, niche, items, itemById, putItem, delItem, accountById, upsertCharge, chargeById, chargeStatus, todayIso, nowIso, addActivity, uid } from "./store.js";
 import { esc, $, $$, fmtDate, toast, openModal, confirmBox, ic, moneyShort, safeUrl, download, csvCell } from "./ui.js";
-import { renderCalculadora, seedNicheProducts } from "./revenda.js";
+import { renderCalculadora, seedNicheProducts, printHtml } from "./revenda.js";
 import { accountPicker, bindAccountPicker, resolveAccount, brl, num, sendWa, firstName, company } from "./ops-ui.js";
 
 export const KINDS = { produto: "Produto", servico: "Serviço avulso", infoproduto: "Infoproduto", mensalidade: "Mensalidade", assinatura: "Assinatura" };
@@ -35,8 +35,9 @@ export function renderProdutos(el, ctx) {
       <div class="metric"><div class="l">Catálogo</div><div class="v">${prods.filter(p => p.active !== false).length}</div><div class="s">${lowStock.length ? lowStock.length + " com estoque baixo" : "itens ativos"}</div></div>
     </div>
     <div class="seg" style="margin-top:16px">${[["pedidos", "Pedidos"], ["catalogo", "Catálogo"], ["revenda", "Calculadora de revenda"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-pt="${k}">${l}</button>`).join("")}</div>
-    ${tab === "revenda" ? `<div id="rvBox"></div>` : tab === "catalogo" ? `<section class="panel" style="margin-top:12px"><div class="panel-h"><h3>Catálogo</h3><div class="row" style="gap:8px"><span class="meta">${prods.length}</span>${(n.productCatalog || []).length ? `<button class="btn sm" id="prSeed">Carregar catálogo do nicho</button>` : ""}</div></div>
+    ${tab === "revenda" ? `<div id="rvBox"></div>` : tab === "catalogo" ? `<section class="panel" style="margin-top:12px"><div class="panel-h"><h3>Catálogo</h3><div class="row" style="gap:8px"><span class="meta">${prods.length}</span>${vitrineItems(prods, n).length ? `<button class="btn sm" id="prPrint">${ic("note")}Catálogo para o cliente (PDF)</button>` : ""}${(n.productCatalog || []).length ? `<button class="btn sm" id="prSeed">Carregar catálogo do nicho</button>` : ""}</div></div>
       ${(n.productCatalog || []).length && prods.some(p => p.price == null || p.price === "") ? `<div class="notice" style="margin:0 16px 12px">Itens com preço pendente${n.id === "bamba" ? ": a Bamba ainda não enviou a tabela de preço ao ponto" : ""}. Não invente valores; preencha quando houver fonte.</div>` : ""}<div class="panel-b flush">
+      ${vitrineHtml(prods, n)}
       ${prods.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Item</th><th>Tipo</th><th class="r">Preço</th><th class="r">Custo</th><th class="r">Margem</th><th class="r">Estoque</th><th></th></tr></thead><tbody>
         ${prods.map(p => { const mg = num(p.price) > 0 && p.cost != null && p.cost !== "" ? (num(p.price) - num(p.cost)) / num(p.price) : null;
           return `<tr><td>${esc(p.name)}${p.sku ? ` <span class="faint small">${esc(p.sku)}</span>` : ""}${p.active === false ? ' <span class="tag">Inativo</span>' : ""}</td><td>${esc(KINDS[p.kind] || p.kind)}</td>
@@ -56,6 +57,7 @@ export function renderProdutos(el, ctx) {
   $("#prNewO", el).onclick = () => orderModal(null, {}, ctx);
   $$("[data-pt]", el).forEach(b => b.onclick = () => { tab = b.dataset.pt; ctx.render(); });
   const rv = $("#rvBox", el); if (rv) renderCalculadora(rv, prods.filter(p => p.active !== false), n);
+  const vt = $("#prPrint", el); if (vt) vt.onclick = () => printHtml(catalogDocHtml(prods, n));
   const sd = $("#prSeed", el); if (sd) sd.onclick = () => { const k = seedNicheProducts(n); toast(k ? k + (k === 1 ? " item adicionado" : " itens adicionados") + (n.productCatalog && n.productCatalog.some(c=>c.price)?" com o preço informado.":" sem preço.") : "Catálogo já carregado: nada duplicado."); ctx.render(); };
   $$("[data-of]", el).forEach(b => b.onclick = () => { oflt = b.dataset.of; ctx.render(); });
   $$("[data-pe]", el).forEach(b => b.onclick = () => productModal(b.dataset.pe, ctx));
@@ -63,6 +65,24 @@ export function renderProdutos(el, ctx) {
   $$("[data-open]", el).forEach(b => b.onclick = e => { e.preventDefault(); ctx.openAccount(b.dataset.open); });
   $$("[data-ocb]", el).forEach(b => b.onclick = () => { chargeOrder(itemById("orders", b.dataset.ocb)); ctx.render(); });
   $$("[data-odl]", el).forEach(b => b.onclick = () => { deliverOrder(itemById("orders", b.dataset.odl)); ctx.render(); });
+}
+
+/** Itens do catálogo do nicho que têm imagem ilustrativa (arquivo do próprio app), casados por código com os produtos cadastrados. */
+const IMG_OK = /^icons\/[a-z0-9\/-]+\.(png|jpg|jpeg|webp)$/;
+function vitrineItems(prods, n) {
+  return (n.productCatalog || []).filter(c => c.sku && IMG_OK.test(String(c.image || ""))).map(c => ({ c, p: prods.find(p => p.sku && p.sku.toUpperCase() === c.sku.toUpperCase() && p.active !== false) })).filter(x => x.p);
+}
+function vitrineHtml(prods, n) {
+  const v = vitrineItems(prods, n); if (!v.length) return "";
+  return `<div class="vitrine" id="prVitrine" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;padding:16px">${v.map(({ c, p }) => `<figure class="vit-card" style="margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)"><img src="${esc(c.image)}" alt="Lata ${esc(c.name)} (imagem ilustrativa)" loading="lazy" style="display:block;width:100%;aspect-ratio:3/4;object-fit:cover"><figcaption style="padding:8px 10px"><b class="small">${esc(c.name)}</b><div class="small num">${p.price != null && p.price !== "" ? brl(p.price) + " por lata" : "preço pendente"}</div>${n.pack && p.price > 0 ? `<div class="small num"><b>${brl(Math.round(p.price * n.pack.size * 100) / 100)}</b> por pack de ${n.pack.size}</div>` : ""}</figcaption></figure>`).join("")}<div class="faint small" style="grid-column:1/-1">Imagens ilustrativas extraídas do material oficial da marca.</div></div>`;
+}
+/** Catálogo para o cliente: só o que serve ao ponto de venda (sabores, preço ao ponto, atributos da lata). Nada de custo, margem interna ou dados de investidor. */
+function catalogDocHtml(prods, n) {
+  const v = vitrineItems(prods, n), prof = state.profile || {};
+  return `<div class="prop-doc"><div class="prop-h"><div><div class="prop-t">Catálogo ${esc(n.name)}</div><div class="muted">Refri de fibra prebiótico, lata de 269 ml</div></div><div class="r small muted">${esc(fmtDate(todayIso()))}</div></div>
+    <div style="display:grid;grid-template-columns:repeat(${Math.min(3, v.length)},1fr);gap:14px;margin:12px 0">${v.map(({ c, p }) => `<div style="border:1px solid #ccc;border-radius:10px;overflow:hidden;text-align:center"><img src="${esc(c.image)}" alt="" style="display:block;width:100%;height:auto"><div style="padding:8px"><b>${esc(c.name)}</b><div>${p.price != null && p.price !== "" ? brl(p.price) + " por lata" : "preço sob consulta"}</div>${n.pack && p.price > 0 ? `<div><b>${brl(Math.round(p.price * n.pack.size * 100) / 100)}</b> por pack de ${n.pack.size}</div>` : ""}</div></div>`).join("")}</div>
+    <p class="small">Atributos da lata (conforme o rótulo): refri de fibra, prebiótico, baixo teor calórico, fonte de fibras. Imagens ilustrativas. Preço ao ponto por lata; condições comerciais combinadas na proposta.</p>
+    ${prof.name ? `<p class="small muted">${esc(prof.name)}${prof.company ? " · " + esc(prof.company) : ""}</p>` : ""}</div>`;
 }
 
 function productModal(id, ctx) {
