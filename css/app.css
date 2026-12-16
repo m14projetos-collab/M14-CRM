@@ -144,6 +144,9 @@ kbd { font-family: inherit; font-size: 11px; color: var(--faint); border: 1px so
 .metric .v { font-family: "IBM Plex Sans Condensed", sans-serif; font-size: 26px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; white-space: nowrap; }
 .metric .s { font-size: 12px; color: var(--faint); }
 .metric .v.bad { color: var(--bad); }
+.metric-action { background: transparent; border: 0; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.metric-action span { display: block; }
+.metric-action:hover, .metric-action[aria-pressed="true"] { background: var(--surface-2); }
 @media (max-width: 960px) { .metrics { grid-template-columns: repeat(2, 1fr); } .metric:nth-child(3) { border-left: 0; } .metric:nth-child(n+3) { border-top: 1px solid var(--line); } }
 
 /* trilho do funil: valor por fase, nas cores das fases */

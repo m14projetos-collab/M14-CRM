@@ -127,6 +127,15 @@ const ok = (c, m) => { if (c) { pass++; console.log("ok  ", m); } else { fail++;
   st = await S();
   const ord = st.orders[0]; const chOrd = st.charges.find(c => c.id === ord.charge_id);
   ok(ord && chOrd && chOrd.amount === 99.8 && ord.status === "aberto", "pedido gera cobrança de R$ 99,80");
+  const abertoSemCobranca = await page.evaluate(async () => {
+    const { putItem, state } = await import("/js/store.js");
+    return putItem("orders", { account_id: state.accounts[0].id, status: "aberto", items: [{ description: "Pedido editável", qty: 1, unit_price: 19 }] }).id;
+  });
+  await go("pedidos");
+  await page.locator(`[data-order-edit="${abertoSemCobranca}"]`).click();
+  ok(await page.locator("#odSave").isVisible(), "Editar no histórico reabre um pedido em aberto sem cobrança");
+  await page.locator("#modalRoot button[aria-label=Fechar]").click();
+  await page.evaluate(async id => (await import("/js/store.js")).delItem("orders", id), abertoSemCobranca);
   // pagamento (como faria o webhook ou o botão "Pago" em Cobranças)
   await page.evaluate(async id => { const s = await import("./js/store.js"); s.upsertCharge({ id, status: "paga", paid_amount: 99.8, paid_at: new Date().toISOString() }); window.M14.render(); }, chOrd.id);
   st = await S();
@@ -137,6 +146,22 @@ const ok = (c, m) => { if (c) { pass++; console.log("ok  ", m); } else { fail++;
   const deliv = await page.evaluate(() => decodeURIComponent(window.__opened.slice(-1)[0] || ""));
   ok((await S()).orders[0].status === "entregue" && deliv.includes("https://exemplo.com.br/guia"), "entrega envia o link do infoproduto pelo WhatsApp");
   await page.screenshot({ path: SHOTS + "07_produtos_pedidos.png", fullPage: true });
+  await go("pedidos");
+  ok(await page.locator("[data-oe]").count() === 1 && (await page.locator("#view h1").textContent()) === "Pedidos", "menu Pedidos abre o histórico e inclui entregues");
+  for (const p of ["today", "week", "month"]) {
+    await page.selectOption("#prPeriodo", p);
+    ok(await page.locator("[data-oe]").count() === 1, "pedido de hoje aparece no filtro " + p);
+  }
+  await page.selectOption("#prPeriodo", "custom");
+  await page.fill("#prAte", "2000-01-01");
+  await page.locator("#prFiltros button").click();
+  ok(await page.locator("[data-oe]").count() === 0, "período anterior exclui o pedido");
+  await page.selectOption("#prPeriodo", "all");
+  await page.fill("#prBusca", ord.id.replace(/-/g, "").slice(0, 6));
+  await page.locator("#prFiltros button").click();
+  ok(await page.locator("[data-oe]").count() === 1, "busca encontra pedido pelo número");
+  await page.fill("#prBusca", "");
+  await page.locator("#prFiltros button").click();
 
   // 5. financeiro e fiscal
   await go("financeiro");

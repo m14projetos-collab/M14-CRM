@@ -53,7 +53,7 @@ const PAGE = 50;
 const ctx = { render, accountById, openAccount, newAccount, contact, switchView, pickNiche, renderTemplate, niche: () => niche(), logContact: a => logContactModal(a), scheduleReturn: a => returnModal(a) };
 
 // ---------------------------------------------------------------- tema, rótulos e navegação
-const VIEW_LABEL = { hoje: "Início", estoque: "Estoque", agentes: "Agentes", contas: "Carteira", pipeline: "Pipeline", rota: "Rota de visitas", ambulante: "Desafio Ambulante", eventos: "Eventos", vendas: "Vendas e bonificação", os: "Ordens de serviço", ferramentas: "Ferramentas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
+const VIEW_LABEL = { hoje: "Início", estoque: "Estoque", agentes: "Agentes", contas: "Carteira", pipeline: "Pipeline", rota: "Rota de visitas", ambulante: "Desafio Ambulante", eventos: "Eventos", vendas: "Vendas e bonificação", os: "Ordens de serviço", ferramentas: "Ferramentas", agenda: "Agenda", prospeccao: "Prospecção", captar: "Captar leads", ligacoes: "Roteiro de ligações", campanhas: "Campanhas", cobrancas: "Cobranças", atendimentos: "Agenda de atendimentos", alunos: "Alunos", produtos: "Produtos e pedidos", pedidos: "Pedidos", financeiro: "Financeiro", equipe: "Equipe", presenca: "Turmas e presença", hub: "Hub M14", playbook: "Playbook", relatorios: "Relatórios", nichos: "Nichos", config: "Configurações" };
 
 function applyNiche() {
   const n = niche();
@@ -137,6 +137,7 @@ function render() {
   else if (view === "atendimentos") renderAtendimentos(el, ctx);
   else if (view === "alunos" && n.students) renderAlunos(el, ctx);
   else if (view === "produtos") renderProdutos(el, ctx);
+  else if (view === "pedidos") renderProdutos(el, ctx, true);
   else if (view === "estoque" && hasStock(n)) renderEstoque(el, ctx);
   else if (view === "financeiro") renderFinanceiro(el, ctx);
   else if (view === "equipe") renderEquipe(el, ctx);
@@ -967,7 +968,7 @@ function init() {
   });
   kv.install(); kv.onApplied = () => { try { render(); } catch (e) { /* ignore */ } };
   setSync("local");
-  const VIEWS = ["hoje", "agentes", "contas", "pipeline", "rota", "ambulante", "eventos", "vendas", "os", "ferramentas", "agenda", "prospeccao", "captar", "ligacoes", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "estoque", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
+  const VIEWS = ["hoje", "agentes", "contas", "pipeline", "rota", "ambulante", "eventos", "vendas", "os", "ferramentas", "agenda", "prospeccao", "captar", "ligacoes", "campanhas", "cobrancas", "atendimentos", "alunos", "produtos", "pedidos", "estoque", "financeiro", "equipe", "presenca", "hub", "playbook", "relatorios", "nichos", "config"];
   // Link direto para um nicho: ?nicho=bamba (pode vir com #rota). Só troca para nichos que existem.
   const qn = new URLSearchParams(location.search).get("nicho");
   if (qn && getNiche(qn) && state.activeNiche !== qn) { state.activeNiche = qn; saveNow(); }
