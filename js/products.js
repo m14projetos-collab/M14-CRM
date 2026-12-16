@@ -1,6 +1,6 @@
 // M14 CRM — Produtos e pedidos: catálogo (produto físico, serviço avulso, infoproduto, mensalidade, assinatura),
 // pedido com itens, cobrança do pedido em 1 clique e entrega (link do infoproduto pelo WhatsApp).
-import { state, niche, items, itemById, putItem, delItem, accountById, upsertCharge, chargeById, chargeStatus, todayIso, nowIso, addActivity, uid } from "./store.js";
+import { state, niche, items, itemById, putItem, delItem, deleteOrder, addOrderNote, accountById, linkOrderCharge, chargeById, chargeStatus, todayIso, nowIso, uid } from "./store.js";
 import { esc, $, $$, fmtDate, toast, openModal, confirmBox, ic, moneyShort, safeUrl, download, csvCell } from "./ui.js";
 import { renderCalculadora, seedNicheProducts, printHtml } from "./revenda.js";
 import { accountPicker, bindAccountPicker, resolveAccount, brl, num, sendWa, firstName, company } from "./ops-ui.js";
@@ -119,7 +119,7 @@ export function renderProdutos(el, ctx, ordersOnly = false) {
           return `<tr><td class="num">${canManage || o.on_trade ? `<a href="#" data-oe="${o.id}">#${shortId(o.id)}</a>` : `#${shortId(o.id)}`}<div class="small faint">${esc(fmtDate(orderDay(o.created_at)))}</div></td><td>${a ? `<a href="#" data-open="${a.id}">${esc(a.name)}</a>` : ""}</td>
           <td class="small">${esc((o.items || []).map(it => (num(it.qty) !== 1 ? num(it.qty) + "× " : "") + it.description).join(", ").slice(0, 90))}</td><td class="r num">${brl(orderTotal(o))}</td>
           <td><span class="tag ${S.cls}">${S.label}</span>${ch ? `<div class="small faint">cobrança ${esc(chargeStatus(ch))}</div>` : ""}</td>
-          <td class="r nowrap">${canManage && o.status === "aberto" && !o.charge_id ? `<button class="btn sm" data-order-edit="${o.id}">Editar</button>${o.on_trade?.tipo !== "bonificacao" ? ` <button class="btn sm" data-ocb="${o.id}">${ic("wallet")}Cobrar</button>` : ""}` : ""}${canManage && (o.status === "pago" || (o.status === "aberto" && o.on_trade?.tipo === "bonificacao")) ? ` <button class="btn sm" data-odl="${o.id}">${ic("check")}Entregar</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
+          <td class="r nowrap">${canManage && o.status === "aberto" && !o.charge_id ? `<button class="btn sm" data-order-edit="${o.id}">Editar</button>${o.on_trade?.tipo !== "bonificacao" ? ` <button class="btn sm" data-ocb="${o.id}">${ic("wallet")}Cobrar</button>` : ""}` : ""}${canManage && (o.status === "pago" || (o.status === "aberto" && o.on_trade?.tipo === "bonificacao")) ? ` <button class="btn sm" data-odl="${o.id}">${ic("check")}Entregar</button>` : ""}${canEdit("operacao") && !o.charge_id ? ` <button class="btn sm danger" data-order-delete="${o.id}">Excluir pedido</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
         : `<div class="empty">${orders.length ? "Nada neste filtro." : "Nenhum pedido ainda. Crie um pedido escolhendo o cliente e os itens do catálogo; depois gere a cobrança em 1 clique."}</div>`}</div></section>`}`;
   const newProduct = $("#prNewP", el); if (newProduct) newProduct.onclick = () => productModal(null, ctx);
   const newOrder = $("#prNewO", el); if (newOrder) newOrder.onclick = () => orderModal(null, {}, ctx);
@@ -154,9 +154,22 @@ export function renderProdutos(el, ctx, ordersOnly = false) {
   $$("[data-pe]", el).forEach(b => b.onclick = () => productModal(b.dataset.pe, ctx));
   $$("[data-oe]", el).forEach(b => b.onclick = e => { e.preventDefault(); orderModal(b.dataset.oe, {}, ctx); });
   $$("[data-order-edit]", el).forEach(b => b.onclick = () => orderModal(b.dataset.orderEdit, {}, ctx));
+  $$("[data-order-delete]", el).forEach(b => b.onclick = () => askDeleteOrder(b, b.dataset.orderDelete, ctx.render));
   $$("[data-open]", el).forEach(b => b.onclick = e => { e.preventDefault(); ctx.openAccount(b.dataset.open); });
-  $$("[data-ocb]", el).forEach(b => b.onclick = () => { chargeOrder(itemById("orders", b.dataset.ocb)); ctx.render(); });
+  $$("[data-ocb]", el).forEach(b => b.onclick = async () => { b.disabled = true; await chargeOrder(itemById("orders", b.dataset.ocb)); ctx.render(); });
   $$("[data-odl]", el).forEach(b => b.onclick = () => { deliverOrder(itemById("orders", b.dataset.odl)); ctx.render(); });
+}
+
+async function askDeleteOrder(button, id, onDeleted) {
+  if (!canEdit("operacao")) return;
+  button.disabled = true;
+  try {
+    if (!await confirmBox("Excluir o pedido #" + shortId(id) + "? Ele sairá da ficha, do histórico e dos indicadores.", "Excluir pedido", true)) return;
+    await deleteOrder(id);
+    toast("Pedido excluído.");
+    onDeleted();
+  } catch (error) { toast(error.message || "Não foi possível excluir o pedido."); }
+  finally { button.disabled = false; }
 }
 
 /** Itens do catálogo do nicho que têm imagem ilustrativa (arquivo do próprio app), casados por código com os produtos cadastrados. */
@@ -244,7 +257,7 @@ export function orderModal(id, prefill, ctx) {
     <div class="row"><select class="input" id="odAdd" style="max-width:320px"><option value="">+ Adicionar item do catálogo</option>${prods.map(p => `<option value="${p.id}">${esc(p.name)}${p.price != null ? " · " + brl(p.price) : ""}</option>`).join("")}</select><button class="btn" id="odFree">Item avulso</button></div>
     <div class="row" style="justify-content:flex-end;font-size:16px">Total: <b id="odTotal" class="num" style="margin-left:6px"></b></div>
     <div class="field"><label class="f" for="odNotes">Observações</label><textarea class="input" id="odNotes" rows="2">${esc(ex ? ex.notes || "" : "")}</textarea></div></div>`,
-    footer: `${ex ? `<button class="btn danger" id="odDel">Excluir</button>${ex.status !== "cancelado" ? `<button class="btn" id="odCancel">Cancelar pedido</button>` : ""}<div class="grow"></div>` : ""}<button class="btn" id="odSave">Salvar</button><button class="btn pri" id="odCharge" ${ex && ex.charge_id ? "disabled" : ""}>${ex && ex.charge_id ? "Cobrança gerada" : "Salvar e gerar cobrança"}</button>` });
+    footer: `${ex ? `${!ex.charge_id && canEdit("operacao") ? '<button class="btn danger" id="odDel">Excluir pedido</button>' : ""}${ex.status !== "cancelado" ? `<button class="btn" id="odCancel">Cancelar pedido</button>` : ""}<div class="grow"></div>` : ""}<button class="btn" id="odSave">Salvar</button><button class="btn pri" id="odCharge" ${ex && ex.charge_id ? "disabled" : ""}>${ex && ex.charge_id ? "Cobrança gerada" : "Salvar e gerar cobrança"}</button>` });
   bindAccountPicker(m, "odAcc");
   const draw = () => {
     $("#odRows", m).innerHTML = rows.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Item</th><th class="r" style="width:90px">Qtd</th><th class="r" style="width:130px">Preço un.</th><th class="r">Subtotal</th><th></th></tr></thead><tbody>
@@ -267,29 +280,38 @@ export function orderModal(id, prefill, ctx) {
     const clean = rows.filter(r => String(r.description).trim() && num(r.qty) > 0).map(r => ({ id: r.id || uid(), product_id: r.product_id || null, description: String(r.description).trim().slice(0, 200), qty: num(r.qty), unit_price: num(r.unit_price) }));
     if (!clean.length) { toast("Adicione pelo menos um item."); return null; }
     const o = putItem("orders", Object.assign(ex ? { id: ex.id } : { status: "aberto" }, { account_id: accId, items: clean, total: orderTotal({ items: clean }), notes: $("#odNotes", m).value.trim() }));
-    if (!ex) { const a = accountById(accId); if (a) addActivity({ account_id: a.id, niche: a.niche, kind: "note", title: "Pedido #" + shortId(o.id) + " criado", notes: brl(o.total), done_at: nowIso() }); }
+    if (!ex) addOrderNote(o, "Pedido #" + shortId(o.id) + " criado", brl(o.total));
     return o;
   };
   $("#odSave", m).onclick = () => { if (save()) { m.close(); toast("Pedido salvo."); ctx.render(); } };
-  $("#odCharge", m).onclick = () => { const o = save(); if (!o) return; chargeOrder(o); m.close(); ctx.render(); };
+  $("#odCharge", m).onclick = async () => {
+    const o = save();
+    if (!o) return;
+    const button = $("#odCharge", m);
+    button.disabled = true;
+    if (await chargeOrder(o)) m.close(); else button.disabled = false;
+    ctx.render();
+  };
   if (ex) {
-    $("#odDel", m).onclick = async () => { if (await confirmBox("Excluir o pedido? A cobrança ligada a ele (se houver) continua em Cobranças.", "Excluir", true)) { delItem("orders", ex.id); m.close(); ctx.render(); } };
+    const del = $("#odDel", m);
+    if (del) del.onclick = () => askDeleteOrder(del, ex.id, () => { m.close(); ctx.render(); });
     const cn = $("#odCancel", m);
     if (cn) cn.onclick = () => { if (ex.status === "entregue") restock(ex, +1); putItem("orders", { id: ex.id, status: "cancelado" }); const ch = ex.charge_id && chargeById(ex.charge_id); if (ch && ch.status === "aberta") upsertCharge({ id: ch.id, status: "cancelada" }); m.close(); toast("Pedido cancelado."); ctx.render(); };
   }
 }
 
 /** Gera a cobrança do pedido (aparece em Cobranças, com Pix/link e régua). */
-export function chargeOrder(o) {
+export async function chargeOrder(o) {
   if (!o || o.charge_id) return null;
   const a = accountById(o.account_id); const total = orderTotal(o);
   if (!(total > 0)) { toast("Pedido sem valor."); return null; }
   const pay = o.on_trade?.pagamento;
-  const c = upsertCharge({ niche: a ? a.niche : state.activeNiche, account_id: o.account_id, description: "Pedido #" + shortId(o.id),
-    amount: total, due_date: todayIso(pay?.dias ?? 2), method: pay?.forma || "pix" });
-  putItem("orders", { id: o.id, charge_id: c.id });
-  toast("Cobrança gerada. Envie pelo WhatsApp em Cobranças.");
-  return c;
+  try {
+    const c = await linkOrderCharge(o, { niche: a ? a.niche : state.activeNiche, account_id: o.account_id, description: "Pedido #" + shortId(o.id),
+      amount: total, due_date: todayIso(pay?.dias ?? 2), method: pay?.forma || "pix" });
+    toast("Cobrança gerada. Envie pelo WhatsApp em Cobranças.");
+    return c;
+  } catch (error) { toast(error.message || "Não foi possível gerar a cobrança."); return null; }
 }
 function restock(o, sign) {
   (o.items || []).forEach(it => { const p = it.product_id && itemById("products", it.product_id); if (p && p.stock != null && p.stock !== "") putItem("products", { id: p.id, stock: num(p.stock) + sign * num(it.qty) }); });

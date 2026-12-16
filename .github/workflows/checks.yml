@@ -44,5 +44,6 @@ jobs:
           grep -q "TODOS OS TESTES DE MARCA, CONVITES E ONBOARDING PASSARAM" /tmp/sql40.log
           psql -q -d m14plat -f tests/sql/50_teste_automacoes.sql 2>&1 | tee /tmp/sql50.log
           grep -q "TODOS OS TESTES DAS AUTOMACOES PASSARAM" /tmp/sql50.log
+          psql -v ON_ERROR_STOP=1 -q -d m14plat -f tests/sql/80_teste_excluir_pedido.sql
       - name: Edge Functions (simulação, sem rede)
         run: node --experimental-strip-types --no-warnings tests/functions/test_functions.mjs "$PWD"

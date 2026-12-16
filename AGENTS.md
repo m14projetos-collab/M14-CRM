@@ -267,6 +267,7 @@ Banco real (projeto `yjomvwnxqinbmoqyeyre`): migrações 01 a 11 aplicadas; empr
 - Cores da marca: azul #001F5F, verde #49AE53, rosa #FFAABF; logo em `icons/bamba-logo.png`; latas em `icons/bamba/`.
 
 ### Pendências abertas
+- Exclusão de pedidos: aplicar migração 13 antes de publicar. Pedido sem cobrança pode sair de Pedidos. Ao excluir a cobrança vinculada, somem o pedido, seus itens e a nota automática identificável. Cobranças com histórico de pagamento, financeiro, fiscal ou de provedor ficam protegidas. O estoque de entregas excluídas é devolvido.
 - Agente M14: briefing, análise e rascunho editável no Início, Relatórios, Campanhas, Rota de visitas e Atendimentos. Usa agregados, a chave da aba e a escolha manual da conversa no WhatsApp.
 - Início da Bamba: pedidos comerciais da ficha mais pedidos históricos da Rota alimentam o indicador e a meta. O botão Editar metas abre o mesmo editor de Relatórios. `modernizacao.cjs` cobre contagem, exclusões, fuso e edição.
 - Gemini: o padrão é `gemini-3.5-flash-lite`. Preferências salvas como `gemini-2.5-flash` usam o modelo substituto. O teste `bamba_captacao.cjs` cobre o novo modelo e a pesquisa com a API simulada. A chamada real depende da chave nesta aba.

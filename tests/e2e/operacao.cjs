@@ -135,7 +135,23 @@ const ok = (c, m) => { if (c) { pass++; console.log("ok  ", m); } else { fail++;
   await page.locator(`[data-order-edit="${abertoSemCobranca}"]`).click();
   ok(await page.locator("#odSave").isVisible(), "Editar no histórico reabre um pedido em aberto sem cobrança");
   await page.locator("#modalRoot button[aria-label=Fechar]").click();
-  await page.evaluate(async id => (await import("/js/store.js")).delItem("orders", id), abertoSemCobranca);
+  await page.locator(`[data-order-delete="${abertoSemCobranca}"]`).click();
+  await page.click("#confirmOk");
+  ok(await page.locator(`[data-oe="${abertoSemCobranca}"]`).count() === 0, "excluir pedido sem cobrança tira o pedido do histórico");
+  ok(await page.locator(`[data-order-delete="${ord.id}"]`).count() === 0, "pedido com cobrança não oferece excluir no histórico");
+  const removable = await page.evaluate(async () => {
+    const s = await import("/js/store.js");
+    const o = s.putItem("orders", { account_id: s.state.accounts[0].id, status: "aberto", items: [{ description: "Pedido removível", qty: 1, unit_price: 19 }] });
+    s.addOrderNote(o, "Pedido removível criado", "Teste");
+    return { orderId: o.id, chargeId: (await s.linkOrderCharge(o, { niche: s.state.activeNiche, account_id: o.account_id, description: "Cobrança removível", amount: 19, due_date: s.todayIso(2) })).id };
+  });
+  await go("cobrancas");
+  await page.locator(`[data-ce="${removable.chargeId}"]`).click();
+  await page.click("#chDel");
+  await page.click("#confirmOk");
+  const removed = await S();
+  ok(!removed.orders.some(o => o.id === removable.orderId) && !removed.activities.some(a => a.id === removable.orderId) &&
+    !removed.charges.some(c => c.id === removable.chargeId), "excluir cobrança remove pedido e nota da ficha");
   // pagamento (como faria o webhook ou o botão "Pago" em Cobranças)
   await page.evaluate(async id => { const s = await import("./js/store.js"); s.upsertCharge({ id, status: "paga", paid_amount: 99.8, paid_at: new Date().toISOString() }); window.M14.render(); }, chOrd.id);
   st = await S();

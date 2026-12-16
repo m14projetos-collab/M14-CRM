@@ -5,6 +5,14 @@ import { NICHES, hydrateNiche } from "./niches.js";
 
 const STORAGE_KEY = "m14_crm_v1";
 const SB_CFG_KEY = "m14_crm_supabase";
+const pendingOrders = new Map();
+const pendingCharges = new Map();
+
+function trackWrite(pending, id, write) {
+  const task = Promise.resolve(pending.get(id)).then(write);
+  pending.set(id, task);
+  task.finally(() => { if (pending.get(id) === task) pending.delete(id); });
+}
 
 export const state = {
   version: 1,
@@ -327,11 +335,27 @@ export function upsertCharge(patch) {
     if (!c.id) c.id = uid();
     state.charges.push(c);
   }
-  save(); sync.pushCharge(c);
+  save(); trackWrite(pendingCharges, c.id, () => sync.pushCharge(c));
   if (["status", "paid_amount", "paid_at", "nfse_number"].some(k => k in patch)) afterChargeChange(c);
   return c;
 }
-export function deleteCharge(id) { state.charges = state.charges.filter(c => c.id !== id); save(); sync.deleteCharge(id); }
+export function chargeHasOrderHistory(c) {
+  return c.status === "paga" || c.paid_at || Number(c.paid_amount) > 0 || c.nfse_number || c.provider_id ||
+    items("finEntries").some(e => e.charge_id === c.id) || items("fiscalDocs").some(e => e.charge_id === c.id);
+}
+
+export async function deleteCharge(id) {
+  const charge = chargeById(id);
+  if (!charge) throw new Error("Cobrança indisponível.");
+  const orders = state.orders.filter(o => o.charge_id === id);
+  if (orders.length && chargeHasOrderHistory(charge)) throw new Error("Esta cobrança já tem registro de pagamento, financeiro, fiscal ou do provedor.");
+  await Promise.all([pendingCharges.get(id), ...orders.map(o => pendingOrders.get(o.id))]);
+  if (sync.user) await sync.rpc("m14_delete_charge", { p_id: id });
+  state.charges = state.charges.filter(c => c.id !== id);
+  orders.forEach(removeLocalOrder);
+  save();
+  if (sync.user) await sync.pull();
+}
 /** Cria N parcelas mensais (mensalidade). dueDay 1..28; firstMonth "AAAA-MM". */
 export function createSeries(o) {
   const series = uid(); const out = [];
@@ -365,12 +389,77 @@ export function putItem(name, patch, defaults) {
     if (!x.id) x.id = uid();
     state[name].push(x);
   }
-  save(); sync.pushItem(name, x);
+  save();
+  if (name === "orders") {
+    const snapshot = { ...x };
+    const chargeWrite = pendingCharges.get(snapshot.charge_id);
+    trackWrite(pendingOrders, x.id, async () => { await chargeWrite; return sync.pushItem(name, snapshot); });
+  } else sync.pushItem(name, x);
   return x;
 }
 export function delItem(name, id) {
   state[name] = state[name].filter(x => x.id !== id);
   save(); sync.deleteItem(name, id);
+}
+
+function removeLocalOrder(order) {
+  const shortId = String(order.id).replace(/-/g, "").slice(0, 6).toUpperCase();
+  const notes = state.activities.filter(a => a.account_id === order.account_id && a.kind === "note");
+  const nearby = (a, o) => {
+    const elapsed = new Date(a.created_at) - new Date(o.created_at);
+    return elapsed >= 0 && elapsed <= 5000;
+  };
+  const oldOnTrade = order.on_trade && notes.filter(a => a.title === "Pedido On Trade criado" && nearby(a, order));
+  const ambiguous = state.orders.some(o => o.id !== order.id && o.account_id === order.account_id && o.on_trade &&
+    oldOnTrade?.length === 1 && nearby(oldOnTrade[0], o));
+  const sameNumber = state.orders.some(o => o.id !== order.id && o.account_id === order.account_id &&
+    String(o.id).replace(/-/g, "").slice(0, 6).toUpperCase() === shortId);
+  const remove = new Set(notes.filter(a => a.id === order.id || (!sameNumber && a.title === "Pedido #" + shortId + " criado") ||
+    (!ambiguous && oldOnTrade?.length === 1 && a === oldOnTrade[0])).map(a => a.id));
+  state.activities = state.activities.filter(a => !remove.has(a.id));
+  if (order.status === "entregue") {
+    for (const it of order.items || []) {
+      const product = itemById("products", it.product_id);
+      if (product?.stock != null && product.stock !== "") product.stock = Number(product.stock) + Number(it.qty);
+    }
+  }
+  state.orders = state.orders.filter(o => o.id !== order.id);
+}
+
+export async function deleteOrder(id) {
+  const order = itemById("orders", id);
+  if (!order || order.charge_id) throw new Error("Pedido indisponível para excluir. Se tiver cobrança, exclua em Cobranças.");
+  await pendingOrders.get(id);
+  if (sync.user) await sync.rpc("m14_delete_order", { p_id: id });
+  removeLocalOrder(order);
+  save();
+  if (sync.user) await sync.pull();
+}
+
+export async function linkOrderCharge(order, values) {
+  if (order.charge_id || order.status !== "aberto" || !itemById("orders", order.id)) throw new Error("Pedido indisponível para gerar cobrança.");
+  if (!sync.user) {
+    const charge = upsertCharge(values);
+    putItem("orders", { id: order.id, charge_id: charge.id });
+    return charge;
+  }
+  await pendingOrders.get(order.id);
+  const charge = await sync.rpc("m14_charge_order", { p_id: order.id, p_due: values.due_date, p_method: values.method });
+  order.charge_id = charge.id;
+  if (!chargeById(charge.id)) state.charges.push({ ...charge, amount: Number(charge.amount), reminders: charge.reminders || [] });
+  save();
+  return charge;
+}
+
+export function addOrderNote(order, title, notes) {
+  const account = accountById(order.account_id);
+  if (!account) return;
+  const now = nowIso();
+  const activity = { id: order.id, account_id: account.id, niche: account.niche, kind: "note",
+    channel: "Pedido do CRM", title, notes, done_at: now, created_at: now };
+  state.activities.push(activity);
+  save();
+  trackWrite(pendingOrders, order.id, () => sync.pushActivity(activity));
 }
 
 // ---------- cobrança paga → financeiro, pedido e fiscal (espelha os gatilhos do banco; mesmo id da cobrança) ----------
@@ -545,7 +634,7 @@ export const sync = {
     this.remoteEmpty = !(acc.data || []).length && !(act.data || []).length;   // banco ainda sem contas: dá para oferecer a importação deste navegador
     const [cp, ch] = await Promise.all([cl.from("m14_campaigns").select("*"), cl.from("m14_charges").select("*")]);
     this.v2 = !missingTable(cp.error) && !missingTable(ch.error);
-    if (this.v2 && !cp.error && !ch.error && (cp.data.length || ch.data.length)) {
+    if (this.v2 && !cp.error && !ch.error && (!this.remoteEmpty || cp.data.length || ch.data.length)) {
       state.campaigns = cp.data.map(r => { delete r.user_id; r.page = r.page || {}; return r; });
       state.charges = ch.data.map(r => { delete r.user_id; r.reminders = r.reminders || []; r.amount = Number(r.amount) || 0; return r; });
     }
@@ -572,7 +661,7 @@ export const sync = {
     this.v4 = !res.some((r, i) => COLLECTIONS[names[i]].v4 && missingTable(r.error));
     if (!this.v3) return;
     const any = res.some(r => !r.error && r.data.length);
-    if (!any) return;   // banco vazio: mantém os dados locais (Enviar tudo os sobe)
+    if (!any && this.remoteEmpty) return;   // banco vazio: mantém os dados locais (Enviar tudo os sobe)
     names.forEach((k, i) => {
       if (res[i].error) return;
       state[k] = res[i].data.map(r => { delete r.user_id; delete r.org_id; ["price", "cost", "amount", "total", "stock", "weekly_hours"].forEach(f => { if (r[f] != null) r[f] = Number(r[f]); }); return r; });
@@ -615,10 +704,16 @@ export const sync = {
     const cl = await this.getClient(); if (!cl || !this.user) throw new Error("Entre no Supabase primeiro.");
     this.emit("sincronizando");
     if (state.accounts.length) { const r = await cl.from("m14_accounts").upsert(state.accounts.map(a => pick(a, ACC_COLS))); if (r.error) { this.emit("erro", r.error.message); throw r.error; } }
-    if (state.activities.length) { const r = await cl.from("m14_activities").upsert(state.activities.map(a => pick(a, ACT_COLS))); if (r.error) { this.emit("erro", r.error.message); throw r.error; } }
+    const activities = state.activities.filter(a => a.channel !== "Pedido do CRM");
+    if (activities.length) { const r = await cl.from("m14_activities").upsert(activities.map(a => pick(a, ACT_COLS))); if (r.error) { this.emit("erro", r.error.message); throw r.error; } }
     if (this.v2 !== false) {
       if (state.campaigns.length) { const r = await cl.from("m14_campaigns").upsert(state.campaigns.map(a => pick(a, CAMP_COLS))); if (r.error && !missingTable(r.error)) { this.emit("erro", r.error.message); throw r.error; } }
       if (state.charges.length) { const r = await cl.from("m14_charges").upsert(state.charges.map(a => pick(a, CHG_COLS))); if (r.error && !missingTable(r.error)) { this.emit("erro", r.error.message); throw r.error; } }
+    }
+    const orderNotes = state.activities.filter(a => a.channel === "Pedido do CRM");
+    if (this.v3 !== false && orderNotes.length) {
+      const r = await cl.from("m14_activities").upsert(orderNotes.map(a => pick(a, ACT_COLS)));
+      if (r.error) { this.emit("erro", r.error.message); throw r.error; }
     }
     if (this.v3 !== false) {
       for (const k of Object.keys(COLLECTIONS)) {

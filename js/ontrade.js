@@ -1,5 +1,5 @@
 // Pedido Bamba On Trade. Quantidades comerciais em packs e itens persistidos em latas.
-import { accountById, fmtCnpj, isValidCnpj, items, nicheAccounts, putItem, addActivity, nowIso, uid } from "./store.js";
+import { accountById, fmtCnpj, isValidCnpj, items, nicheAccounts, putItem, addOrderNote, uid } from "./store.js";
 import { $, $$, esc, openModal, toast } from "./ui.js";
 import { brl } from "./ops-ui.js";
 import { defaultPay, payFieldsHtml, bindPayFields, payLabel, readPay } from "./condicoes.js";
@@ -172,8 +172,7 @@ export function onTradeModal({ order, accountId, niche, products, onSaved, readO
       on_trade: { cliente: r.dados.cliente, tipo: r.dados.tipo, tipoCliente: r.dados.tipoCliente,
         inscricaoEstadual: r.dados.inscricaoEstadual, entrega: r.dados.entrega, pagamento: r.dados.pagamento }
     });
-    if (!order) addActivity({ account_id: r.a.id, niche: "bamba", kind: "note",
-      title: "Pedido On Trade criado", notes: brl(salvo.total), done_at: nowIso() });
+    if (!order) addOrderNote(salvo, "Pedido On Trade criado", brl(salvo.total));
     modal.close(); toast("Pedido salvo."); onSaved();
   };
 }
