@@ -35,7 +35,7 @@ export const COLLECTIONS = {
   students: { table: "m14_students", cols: ["id", "account_id", "name", "birth_date", "grade", "class_name", "shift", "status", "enrolled_at", "left_at", "notes", "custom", "class_id", "guardian_consent_at", "guardian_consent_by", "created_at", "updated_at"], v4cols: ["class_id", "guardian_consent_at", "guardian_consent_by"] },
   products: { table: "m14_products", cols: ["id", "niche", "kind", "name", "sku", "description", "price", "cost", "stock", "delivery_url", "active", "created_at", "updated_at"] },
   appointments: { table: "m14_appointments", cols: ["id", "account_id", "service_id", "starts_at", "ends_at", "status", "source", "address", "price", "notes", "created_at", "updated_at"] },
-  orders: { table: "m14_orders", cols: ["id", "account_id", "charge_id", "status", "total", "notes", "created_at", "updated_at"] },
+  orders: { table: "m14_orders", cols: ["id", "account_id", "charge_id", "status", "total", "notes", "on_trade", "created_at", "updated_at"] },
   finCategories: { table: "m14_fin_categories", cols: ["id", "kind", "name", "created_at", "updated_at"] },
   finEntries: { table: "m14_fin_entries", cols: ["id", "kind", "category_id", "account_id", "charge_id", "supplier", "description", "amount", "competence", "due_date", "paid_at", "status", "doc_number", "notes", "created_at", "updated_at"] },
   staff: { v4: true, table: "m14_staff", cols: ["id", "name", "job", "email", "phone", "contract", "weekly_hours", "hired_at", "left_at", "active", "notes", "created_at", "updated_at"] },

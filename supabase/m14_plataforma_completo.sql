@@ -2322,6 +2322,11 @@ create trigger m14_order_items_audit after insert or update or delete on public.
 
 notify pgrst, 'reload schema';
 
+-- >>>>> supabase/migrations/20261216001200_pedido_on_trade.sql
+-- Dados do pedido Bamba On Trade, sob as políticas existentes de m14_orders.
+alter table public.m14_orders add column if not exists on_trade jsonb;
+notify pgrst, 'reload schema';
+
 -- >>>>> supabase/seed.sql
 -- =============================================================================
 -- M14 Plataforma — SEED: modelos por nicho (serviços, produtos e categorias financeiras).

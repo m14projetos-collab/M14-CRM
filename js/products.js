@@ -4,6 +4,8 @@ import { state, niche, items, itemById, putItem, delItem, accountById, upsertCha
 import { esc, $, $$, fmtDate, toast, openModal, confirmBox, ic, moneyShort, safeUrl, download, csvCell } from "./ui.js";
 import { renderCalculadora, seedNicheProducts, printHtml } from "./revenda.js";
 import { accountPicker, bindAccountPicker, resolveAccount, brl, num, sendWa, firstName, company } from "./ops-ui.js";
+import { onTradeModal } from "./ontrade.js";
+import { canEdit } from "./permissoes.js";
 
 export const KINDS = { produto: "Produto", servico: "Serviço avulso", infoproduto: "Infoproduto", mensalidade: "Mensalidade", assinatura: "Assinatura" };
 export const ORDER_STATUS = { aberto: { label: "Aberto", cls: "warn" }, pago: { label: "Pago", cls: "ok" }, entregue: { label: "Entregue", cls: "ok" }, cancelado: { label: "Cancelado", cls: "" } };
@@ -52,7 +54,7 @@ export function renderProdutos(el, ctx) {
           return `<tr><td class="num"><a href="#" data-oe="${o.id}">#${shortId(o.id)}</a><div class="small faint">${esc(fmtDate(o.created_at))}</div></td><td>${a ? `<a href="#" data-open="${a.id}">${esc(a.name)}</a>` : ""}</td>
           <td class="small">${esc((o.items || []).map(it => (num(it.qty) !== 1 ? num(it.qty) + "× " : "") + it.description).join(", ").slice(0, 90))}</td><td class="r num">${brl(orderTotal(o))}</td>
           <td><span class="tag ${S.cls}">${S.label}</span>${ch ? `<div class="small faint">cobrança ${esc(chargeStatus(ch))}</div>` : ""}</td>
-          <td class="r nowrap">${o.status === "aberto" && !o.charge_id ? `<button class="btn sm" data-ocb="${o.id}">${ic("wallet")}Cobrar</button>` : ""}${o.status === "pago" ? `<button class="btn sm" data-odl="${o.id}">${ic("check")}Entregar</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
+          <td class="r nowrap">${o.status === "aberto" && !o.charge_id && o.on_trade?.tipo !== "bonificacao" ? `<button class="btn sm" data-ocb="${o.id}">${ic("wallet")}Cobrar</button>` : ""}${o.status === "pago" || (o.status === "aberto" && o.on_trade?.tipo === "bonificacao") ? `<button class="btn sm" data-odl="${o.id}">${ic("check")}Entregar</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`
         : `<div class="empty">${orders.length ? "Nada neste filtro." : "Nenhum pedido ainda. Crie um pedido escolhendo o cliente e os itens do catálogo; depois gere a cobrança em 1 clique."}</div>`}</div></section>`}`;
   $("#prNewP", el).onclick = () => productModal(null, ctx);
   $("#prNewO", el).onclick = () => orderModal(null, {}, ctx);
@@ -142,6 +144,12 @@ export function orderModal(id, prefill, ctx) {
   const ex = id ? itemById("orders", id) : null;
   let rows = ex ? JSON.parse(JSON.stringify(ex.items || [])) : [];
   const prods = nicheProducts();
+  const n = niche();
+  if (n.id === "bamba" && !id && !canEdit("operacao")) { toast("Seu cargo não permite criar pedidos."); return; }
+  if (n.id === "bamba" && (!id || ex?.on_trade)) {
+    const readOnly = !canEdit("operacao") || !!(ex && (ex.status !== "aberto" || ex.charge_id));
+    return onTradeModal({ order: ex, accountId: prefill.account_id, niche: n, products: prods, onSaved: ctx.render, readOnly });
+  }
   const m = openModal({ title: ex ? "Pedido #" + shortId(ex.id) : "Novo pedido", body: `<div class="stack">
     ${accountPicker("odAcc", ex ? ex.account_id : prefill.account_id)}
     <div class="form-sec">Itens</div><div id="odRows"></div>
@@ -188,7 +196,9 @@ export function chargeOrder(o) {
   if (!o || o.charge_id) return null;
   const a = accountById(o.account_id); const total = orderTotal(o);
   if (!(total > 0)) { toast("Pedido sem valor."); return null; }
-  const c = upsertCharge({ niche: a ? a.niche : state.activeNiche, account_id: o.account_id, description: "Pedido #" + shortId(o.id), amount: total, due_date: todayIso(2), method: "pix" });
+  const pay = o.on_trade?.pagamento;
+  const c = upsertCharge({ niche: a ? a.niche : state.activeNiche, account_id: o.account_id, description: "Pedido #" + shortId(o.id),
+    amount: total, due_date: todayIso(pay?.dias ?? 2), method: pay?.forma || "pix" });
   putItem("orders", { id: o.id, charge_id: c.id });
   toast("Cobrança gerada. Envie pelo WhatsApp em Cobranças.");
   return c;
