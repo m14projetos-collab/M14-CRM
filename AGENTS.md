@@ -10,12 +10,12 @@ e base para financeiro, fiscal, agenda, alunos e produtos. Dono: Michel (M14 Pro
 Explique tudo em **português do Brasil simples**. Nunca diga que algo foi testado ou publicado sem ter testado de verdade.
 
 - Site: GitHub Pages, `https://m14projetos-collab.github.io/M14-CRM/` (deploy automático no push para `main`).
-- Banco: Supabase **novo e dedicado**, projeto `M14 Plataforma` (multiempresa). Passo a passo: `docs/supabase-passo-a-passo.md`.
+- Banco: Supabase projeto **"CRM test Swile"** (`yjomvwnxqinbmoqyeyre`), usado pelo Michel com autorização dele **só com tabelas `m14_`** (as `crm_*` do Swile não se tocam). Multiempresa por `org_id` + RLS. Empresa do Michel: slug `m14`. Passo a passo: `docs/supabase-passo-a-passo.md`. Migrações aplicadas no banco real: 01 a 11.
 - Sem banco configurado, o app funciona 100% local (localStorage).
 
 ## 2. Proibido (não negociável)
 
-1. Não usar os projetos Supabase **M14 OS** (`fgjknghpqtrldsvyjoxb`), **fieldos-crm** nem o do **Swile CRM** (`yjomvwnxqinbmoqyeyre`).
+1. Não usar os projetos Supabase **M14 OS** (`fgjknghpqtrldsvyjoxb`) nem **fieldos-crm**. O projeto `yjomvwnxqinbmoqyeyre` ("CRM test Swile") só pode receber objetos `m14_` (decisão do Michel); **nunca** altere, leia em massa ou apague as tabelas `crm_*` do Swile.
 2. Não alterar o repositório `crm-swile`.
 3. Nenhum segredo no front-end ou no Git: chave Asaas, token WhatsApp/Meta, `service_role`/`secret` só em Edge Function Secrets.
    O front só usa a URL do projeto e a chave pública (`sb_publishable_...`).
@@ -229,6 +229,46 @@ Base: pesquisa de lacunas de 14/12/2026 (Escola, Reparos residenciais, transvers
 
 ## 9. Decisões já tomadas (não reabrir sem o Michel)
 
-- Banco: Supabase novo **M14 Plataforma**, um banco para todas as empresas, isolamento por `org_id` + RLS (escolhido em 14/12/2026).
+- Banco: um banco para todas as empresas, isolamento por `org_id` + RLS. Em 15/12/2026 o Michel autorizou usar o projeto "CRM test Swile" só com `m14_` (substitui a ideia de projeto novo por enquanto).
 - Provedor de pagamento recomendado: **Asaas** (conta do próprio cliente). Ainda não confirmado pelo Michel.
 - Swile CRM continua separado e intocado.
+
+## 10. Como trabalhamos (fluxo obrigatório)
+
+1. **Incremental e sem destruir**: preserve a arquitetura e as funções existentes. Mudança nova = módulo novo ou ajuste pequeno.
+2. **Branch + PR**: trabalhe em branch própria, abra PR contra `main`, rode os testes e **peça OK do Michel antes de publicar** (merge). Merge na `main` = produção (GitHub Pages).
+3. **SQL no banco real só com OK explícito do Michel**. Mostre antes o que vai rodar. Aplicar pelo **SQL Editor do Supabase** (o pedido de confirmação de ferramentas automáticas costuma expirar). SQL sempre aditivo e idempotente, em nova migração `supabase/migrations/`.
+4. **Só declare o que foi testado de verdade.** Diga o que é "verificado", o que é "simulado" (as suítes e2e usam APIs simuladas) e o que depende do navegador do Michel (BrasilAPI, CNPJá, mapa, login e sincronização reais).
+5. **Não invente dados** (preços, custos, clientes, saldos). Campo desconhecido fica em branco ou "a confirmar".
+6. **Repositório é PÚBLICO**: nunca commite nomes reais de clientes, valores de compra, chaves, senhas ou tokens. Dados reais do Michel vão pela tabela `m14_kv` (linha privada, RLS) ou pela tela de importação.
+7. **Segredos**: chave de IA (Gemini) é do Michel e só vale na aba dele; `service_role`/secret só em Edge Function Secrets. Peça ao Michel; não peça no chat nem grave no Git.
+8. **Sem custo novo** (IA paga, API paga) sem aprovação. A tela Saúde das integrações só checa a chave, nunca gera texto.
+9. Visual premium e sem emojis; português do Brasil simples; datas dd/mm/aaaa; dinheiro R$ 1.234,56.
+10. Ao terminar: rode `node --check js/*.js` e as suítes e2e afetadas (todas antes do PR), atualize este arquivo (estrutura, testes, estado), suba o `CACHE` em `sw.js` e descreva no PR o que mudou e o que não foi verificado.
+
+### Deploy
+- Push na `main` dispara `Checks` (checagem de sintaxe e testes) e `Deploy GitHub Pages`. Site: https://m14projetos-collab.github.io/M14-CRM/ . O sandbox de desenvolvimento não alcança github.io: confie no status dos workflows.
+- Se o deploy falhar com "No artifacts github-pages" (falha esporádica do GitHub), rode de novo pelo workflow `deploy.yml` (workflow_dispatch na `main`).
+- Service worker (`sw.js`, `CACHE = "m14-crm-vNN"`): suba o número quando mudar arquivos do app.
+
+## 11. Estado em 16/12/2026 (resumo para quem assume)
+
+Publicado na `main` (PR #6 a #18): modernização (tema, menu, Início com período, Carteira, Pipeline, Revenda/proposta, Relatórios 5 abas, automações, nichos Resolve Lá/Restaurantes/Advocacia/Clínicas, agentes por regras, agenda, CNPJ automático), "tudo no Supabase" (`m14_kv`, migração 10), permissões por pessoa e cargos (migração 11), pacote Bamba (condições on trade, clientes sem compra, Desafio Ambulante, Eventos, Vendas e bonificação, forma de pagamento), Saúde das integrações, CNPJ com reserva (BrasilAPI e depois CNPJá), visual Bamba no Ambulante e Eventos, **Estoque** (`js/estoque.js`) e **Margem e DRE** no Financeiro (`js/margem.js`).
+
+Banco real (projeto `yjomvwnxqinbmoqyeyre`): migrações 01 a 11 aplicadas; empresa `m14` (owner: o Michel); `m14_kv` com duas linhas privadas de importação: `m14_import_clientes_sem_compra` (15 clientes) e `m14_import_vendas_omie` (26 clientes). Elas aparecem na Carteira como "Revisar e importar" e entram com antes/depois, sem duplicar.
+
+### Fatos da Bamba (fonte: Michel / PDF "Condição Comercial RJ ON TRADE" / Cartilha BAMBA 2.0)
+- Preço ao ponto: **R$ 5,34 por lata (valor da NF)**; lata de 269 ml; pack de 6; **pedido mínimo 36 latas (6 packs)**; entrega **D+2 para a capital**; pagamento padrão **boleto 7 dias** (o app permite escolher boleto, Pix, cartão, dinheiro, transferência ou outro, com prazo editável).
+- O PDF **não** traz exclusividade, comissão nem frete: ficam "a confirmar".
+- **Desafio Bamba Ambulante**: R$ 5 por lata ao ambulante; 1 pack de bonificação a cada 3 comprados; a cada 5 ambulantes que viram ponto de venda, R$ 300 de bonificação ao representante. Prazo do desafio **não informado** (campo editável).
+- **Eventos**: guia interno da Cartilha BAMBA 2.0 (critérios, sem valores). Nunca vai ao cliente.
+- **Custo por lata para o Michel: ainda não informado.** Fica em branco em Financeiro > Margem e DRE. Custo, margem e DRE nunca vão para proposta, catálogo ou PDF do cliente.
+- O deck "BAMBA COM V01" é pitch para investidores: **não** usar como material de cliente.
+- Cores da marca: azul #001F5F, verde #49AE53, rosa #FFAABF; logo em `icons/bamba-logo.png`; latas em `icons/bamba/`.
+
+### Pendências abertas
+- Michel: abrir Carteira > Clientes sem compra e importar as listas; lançar a entrada inicial do estoque; informar o custo por lata; testar login e sincronização reais em outro aparelho.
+- A confirmar com a Bamba: exclusividade, comissão, frete, prazo do desafio, se o ambulante precisa de CNPJ/MEI, nome do cliente do evento de setembro no Arpoador.
+- Base da Receita (CNPJ em lote): o download pelo GitHub é bloqueado; hoje o app consulta CNPJ um a um (BrasilAPI e CNPJá de reserva). Plano B: rodar `scripts/base_receita.py` no computador do Michel.
+- Itens dentro de uma mesma área de permissão ainda não são separados (ex.: ver margem dentro de Estoque).
+- Ideias: agentes no servidor (Edge Function; precisa de OK e custo de IA), Asaas real, WhatsApp oficial, fotos da OS no Storage.
