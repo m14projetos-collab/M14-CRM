@@ -2,7 +2,12 @@
 // A chave fica só nesta aba (sessionStorage) e nunca vai para backup nem para o banco.
 const KEY = "m14_crm_gemini_key";
 const MODEL_KEY = "m14_crm_gemini_model";
-export const DEFAULT_MODEL = "gemini-2.5-flash";
+export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+
+function resolveModel(model) {
+  const name = (model || "").trim();
+  return !name || name === "gemini-2.5-flash" ? DEFAULT_MODEL : name;
+}
 
 const BASE_RULES = [
   "Responda sempre em português do Brasil.",
@@ -14,8 +19,8 @@ const BASE_RULES = [
 
 export function getKey() { try { return sessionStorage.getItem(KEY) || ""; } catch (e) { return ""; } }
 export function setKey(k) { try { if (k) sessionStorage.setItem(KEY, k.trim()); else sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ } }
-export function getModel() { try { return localStorage.getItem(MODEL_KEY) || DEFAULT_MODEL; } catch (e) { return DEFAULT_MODEL; } }
-export function setModel(m) { try { localStorage.setItem(MODEL_KEY, (m || DEFAULT_MODEL).trim()); } catch (e) { /* ignore */ } }
+export function getModel() { try { return resolveModel(localStorage.getItem(MODEL_KEY)); } catch (e) { return DEFAULT_MODEL; } }
+export function setModel(m) { try { localStorage.setItem(MODEL_KEY, resolveModel(m)); } catch (e) { /* ignore */ } }
 export function hasKey() { return !!getKey(); }
 
 export async function ask(nicheCfg, prompt, opts) {
@@ -28,8 +33,11 @@ export async function ask(nicheCfg, prompt, opts) {
     const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(getModel()) + ":generateContent", {
       method: "POST", signal: ctrl.signal, referrerPolicy: "strict-origin",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify(Object.assign({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: opts.search ? 0.1 : 0.4 } },
-        opts.search ? { tools: [{ google_search: {} }] } : {}))
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        ...(opts.search ? { tools: [{ google_search: {} }] } : {})
+      })
     });
     if (!r.ok) {
       let msg = "erro " + r.status;

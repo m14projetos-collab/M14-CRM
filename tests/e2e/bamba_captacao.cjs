@@ -55,7 +55,11 @@ const OSM = {
   });
   await ctx.route(/brasilapi\.com\.br\/api\/cnpj/, r => { const c = r.request().url().split("/").pop(); calls.brasil.push(c); const d = receita[c]; r.fulfill(d ? { contentType: "application/json", body: JSON.stringify(d) } : { status: 404, body: "{}" }); });
   await ctx.route(/generativelanguage\.googleapis\.com/, r => {
-    const body = JSON.parse(r.request().postData() || "{}"); calls.gemini.push(body);
+    const body = JSON.parse(r.request().postData() || "{}");
+    calls.gemini.push(body);
+    if (!r.request().url().endsWith("/gemini-3.5-flash-lite:generateContent") || body.generationConfig?.temperature != null) {
+      return r.fulfill({ status: 400, body: "Modelo ou parâmetro incompatível com o teste" });
+    }
     const txt = body.tools ? JSON.stringify([{ i: 0, cnpj: C_AI, fonte: "https://exemplo.com" }, { i: 1, cnpj: C_AI_BAD, fonte: "https://exemplo.com" }]) : "1. Ligar para os 3 leads com telefone.\n2. Visitar Ipanema.";
     r.fulfill({ contentType: "application/json", body: JSON.stringify({ candidates: [{ content: { parts: [{ text: txt }] } }] }) });
   });
@@ -114,7 +118,11 @@ const OSM = {
   ok((await page.textContent("#toast, .toast").catch(() => "")).includes("inválido") || (await pool()).leads[kRest].cnpj === C_SP, "CNPJ com dígito errado é recusado sem consultar");
 
   // 4. IA sugere CNPJ (com busca) e só aceita o que a Receita confirma
-  await page.evaluate(() => sessionStorage.setItem("m14_crm_gemini_key", "chave-ficticia")); await go("hoje"); await go("captar");
+  await page.evaluate(() => {
+    sessionStorage.setItem("m14_crm_gemini_key", "chave-ficticia");
+    localStorage.setItem("m14_crm_gemini_model", "gemini-2.5-flash");
+  });
+  await go("hoje"); await go("captar");
   const kCafe = await leadKey("Café Exemplo"), kRede = await leadKey("Rede Exemplo Chopp");
   await page.check(`[data-pick="${kCafe}"]`); await page.check(`[data-pick="${kRede}"]`);
   await page.click("#cpAI"); await page.waitForTimeout(3500);

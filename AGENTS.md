@@ -267,6 +267,7 @@ Banco real (projeto `yjomvwnxqinbmoqyeyre`): migrações 01 a 11 aplicadas; empr
 - Cores da marca: azul #001F5F, verde #49AE53, rosa #FFAABF; logo em `icons/bamba-logo.png`; latas em `icons/bamba/`.
 
 ### Pendências abertas
+- Gemini: o padrão é `gemini-3.5-flash-lite`. Preferências salvas como `gemini-2.5-flash` usam o modelo substituto. O teste `bamba_captacao.cjs` cobre o novo modelo e a pesquisa com a API simulada. A chamada real depende da chave nesta aba.
 - Menu Pedidos abre o histórico com busca por número ou cliente e períodos de criação. Em Cobranças, o indicador Em atraso abre títulos vencidos e o resumo por cliente.
 - Pedido On Trade da Bamba: usa a ficha e o catálogo para montar venda e bonificação por pack, com horário, observação e pagamento. Copia o texto para envio manual no WhatsApp. Antes de publicar, aplicar a migração 12 (campo `m14_orders.on_trade`) no Supabase autorizado.
 - Sincronização: a leitura tenta renovar a sessão uma vez quando recebe HTTP 401. Um erro de leitura aparece no CRM e os botões de atualização só confirmam o download quando a leitura funciona. O teste `kv_sync.cjs` cobre a recuperação e a recusa HTTP 403 com APIs simuladas.
