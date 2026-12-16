@@ -507,10 +507,11 @@ export const sync = {
   },
   // equipe e convites (migração 08)
   orgMembers() { return this.rpc("m14_org_members"); },
+  setMemberAccess(userId, cargo, perms) { return this.rpc("m14_set_member_access", { p_user: userId, p_cargo: cargo || "", p_perms: perms }); },
   setMemberRole(userId, role) { return this.rpc("m14_set_member_role", { p_user: userId, p_role: role }); },
   removeMember(userId) { return this.rpc("m14_remove_member", { p_user: userId }); },
   listInvites() { return this.table(cl => cl.from("m14_invites").select("id,email,role,staff_id,expires_at,accepted_at,created_at").is("accepted_at", null).order("created_at", { ascending: false })); },
-  createInvite(email, role, staffId) { return this.table(cl => cl.from("m14_invites").insert({ email, role, staff_id: staffId || null }).select("id,email,role").single()); },
+  createInvite(email, role, staffId, cargo, perms) { return this.table(cl => cl.from("m14_invites").insert(Object.assign({ email, role, staff_id: staffId || null }, cargo ? { cargo } : {}, perms ? { perms } : {})).select("id,email,role").single()); },
   deleteInvite(id) { return this.table(cl => cl.from("m14_invites").delete().eq("id", id)); },
   setOrgTheme(theme) { return this.rpc("m14_set_org_theme", { p_theme: theme }).then(() => { this.orgTheme = theme; }); },
   platformCreateOrg(o) { return this.rpc("m14_platform_create_org", { p_name: o.name, p_slug: o.slug, p_niche: o.niche, p_owner_email: o.email, p_theme: o.theme || {}, p_plan: o.plan || "piloto", p_fee: o.fee ?? null }); },
@@ -518,7 +519,7 @@ export const sync = {
   platformInvite(id, email, role) { return this.rpc("m14_platform_invite", { p_org: id, p_email: email, p_role: role || "owner" }); },
   async signOut() {
     const cl = await this.getClient(); if (cl) await cl.auth.signOut();
-    this.user = null; this.role = ""; this.platformAdmin = false; this.orgTheme = null; this.orgName = ""; this.emit("login");
+    this.user = null; this.role = ""; this.perms = null; this.cargo = ""; this.matricula = ""; this.platformAdmin = false; this.orgTheme = null; this.orgName = ""; this.emit("login");
   },
   /** Baixa tudo do usuário. Se o banco estiver vazio e houver dados locais, mantém os locais (o usuário pode enviar com pushAll). */
   async pull() {
@@ -572,12 +573,13 @@ export const sync = {
   },
   /** Papel do usuário na empresa (owner/admin/member/professor) e se é administrador da plataforma (Hub M14). */
   async pullRole(cl) {
-    this.role = ""; this.platformAdmin = false; this.orgTheme = null; this.orgName = ""; this.invitesAccepted = 0;
+    this.role = ""; this.perms = null; this.cargo = ""; this.matricula = ""; this.platformAdmin = false; this.orgTheme = null; this.orgName = ""; this.invitesAccepted = 0;
     try {
       const acc = await cl.rpc("m14_accept_invites");            // convites pendentes para o e-mail confirmado deste login
       if (!acc.error && acc.data) this.invitesAccepted = Number(acc.data.accepted) || 0;
-      const me = await cl.from("m14_members").select("org_id,role").eq("user_id", this.user.id);
-      if (!me.error && me.data && me.data.length) { this.role = me.data[0].role; this.orgId = me.data[0].org_id; }
+      const me = await cl.from("m14_members").select("org_id,role,perms,cargo,matricula").eq("user_id", this.user.id);
+      if (me.error && /perms|cargo|matricula/.test(me.error.message || "")) { const old = await cl.from("m14_members").select("org_id,role").eq("user_id", this.user.id); if (!old.error) me.data = old.data; }   // banco sem a migração 11
+      if (me.data && me.data.length) { const r = me.data[0]; this.role = r.role; this.orgId = r.org_id; this.perms = r.perms || null; this.cargo = r.cargo || ""; this.matricula = r.matricula || ""; }
       if (this.orgId) {
         const o = await cl.from("m14_orgs").select("name,theme").eq("id", this.orgId).maybeSingle();
         if (!o.error && o.data) { this.orgTheme = o.data.theme || {}; this.orgName = o.data.name || ""; }

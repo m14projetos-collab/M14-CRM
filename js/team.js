@@ -5,11 +5,11 @@ import { state, items, itemById, putItem, delItem, todayIso, onlyDigits, sync } 
 import { esc, $, $$, fmtDate, toast, openModal, confirmBox, ic, download, csvCell } from "./ui.js";
 import { num } from "./ops-ui.js";
 import { renderAccess, inviteModal } from "./access.js";
+import { CARGOS, cargosOf } from "./permissoes.js";
 
-export const JOBS = {
-  professor: "Professor(a)", coordenacao: "Coordenação", secretaria: "Secretaria", administrativo: "Administrativo",
-  tecnico: "Técnico(a) de campo", atendimento: "Atendimento", servicos_gerais: "Serviços gerais", outro: "Outro"
-};
+/** Todos os cargos conhecidos (para exibir fichas antigas); o formulário e o filtro mostram só os do nicho (permissoes.js). */
+export const JOBS = Object.fromEntries(Object.entries(CARGOS).map(([k, v]) => [k, v.label]));
+function jobsHere(extra) { const l = cargosOf(state.activeNiche); if (extra && !l.some(([k]) => k === extra)) l.push([extra, JOBS[extra] || extra]); return l; }
 export const CONTRACTS = { clt: "CLT", pj: "PJ", estagio: "Estágio", horista: "Horista", autonomo: "Autônomo", voluntario: "Voluntário" };
 let flt = { status: "ativos", job: "" };
 
@@ -38,7 +38,7 @@ export function renderEquipe(el, ctx) {
     </div>
     <section class="panel" style="margin-top:16px"><div class="panel-h wrap"><h3>Pessoas</h3>
       <div class="row" style="gap:8px"><div class="seg">${[["ativos", "Ativos"], ["desligados", "Desligados"], ["todos", "Todos"]].map(([k, l]) => `<button class="${flt.status === k ? "on" : ""}" data-tf="${k}">${l}</button>`).join("")}</div>
-      <select class="input" id="tmJob" style="width:180px;height:30px"><option value="">Todas as funções</option>${Object.entries(JOBS).map(([k, l]) => `<option value="${k}" ${flt.job === k ? "selected" : ""}>${l}</option>`).join("")}</select></div></div>
+      <select class="input" id="tmJob" style="width:180px;height:30px"><option value="">Todas as funções</option>${jobsHere(flt.job).map(([k, l]) => `<option value="${k}" ${flt.job === k ? "selected" : ""}>${l}</option>`).join("")}</select></div></div>
       <div class="panel-b flush">${list.length ? `<div class="tbl-wrap"><table class="tbl" id="tmTable"><thead><tr><th>Nome</th><th>Função</th><th>Vínculo</th><th class="num">Horas/sem.</th><th>Desde</th><th>Turmas</th><th></th></tr></thead><tbody>
         ${list.map(s => { const cl = classesOf(s.id);
           return `<tr class="${s.active === false ? "dim" : ""}"><td><a href="#" data-te="${s.id}">${esc(s.name)}</a>${s.email ? `<div class="small faint">${esc(s.email)}</div>` : ""}</td>
@@ -59,16 +59,16 @@ export function renderEquipe(el, ctx) {
   renderAccess($("#tmAccess", el), ctx, all);
   const iv = $("#tmInvite", el); if (iv) iv.onclick = () => inviteModal(ctx, all);
   $$("[data-tacc]", el).forEach(b => b.onclick = () => { const st = itemById("staff", b.dataset.tacc) || {};
-    inviteModal(ctx, all, { email: st.email || "", staffId: st.id, role: st.job === "professor" ? "professor" : "member" }); });
+    inviteModal(ctx, all, { email: st.email || "", staffId: st.id, role: st.job === "professor" ? "professor" : "member", cargo: st.job === "professor" ? "" : st.job }); });
 }
 function waNum(p) { let d = onlyDigits(p); if (d.length <= 11) d = "55" + d.replace(/^0+/, ""); return d; }
 
 export function staffModal(id, ctx, prefill) {
   const ex = id ? itemById("staff", id) : null;
-  const s = ex || Object.assign({ name: "", job: "professor", contract: "clt", weekly_hours: "", email: "", phone: "", hired_at: todayIso(), active: true, notes: "" }, prefill || {});
+  const s = ex || Object.assign({ name: "", job: (cargosOf(state.activeNiche)[0] || ["outro"])[0], contract: "clt", weekly_hours: "", email: "", phone: "", hired_at: todayIso(), active: true, notes: "" }, prefill || {});
   const m = openModal({ title: ex ? s.name : "Novo funcionário", size: "sm", body: `<div class="stack">
     <div class="field"><label class="f" for="sfName">Nome</label><input class="input" id="sfName" value="${esc(s.name)}"></div>
-    <div class="grid g2"><div class="field"><label class="f" for="sfJob">Função</label><select class="input" id="sfJob">${Object.entries(JOBS).map(([k, l]) => `<option value="${k}" ${s.job === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <div class="grid g2"><div class="field"><label class="f" for="sfJob">Função</label><select class="input" id="sfJob">${jobsHere(s.job).map(([k, l]) => `<option value="${k}" ${s.job === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div class="field"><label class="f" for="sfContract">Vínculo</label><select class="input" id="sfContract"><option value="">—</option>${Object.entries(CONTRACTS).map(([k, l]) => `<option value="${k}" ${s.contract === k ? "selected" : ""}>${l}</option>`).join("")}</select></div></div>
     <div class="grid g2"><div class="field"><label class="f" for="sfEmail">E-mail de trabalho</label><input class="input" id="sfEmail" type="email" value="${esc(s.email || "")}"><div class="hint">O mesmo e-mail do login, se a pessoa for usar o sistema.</div></div>
       <div class="field"><label class="f" for="sfPhone">WhatsApp</label><input class="input" id="sfPhone" inputmode="tel" value="${esc(s.phone || "")}"></div></div>
