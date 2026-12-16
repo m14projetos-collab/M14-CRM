@@ -170,7 +170,7 @@ export const NICHES = [
       { name: "Bamba Açaí lata 269 ml", sku: "BAMBA-ACA-269", image: "icons/bamba/acai.jpg", price: 5.34, tagline: "O autoral", description: "Pioneiro no açaí com gás: o sabor mais inesperado e mais brasileiro da linha. Valor NF ao ponto R$ 5,34 por lata (tabela on trade RJ da Bamba)." }
     ],
     // Condições da tabela on trade RJ da Bamba (PDF recebido em 16/12/2026; clientes: bares, padarias, restaurantes, cafeterias). Só o que consta no PDF.
-    terms: { source: "PDF \"BAMBA Condição Comercial RJ ON TRADE\" (Bamba), recebido em 16/12/2026", audience: "bares, padarias, restaurantes e cafeterias", unitNF: 5.34, minCans: 36, minPacks: 6, delivery: "D+2 para a capital", payment: "Boleto 7 dias" },
+    terms: { source: "PDF \"BAMBA Condição Comercial RJ ON TRADE\" (Bamba), recebido em 16/12/2026", audience: "bares, padarias, restaurantes e cafeterias", unitNF: 5.34, minCans: 36, minPacks: 6, delivery: "D+2 para a capital", payment: "Boleto 7 dias", paymentDays: 7 },
     // Desafio Bamba Ambulante (comunicado da Bamba, recebido do Michel em 16/12/2026). O prazo do desafio não foi informado: é campo editável na tela.
     challenge: { id: "ambulante", name: "Desafio Bamba Ambulante", pricePerCan: 5, bonusBuyPacks: 3, bonusFreePacks: 1, kit: ["ombrelone", "isopor personalizado", "banner", "cardápio"], rewardPer: 5, rewardValue: 300, source: "comunicado da Bamba (Desafio Bamba Ambulante), recebido em 16/12/2026" },
     eventPolicy: { source: "Cartilha BAMBA 2.0 / Eventos (guia de consulta interna da Bamba), recebida em 16/12/2026" },

@@ -108,6 +108,67 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   ok(res.calls === 1, "só consulta o mapa quando falta dado (lead cobriu endereço e telefone)");
   await page.evaluate(() => { document.querySelector("#modalRoot").innerHTML = ""; });
 
+
+  // 6b. lista de volume (Omie): faturada x só bonificação, sem sobrescrever, conflito sinalizado
+  await go("contas"); await page.waitForTimeout(200);
+  await page.click("#btnSemCompra"); await page.waitForTimeout(200);
+  await page.fill("#scTxt", "26 clientes do período\nCom venda faturada\n\n* CLIENTE ALFA LTDA: 36 latas\n* CLIENTE NOVO UM &amp; CIA LTDA: 72 latas\n\nSó bonificação\n\n* Bar Exemplo Existente: 36 latas\n* CLIENTE NOVO DOIS: 48 latas");
+  await page.click("#scPrev"); await page.waitForTimeout(200);
+  const sum = clean(await page.locator("#vSum").textContent());
+  ok(/4 clientes/.test(sum) && /2 já existiam/.test(sum) && /2 novos/.test(sum) && /Faturada: 2 clientes, 108 latas/.test(sum) && /Só bonificação: 2 clientes, 84 latas/.test(sum), "resumo: 4 clientes, 2 já existiam, 2 novos, 108 faturadas, 84 bonificadas");
+  const vt = clean(await page.locator("#vTbl").textContent());
+  ok(/Bar Exemplo Existente.*registra uma compra.*só bonificação/.test(vt) && /CLIENTE NOVO UM & CIA/.test(vt), "conflito com a lista sem compra sinalizado e &amp; decodificado");
+  ok(/última compra.*→.*108|última compra.*→ 36 latas só em bonificação/.test(vt) || /→ 36 latas só em bonificação/.test(vt), "mostra antes → depois");
+  const before = await page.evaluate(() => { const a = window.M14.state.accounts.find(x => x.id === "ex1"); return JSON.stringify([a.stage, a.custom.ultimo_pedido, a.custom.valor_ultimo_pedido]); });
+  await page.click("#vDo"); await page.waitForTimeout(300);
+  const vres = await page.evaluate(() => { const s = window.M14.state, f = n => s.accounts.find(a => a.name === n); const ex = f("Bar Exemplo Existente");
+    return { ex: JSON.stringify([ex.stage, ex.custom.ultimo_pedido, ex.custom.valor_ultimo_pedido]), exB: ex.custom.latas_bonificadas, conf: !!ex.custom.conflito_venda, alfa: f("CLIENTE ALFA").custom.latas_faturadas, n1: f("CLIENTE NOVO UM & CIA LTDA"), n2: f("CLIENTE NOVO DOIS"), count: s.accounts.filter(a => a.niche === "bamba").length }; });
+  ok(vres.ex === before && vres.exB === 36 && vres.conf, "conta existente: compra anterior preservada, bonificação guardada, conflito marcado");
+  ok(vres.alfa === 36 && vres.n1.stage === 5 && vres.n1.custom.latas_faturadas === 72 && !vres.n1.custom.ultimo_pedido, "faturada: cliente (fase 1º pedido), sem inventar data de pedido");
+  ok(vres.n2.stage === 3 && vres.n2.custom.latas_bonificadas === 48 && !vres.n2.custom.latas_faturadas, "só bonificação: não vira comprador (fase Degustação)");
+  ok(vres.n2.custom.praca_confirmar === true && vres.n1.city === "Rio de Janeiro", "praça: Rio de Janeiro conforme pedido, marcada a confirmar");
+  ok(vres.count === 5, "sem duplicar: 3 contas anteriores + 2 novas");
+  await page.evaluate(() => { document.querySelector("#modalRoot").innerHTML = ""; });
+
+  // 6c. Vendas e bonificação: somas, filtros, pedido novo entra sozinho, relatórios e permissão de valores
+  await go("vendas"); await page.waitForTimeout(250);
+  ok((await page.locator("#kVenda").textContent()).trim() === "108" && (await page.locator("#kBonif").textContent()).trim() === "84", "livro: 108 latas faturadas e 84 bonificadas");
+  ok((await page.locator("#kRatio").textContent()).includes("77,8%"), "proporção bonificação/venda = 77,8%");
+  ok(/período 01\/07\/2026 a 15\/12\/2026/.test(await page.locator("#vdRows").textContent()), "sem data de pedido inventada: mostra só o período da fonte");
+  await page.selectOption("#fKind", "bonificacao"); await page.waitForTimeout(200);
+  ok((await page.locator("#kVenda").textContent()).trim() === "0" && (await page.locator("#kBonif").textContent()).trim() === "84", "filtro por tipo");
+  await page.selectOption("#fKind", ""); await page.waitForTimeout(200);
+  await page.evaluate(async () => { const m = await import("/js/route.js"); const a = window.M14.state.accounts.find(x => x.name === "CLIENTE ALFA"); m.registerOrder(a, 36, "", window.M14.ctx.niche()); window.M14.render(); });
+  await page.waitForTimeout(250);
+  ok((await page.locator("#kVenda").textContent()).trim() === "144", "pedido novo lançado na Rota entra nas somas sem digitar de novo (108 + 36)");
+  const ord = await page.evaluate(() => { const a = window.M14.state.accounts.find(x => x.name === "CLIENTE ALFA"); const l = JSON.parse(localStorage.getItem("m14_vendas_bamba")); const e = l.find(x => x.fonte === "pedido lançado na Rota"); return { due: a.custom.boleto_venc, today: a.custom.ultimo_pedido, e }; });
+  const d7 = new Date(ord.today + "T12:00:00"); d7.setDate(d7.getDate() + 7);
+  ok(ord.due === d7.toISOString().slice(0, 10) && ord.e.boleto_venc === ord.due && ord.e.valor === 192.24 && /estimado/.test(ord.e.valor_fonte), "boleto vence em 7 dias; valor marcado como estimado (36 × R$ 5,34)");
+  ok((await page.locator("#kValor").count()) === 1 && /R\$ 192,24/.test(await page.locator("#kValor").textContent()), "com acesso ao Financeiro: mercadoria faturada aparece");
+  await page.selectOption("#fAcc", { label: "CLIENTE ALFA" }); await page.waitForTimeout(200);
+  ok((await page.locator("#kVenda").textContent()).trim() === "72", "filtro por cliente (36 do Omie + 36 do pedido)");
+  await page.selectOption("#fAcc", ""); await page.waitForTimeout(150);
+  await page.click("#vdBon"); await page.waitForTimeout(100);
+  await page.selectOption("#enAcc", { label: "CLIENTE NOVO DOIS" }); await page.fill("#enQty", "12"); await page.click("#enSave"); await page.waitForTimeout(200);
+  ok((await page.locator("#kBonif").textContent()).trim() === "96", "bonificação lançada à mão entra na soma");
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#vdXlsx")]);
+  ok(/vendas-bonificacao-.*\.xlsx$/.test(dl.suggestedFilename()), "Excel gerado");
+  await page.evaluate(() => { window.__prints = 0; }); await page.click("#vdPrint"); await page.waitForTimeout(150);
+  const pr = clean(await page.locator("#printDoc").textContent());
+  ok((await page.evaluate(() => window.__prints)) === 1 && /Histórico de vendas e bonificação/.test(pr) && /Mercadoria faturada/.test(pr) && /Bonificação não é compra/.test(pr), "relatório para impressão/PDF");
+  await page.evaluate(() => { document.documentElement.classList.remove("printing-doc"); });
+  // sem acesso ao Financeiro: valores somem da tela e do relatório
+  await page.evaluate(() => { const s = window.M14.sync; s.user = { id: "u1" }; s.role = "member"; s.perms = { comercial: "edit", campo: "edit" }; window.M14.render(); });
+  await page.waitForTimeout(250);
+  ok((await page.locator("#kValor").count()) === 0 && !/Valor/.test(await page.locator("#vdRows thead").textContent()), "sem Financeiro: nenhum valor na tela");
+  await page.click("#vdPrint"); await page.waitForTimeout(150);
+  ok(!/Mercadoria faturada/.test(clean(await page.locator("#printDoc").textContent())), "sem Financeiro: relatório impresso sem valores");
+  await page.evaluate(() => { document.documentElement.classList.remove("printing-doc"); const s = window.M14.sync; s.user = null; s.role = null; s.perms = null; window.M14.render(); });
+  // ficha: condições comerciais com vencimento do boleto
+  const cond = await page.evaluate(async () => { const m = await import("/js/condicoes.js"); const a = window.M14.state.accounts.find(x => x.name === "CLIENTE ALFA"); return m.condicoesHtml(a, window.M14.ctx.niche()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); });
+  ok(/Boleto 7 dias/.test(cond) && /D\+2/.test(cond) && /36 latas/.test(cond) && /Boleto: vencimento previsto/.test(cond), "ficha mostra pagamento, entrega, mínimo e vencimento do boleto");
+  await page.evaluate(() => { document.querySelector("#modalRoot").innerHTML = ""; });
+
   // 7. Desafio Bamba Ambulante
   await go("ambulante"); await page.waitForTimeout(250);
   ok(await page.locator('.nav[data-view="ambulante"]:not(.hidden)').count() === 1, "menu mostra Desafio Ambulante no nicho Bamba");
@@ -159,7 +220,7 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   // 9. permissões: as novas telas pertencem à área Comercial
   const area = await page.evaluate(async () => { const m = await import("/js/permissoes.js"); return [m.viewArea("ambulante"), m.viewArea("eventos")]; });
   ok(area[0] === "comercial" && area[1] === "comercial", "ambulante e eventos seguem a permissão de Comercial");
-  const kv = await page.evaluate(async () => { const m = await import("/js/kvsync.js"); return ["m14_desafio_ambulante", "m14_eventos_bamba", "m14_import_clientes_sem_compra"].map(m.isSyncKey); });
+  const kv = await page.evaluate(async () => { const m = await import("/js/kvsync.js"); return ["m14_desafio_ambulante", "m14_eventos_bamba", "m14_vendas_bamba", "m14_import_clientes_sem_compra"].map(m.isSyncKey); });
   ok(kv.every(Boolean), "as novas chaves entram na sincronização com o banco");
 
   ok(errors.length === 0, "sem erros no console" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));

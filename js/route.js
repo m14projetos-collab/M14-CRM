@@ -4,6 +4,7 @@
 // então sincronizam com o banco pelas tabelas que já existem (sem migração nova).
 // O roteiro do dia e as metas ficam só neste aparelho (state.routePlans / state.routeGoals).
 import { state, save, niche, nicheAccounts, accountById, upsertAccount, addActivity, moveStage, ensureTask, updateActivity, todayIso, nowIso } from "./store.js";
+import { addEntry } from "./vendas.js";
 import { esc, $, $$, toast, openModal, openExternal, ic, fmtDate, daysFromToday, download, csvCell } from "./ui.js";
 
 let area = "";          // "" = todas as áreas
@@ -101,7 +102,10 @@ export function registerOrder(a, latas, sabores, n) {
   if (sabores) custom.sabores = sabores;
   const patch = { id: a.id, custom };
   if (k && !(Number(a.qty) > 0)) patch.qty = k;   // primeira estimativa de volume mensal, se ainda não houver
+  const nn = n || niche(), tm = nn.terms, due = tm && tm.paymentDays ? addDays(custom.ultimo_pedido, tm.paymentDays) : "";
+  if (due) custom.boleto_venc = due;
   upsertAccount(patch);
+  if (k) addEntry(nn.id, { account_id: a.id, name: a.name, kind: "venda", date: custom.ultimo_pedido, latas: k, valor: tm && tm.unitNF ? Math.round(k * tm.unitNF * 100) / 100 : null, valor_fonte: tm && tm.unitNF ? "estimado: latas × tabela on trade" : "", boleto_venc: due, fonte: "pedido lançado na Rota" });
   addActivity({ account_id: a.id, niche: a.niche, kind: "meeting", channel: ROUTE_CH.order, title: "Pedido" + (k ? ": " + k + " latas" : "") + (sabores ? " (" + sabores + ")" : ""), notes: "", done_at: nowIso() });
   closeTasks(a, ["Retorno da degustação", "Revisita para fechar o 1º pedido", "Recompra"]);
   const target = custom.pedidos >= 2 ? 6 : 5;

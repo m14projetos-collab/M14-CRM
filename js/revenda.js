@@ -214,6 +214,7 @@ export function proposalText(a, p) {
   const bt = bonusInfo(p);
   if (bt) lines.push(`Bonificação (compra ${p.bonus_rule.buy}, ganha ${p.bonus_rule.get}): ${bt.free} latas grátis${bt.pending > 0 ? ` (${bt.pending} a escolher o sabor pelo cliente)` : ""}. Você recebe ${bt.units} latas; preço efetivo ${money(bt.eff)} por lata (${pct(bt.discount)} de desconto).`);
   lines.push(`Válida até ${fmtDate(p.valid_until)}.`);
+  if (p.terms) lines.push("", "Condições comerciais:", `- Pagamento: ${p.terms.payment}${p.terms.paymentDays ? " (vencimento: " + p.terms.paymentDays + " dias após o pedido)" : ""}`, `- Entrega: ${p.terms.delivery}`, `- Pedido mínimo: ${p.terms.minCans} latas (${p.terms.minPacks} packs)`);
   if (p.client && p.client.rows) {
     lines.push("", `Quanto você pode ganhar vendendo ao consumidor (simulação; custo por lata ${money(p.client.eff)}):`);
     p.client.rows.forEach(r => lines.push(`- ${r.name}: vendendo a ${money(r.price)}, ganho de ${money(r.profit_unit)} por lata (${pct(r.margin)}), ${money(r.profit_pack)} por pack de ${p.client.pack}${r.units ? `, ${money(r.profit_month)} em ${r.units} latas por mês` : ""}`));
@@ -232,7 +233,7 @@ function proposalHtml(a, p) {
     </tbody><tfoot><tr><td colspan="${bo ? 4 : 3}"><b>Total</b></td><td class="r num"><b>${money(propTotal(p))}</b></td><td colspan="2"></td></tr></tfoot></table>`; })()}
     ${(() => { const bt = bonusInfo(p); return bt ? `<p class="small" id="propBonus"><b>Bonificação</b> (compra ${p.bonus_rule.buy}, ganha ${p.bonus_rule.get}): ${bt.free} latas grátis${bt.pending > 0 ? `, sabor a escolher pelo cliente: ${bt.pending}` : ""}. Você recebe ${bt.units} latas; preço efetivo <b>${money(bt.eff)}</b> por lata (${pct(bt.discount)} de desconto).</p>` : ""; })()}
     ${p.client && p.client.rows ? scenHtml({ rows: p.client.rows, ref: p.client.ref, pack: p.client.pack, eff: p.client.eff, list: p.client.list }, null, false) : ""}
-    <p class="small">Válida até <b>${esc(fmtDate(p.valid_until))}</b>.${p.notes ? `<br>${esc(p.notes)}` : ""}</p>
+    <p class="small">Válida até <b>${esc(fmtDate(p.valid_until))}</b>.${p.notes ? `<br>${esc(p.notes)}` : ""}</p>${p.terms ? `<p class="small" id="propTerms"><b>Condições comerciais:</b> pagamento ${esc(p.terms.payment)}${p.terms.paymentDays ? ` (vencimento ${p.terms.paymentDays} dias após o pedido)` : ""}; entrega ${esc(p.terms.delivery)}; pedido mínimo ${p.terms.minCans} latas (${p.terms.minPacks} packs).</p>` : ""}
     ${prof.name ? `<p class="small muted">${esc(prof.name)}${prof.company ? " · " + esc(prof.company) : ""}</p>` : ""}</div>`;
 }
 function printProposal(a, p) { printHtml(proposalHtml(a, p)); }
@@ -333,6 +334,7 @@ export function proposalModal(accountId, ctx, products) {
       const mk = calc2.mk === "" ? null : num(calc2.mk);
       const p = { v, at: nowIso(), valid_until: todayIso(calc2.days), notes: calc2.notes.trim().slice(0, 600), markup: mk,
         items: rows.map(r => { const res = mk != null ? calcResale(r.unit_price, "markup", mk) : null; return Object.assign({ product_id: r.product_id, name: r.name, qty: r.qty * mu(), unit_price: r.unit_price, resale_price: res && res.ok ? res.price : null }, bonusOf(r) > 0 ? { bonus_qty: bonusOf(r) * mu() } : {}); }) };
+      if (n.terms) p.terms = { payment: n.terms.payment, delivery: n.terms.delivery, minCans: n.terms.minCans, minPacks: n.terms.minPacks, paymentDays: n.terms.paymentDays || null, source: n.terms.source };
       if (n.pack) { p.pack_size = sz(); p.sell_unit = calc2.mode === "pack" ? "pack" : "lata"; }
       if (n.pack && calc2.bon && num(calc2.buy) > 0 && num(calc2.get) > 0) p.bonus_rule = { buy: Math.floor(num(calc2.buy)), get: Math.floor(num(calc2.get)), total: bonusTot() };
       if (n.pack && calc2.cli) {
