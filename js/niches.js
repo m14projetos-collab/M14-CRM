@@ -177,7 +177,7 @@ export const NICHES = [
     competitorLabel: "Refrigerante que vende hoje",
     competitors: ["Coca-Cola / Fanta / Sprite", "Guaraná Antarctica / Pepsi", "Linha zero açúcar das grandes marcas", "Kombucha / refrigerante natural", "Água com gás / tônica", "Só sucos naturais", "Não vende refrigerante", "Outro"],
     fields: [
-      { key: "bairro", label: "Bairro", type: "select", options: ["Leme", "Copacabana", "Ipanema", "Leblon", "Lagoa", "Jardim Botânico", "Gávea", "Humaitá", "Botafogo", "Urca", "Flamengo", "Laranjeiras", "Cosme Velho", "Catete", "Glória", "São Conrado", "Vidigal", "Rocinha"] },
+      { key: "bairro", label: "Bairro", type: "select", options: ["Leme", "Copacabana", "Arpoador", "Ipanema", "Leblon", "Lagoa", "Jardim Botânico", "Gávea", "Humaitá", "Botafogo", "Urca", "Flamengo", "Laranjeiras", "Cosme Velho", "Catete", "Glória", "São Conrado", "Vidigal", "Rocinha"] },
       { key: "horario_visita", label: "Melhor horário para visita", type: "text", placeholder: "ex.: 10h–11h30, fora do pico" },
       { key: "publico", label: "Público principal", type: "select", options: ["Não informado", "Saudável / fitness", "Família", "Turista", "Trabalhador / escritório", "Jovem / universitário", "Misto"] },
       { key: "geladeira", label: "Geladeira para bebidas", type: "select", options: ["Não informado", "Própria, com espaço", "Própria, sem espaço", "Cedida por outra marca", "Não tem"] },
@@ -192,7 +192,7 @@ export const NICHES = [
     route: {
       city: "Rio de Janeiro", uf: "RJ",
       areas: [
-        { id: "ipa-leb", name: "Ipanema, Leblon e Lagoa", bairros: ["Ipanema", "Leblon", "Lagoa"] },
+        { id: "ipa-leb", name: "Arpoador, Ipanema, Leblon e Lagoa", bairros: ["Arpoador", "Ipanema", "Leblon", "Lagoa"] },
         { id: "gav-jb", name: "Gávea, Jardim Botânico e Humaitá", bairros: ["Gávea", "Jardim Botânico", "Humaitá"] },
         { id: "bot-urca", name: "Botafogo e Urca", bairros: ["Botafogo", "Urca"] },
         { id: "fla-lar", name: "Flamengo, Laranjeiras, Catete e Glória", bairros: ["Flamengo", "Laranjeiras", "Cosme Velho", "Catete", "Glória"] },

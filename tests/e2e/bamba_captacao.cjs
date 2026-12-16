@@ -240,6 +240,17 @@ const OSM = {
     await mp.screenshot({ path: SHOTS + `0${7 + ["captar", "ligacoes", "relatorios"].indexOf(v)}_celular_${v}.png` });
   }
 
+  const K = await page.evaluate(async () => {
+    const m = await import("/js/leads.js"), n = window.M14.ctx.niche();
+    const out = m.parseOverpass({ elements: [
+      { type: "node", id: 91, lat: -22.99, lon: -43.19, tags: { amenity: "bar", name: "Quiosque do Arpoador", phone: "21 98888-0091" } },
+      { type: "node", id: 92, lat: -22.99, lon: -43.19, tags: { amenity: "cafe", name: "Kiosk Praia" } },
+      { type: "node", id: 93, lat: -22.99, lon: -43.19, tags: { amenity: "bar", name: "Bar do Zé" } }], }, "Arpoador", "Rio de Janeiro", "RJ", n);
+    return { cats: out.map(l => l.cat), seg: out[0] && out[0].segment, q: m.buildOverpassQuery({ osm_type: "relation", osm_id: 1, bbox: [] }, ["quiosque"]), has: m.LEAD_CATS.some(c => c.id === "quiosque") };
+  });
+  ok(JSON.stringify(K.cats) === JSON.stringify(["quiosque", "quiosque", "bar"]) && K.seg === "Quiosque de praia", "quiosques de praia viram categoria própria (pelo nome) e o bar comum continua bar");
+  ok(K.has && /quiosque\|kiosque\|kiosk",i/.test(K.q), "a busca no mapa inclui nomes com quiosque/kiosk");
+  ok((await page.evaluate(() => window.M14.ctx.niche().fields.find(f => f.key === "bairro").options.includes("Arpoador"))), "Arpoador é bairro da rota e opção do cadastro");
   ok(errors.length === 0, "sem erros no console: " + errors.join(" || "));
   console.log(`\n${pass} ok, ${fail} falhas`);
   await browser.close(); srv.kill(); process.exit(fail ? 1 : 0);

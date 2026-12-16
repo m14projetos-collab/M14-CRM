@@ -25,11 +25,14 @@ export const LEAD_CATS = [
   { id: "mercado", label: "Mercados", q: '["shop"~"^(convenience|supermarket)$"]', seg: ["Mercado de bairro", "Mercado"] },
   { id: "emporio", label: "Empórios e hortifruti", q: '["shop"~"^(deli|greengrocer|health_food|beverages|wine)$"]', seg: ["Hortifruti / empório", "Adega", "Empório"] },
   { id: "academia", label: "Academias", q: '["leisure"="fitness_centre"]', seg: ["Academia / estúdio", "Academia"] },
-  { id: "hotel", label: "Hotéis e pousadas", q: '["tourism"~"^(hotel|guest_house|hostel)$"]', seg: ["Hotel / pousada", "Hotel"] }
+  { id: "hotel", label: "Hotéis e pousadas", q: '["tourism"~"^(hotel|guest_house|hostel)$"]', seg: ["Hotel / pousada", "Hotel"] },
+  // Quiosques de praia: no OpenStreetMap quase sempre aparecem como bar/lanchonete com "Quiosque" no nome; o nome decide a categoria.
+  { id: "quiosque", label: "Quiosques de praia", q: '["name"~"quiosque|kiosque|kiosk",i]', seg: ["Quiosque de praia", "Bar"] },
+  { id: "esporte", label: "Clubes e arenas (beach tennis, surf, esportes)", q: '["leisure"="sports_centre"]', seg: ["Academia / estúdio", "Outro"] }
 ];
-const DEFAULT_CATS = ["bar", "restaurante", "cafe", "lanchonete", "padaria"];
+const DEFAULT_CATS = ["bar", "restaurante", "cafe", "lanchonete", "padaria", "quiosque"];
 // Sugestões de área para digitar rápido (bairros oficiais do Rio). Qualquer outro nome também funciona.
-const AREA_HINTS = ["Ipanema", "Leblon", "Copacabana", "Leme", "Lagoa", "Jardim Botânico", "Gávea", "Humaitá", "Botafogo", "Urca", "Flamengo", "Laranjeiras", "Catete", "Glória", "São Conrado",
+const AREA_HINTS = ["Ipanema", "Arpoador", "Leblon", "Copacabana", "Leme", "Lagoa", "Jardim Botânico", "Gávea", "Humaitá", "Botafogo", "Urca", "Flamengo", "Laranjeiras", "Catete", "Glória", "São Conrado",
   "Barra da Tijuca", "Recreio dos Bandeirantes", "Jacarepaguá", "Campo Grande", "Bangu", "Santa Cruz", "Tijuca", "Vila Isabel", "Centro", "Méier", "Madureira", "Ilha do Governador"];
 const NOMINATIM = "https://nominatim.openstreetmap.org/search";
 const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
@@ -101,6 +104,7 @@ async function overpass(query) {
 }
 function catOf(tags) {
   const a = tags.amenity, s = tags.shop;
+  if (/quiosque|kiosque|kiosk/i.test(tags.name || "")) return "quiosque";
   if (/^(bar|pub|biergarten)$/.test(a)) return "bar";
   if (a === "restaurant") return "restaurante";
   if (a === "cafe") return "cafe";
@@ -110,6 +114,7 @@ function catOf(tags) {
   if (/^(deli|greengrocer|health_food|beverages|wine)$/.test(s)) return "emporio";
   if (tags.leisure === "fitness_centre") return "academia";
   if (/^(hotel|guest_house|hostel)$/.test(tags.tourism)) return "hotel";
+  if (tags.leisure === "sports_centre") return "esporte";
   return "";
 }
 function segFor(cat, n) {

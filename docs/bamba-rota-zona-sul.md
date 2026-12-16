@@ -78,7 +78,7 @@ Ele não traz preço ao ponto, pedido mínimo, prazo, entrega, comissão nem ter
 
 | Área no CRM | Bairros |
 |---|---|
-| Ipanema, Leblon e Lagoa | Ipanema, Leblon, Lagoa |
+| Arpoador, Ipanema, Leblon e Lagoa | Arpoador, Ipanema, Leblon, Lagoa |
 | Gávea, Jardim Botânico e Humaitá | Gávea, Jardim Botânico, Humaitá |
 | Botafogo e Urca | Botafogo, Urca |
 | Flamengo, Laranjeiras, Catete e Glória | Flamengo, Laranjeiras, Cosme Velho, Catete, Glória |

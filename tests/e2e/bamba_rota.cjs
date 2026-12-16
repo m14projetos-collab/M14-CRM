@@ -50,7 +50,7 @@ const daysAgo = d => { const x = new Date(); x.setDate(x.getDate() - d); return 
   ok((await page.textContent(".metrics")).includes("/40"), "meta padrão de visitas na semana (40)");
   ok((await page.textContent(".route-plan")).includes("Recompra atrasada") && (await page.textContent(".route-plan")).includes("Restaurante Exemplo Gávea"), "recompra atrasada listada (último pedido há 30 dias)");
   await page.click('[data-area="ipa-leb"]'); await page.waitForTimeout(100);
-  ok(await page.locator('#view .route-split > .panel:first-child [data-add]').count() === 2, "área Ipanema, Leblon e Lagoa filtra 2 pontos");
+  ok(await page.locator('#view .route-split > .panel:first-child [data-add]').count() === 2, "área Arpoador, Ipanema, Leblon e Lagoa filtra 2 pontos");
   await page.selectOption("#rtBairro", "Leblon"); await page.waitForTimeout(100);
   ok(await page.locator('#view .route-split > .panel:first-child [data-add]').count() === 1, "filtro por bairro dentro da área");
   await page.selectOption("#rtBairro", ""); await page.waitForTimeout(100);
