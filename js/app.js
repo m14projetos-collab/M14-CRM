@@ -507,7 +507,8 @@ function openAccount(id, prefill) {
     </div>
     ${n.pf ? "" : `${sec("Empresa")}${n.id === "bamba" ? '<p class="hint">Antes do primeiro pedido, confira CNPJ, razão social, CNAE, e-mail, telefone e endereço de entrega com CEP. Registre o site comercial quando disponível.</p>' : ""}<div class="grid g3">
       <div class="field"><label class="f" for="a_cnpj">CNPJ</label><div class="row" style="flex-wrap:nowrap;gap:6px"><input class="input" id="a_cnpj" data-k="cnpj" value="${esc(a.cnpj ? fmtCnpj(a.cnpj) : "")}" autocapitalize="characters"><button class="btn" id="btnLookup" type="button" title="Consultar na Receita (BrasilAPI)">${ic("search")}Consultar</button></div><div class="hint" id="lookupMsg"></div></div>
-      ${inp("legal_name", "Razão social")}${inp("cnae", "CNAE")}</div>`}
+      ${inp("legal_name", "Razão social")}${inp("cnae", "CNAE")}</div>
+      ${n.id === "bamba" ? `<div class="field"><label class="f" for="a_ie">Inscrição estadual</label><input class="input" id="a_ie" data-custom="inscricao_estadual" maxlength="24" value="${esc(a.custom?.inscricao_estadual || "")}" placeholder="Número ou ISENTO, se confirmado"></div>` : ""}`}
     <div class="grid g3" style="margin-top:12px">
       <div class="field"><label class="f" for="a_segment">Segmento</label><input class="input" id="a_segment" data-k="segment" list="dlSeg" value="${esc(a.segment || "")}"><datalist id="dlSeg">${n.segments.map(s => `<option value="${esc(s)}">`).join("")}</datalist></div>
       ${inp("city", "Cidade")}${inp("uf", "UF", "text", 'maxlength="2" style="text-transform:uppercase"')}</div>

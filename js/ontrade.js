@@ -1,5 +1,5 @@
 // Pedido Bamba On Trade. Quantidades comerciais em packs e itens persistidos em latas.
-import { accountById, fmtCnpj, isValidCnpj, nicheAccounts, putItem, addActivity, nowIso, uid } from "./store.js";
+import { accountById, fmtCnpj, isValidCnpj, items, nicheAccounts, putItem, addActivity, nowIso, uid } from "./store.js";
 import { $, $$, esc, openModal, toast } from "./ui.js";
 import { brl } from "./ops-ui.js";
 import { defaultPay, payFieldsHtml, bindPayFields, payLabel, readPay } from "./condicoes.js";
@@ -22,7 +22,7 @@ function cadastro(a) {
   };
 }
 
-export function mensagemOnTrade({ cliente, tipo, observacao, entrega, pagamento }, itens) {
+export function mensagemOnTrade({ cliente, tipoCliente, inscricaoEstadual, tipo, observacao, entrega, pagamento }, itens) {
   const linhas = (lista, bonificacao) => lista.map(i => {
     const packs = i.qty / PACK;
     const item = `- ${packs} ${packs === 1 ? "pack" : "packs"} de ${i.description} (${i.qty} latas)`;
@@ -32,18 +32,19 @@ export function mensagemOnTrade({ cliente, tipo, observacao, entrega, pagamento 
   const venda = itens.filter(i => i.unit_price > 0);
   const bonus = itens.filter(i => i.unit_price === 0);
   return [
-    cliente.nome,
-    ...(cliente.razao ? [`Razão social: ${cliente.razao}`] : []),
+    tipoCliente === "novo" ? "NOVO CLIENTE — NOVO PEDIDO" : "NOVO PEDIDO — CLIENTE RECORRENTE",
+    `Cliente: ${cliente.nome}`,
     `CNPJ: ${cliente.cnpj || "A confirmar"}`,
+    ...(tipoCliente === "novo" ? [`Inscrição estadual: ${inscricaoEstadual || "A confirmar"}`] : []),
     `E-mail: ${cliente.email || "A confirmar"}`,
     `Telefone: ${cliente.telefone || "A confirmar"}`,
     `Endereço: ${cliente.endereco || "A confirmar"}`,
-    `Observação: ${observacao}`,
+    `Observação de entrega: ${observacao}`,
     `Horário de entrega: ${entrega}`,
     "",
-    TYPES[tipo],
+    `Pedido: ${TYPES[tipo]}`,
     ...linhas(venda, false),
-    ...(bonus.length ? ["", "Bonificação", ...linhas(bonus, true)] : []),
+    ...(bonus.length ? ["", `Bonificação: ${bonus.reduce((s, i) => s + i.qty, 0) / PACK} pack(s)`, ...linhas(bonus, true)] : []),
     "",
     `Total: ${brl(venda.reduce((s, i) => s + i.qty * i.unit_price, 0))}`,
     `Pagamento: ${tipo === "bonificacao" ? "Não se aplica" : payLabel(pagamento.forma, pagamento.dias)}`
@@ -62,10 +63,15 @@ export function onTradeModal({ order, accountId, niche, products, onSaved, readO
     <div class="field"><label class="f" for="otCliente">Cliente</label><select class="input" id="otCliente" ${chosen ? "disabled" : ""}><option value="">Escolha</option>${accounts.map(a => `<option value="${esc(a.id)}" ${a.id === chosen ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select></div>
     <div id="otDados" class="small"></div>
     <div class="grid g2">
+      <div class="field"><label class="f" for="otTipoCliente">Cadastro do cliente</label><select class="input" id="otTipoCliente">
+        <option value="novo">Novo cliente</option><option value="recorrente">Cliente recorrente</option></select></div>
+      <div class="field" id="otIEWrap"><label class="f" for="otIE">Inscrição estadual (cliente novo)</label><input class="input" id="otIE" maxlength="24" placeholder="Número ou ISENTO, se confirmado"></div>
+    </div>
+    <div class="grid g2">
       <div class="field"><label class="f" for="otTipo">Tipo de pedido</label><select class="input" id="otTipo">${Object.entries(TYPES).map(([v, label]) => `<option value="${v}" ${old?.tipo === v ? "selected" : ""}>${label}</option>`).join("")}</select></div>
       <div class="field"><label class="f" for="otEntrega">Horário de entrega</label><input class="input" id="otEntrega" maxlength="120" value="${esc(old?.entrega || "")}" placeholder="Ex. 9h às 12h" required></div>
     </div>
-    <div class="field"><label class="f" for="otObs">Observação (obrigatória)</label><textarea class="input" id="otObs" maxlength="1000" rows="2" required>${esc(order?.notes || "")}</textarea></div>
+    <div class="field"><label class="f" for="otObs">Observação de entrega (obrigatória)</label><textarea class="input" id="otObs" maxlength="1000" rows="2" required>${esc(order?.notes || "")}</textarea></div>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th data-venda>Packs do pedido</th><th data-venda>R$/lata</th><th data-bonus>Packs de bonificação</th></tr></thead><tbody>
     ${catalog.map((p, i) => {
       const prev = (order?.items || []).filter(x => x.description === p.name);
@@ -83,11 +89,23 @@ export function onTradeModal({ order, accountId, niche, products, onSaved, readO
       <button class="btn" id="otCopiar">Copiar mensagem</button>${readOnly ? "" : '<button class="btn pri" id="otSalvar">Salvar pedido</button>'}` });
   const get = id => $("#" + id, modal);
   bindPayFields(modal, "otPay", niche, () => refresh());
+  const preencherCadastro = () => {
+    const a = accountById(get("otCliente").value);
+    const temCompra = a && (a.custom?.ultimo_pedido || Number(a.custom?.latas_faturadas) > 0 ||
+      items("orders").some(o => o.id !== order?.id && o.account_id === a.id && o.status !== "cancelado" && Number(o.total) > 0));
+    get("otTipoCliente").value = old?.tipoCliente || (temCompra ? "recorrente" : "novo");
+    get("otIE").value = old?.inscricaoEstadual || a?.custom?.inscricao_estadual || "";
+  };
+  get("otCliente").addEventListener("change", preencherCadastro);
+  preencherCadastro();
   const read = () => {
     const tipo = get("otTipo").value;
     const a = accountById(get("otCliente").value);
     const cliente = old?.cliente || (a && cadastro(a));
-    const dados = { cliente, tipo, observacao: get("otObs").value.trim(),
+    const tipoCliente = get("otTipoCliente").value;
+    const dados = { cliente, tipo, tipoCliente,
+      inscricaoEstadual: tipoCliente === "novo" ? get("otIE").value.trim().toUpperCase() : "",
+      observacao: get("otObs").value.trim(),
       entrega: get("otEntrega").value.trim(), pagamento: readPay(modal, "otPay") };
     const itens = catalog.flatMap((p, i) => {
       const venda = get("otVenda" + i), preco = get("otPreco" + i), bonus = get("otBonus" + i);
@@ -106,6 +124,7 @@ export function onTradeModal({ order, accountId, niche, products, onSaved, readO
     $$("[data-venda]", modal).forEach(el => { el.hidden = dados.tipo === "bonificacao"; });
     $$("[data-bonus]", modal).forEach(el => { el.hidden = dados.tipo === "venda"; });
     get("otPagamento").hidden = dados.tipo === "bonificacao";
+    get("otIEWrap").hidden = dados.tipoCliente !== "novo";
     const c = dados.cliente;
     const faltando = c && [["CNPJ", isValidCnpj(c.cnpj)], ["e-mail", !!c.email],
       ["telefone", !!c.telefone], ["endereço", !!c.endereco && !!accountById(get("otCliente").value)?.address]]
@@ -122,6 +141,9 @@ export function onTradeModal({ order, accountId, niche, products, onSaved, readO
   const validar = () => {
     const r = read(), venda = r.dados.tipo !== "bonificacao", bonus = r.dados.tipo !== "venda";
     if (!r.a) { toast("Escolha o cliente."); return null; }
+    if (r.dados.tipoCliente === "novo" && !r.dados.inscricaoEstadual) {
+      toast("Informe a inscrição estadual do novo cliente ou ISENTO, se confirmado."); return null;
+    }
     if (!r.dados.observacao || !r.dados.entrega) { toast("Preencha a observação e o horário de entrega."); return null; }
     const campos = $$("[data-venda] input, [data-bonus] input", modal).filter(x => !x.parentElement.hidden);
     if (campos.some(x => !x.validity.valid) ||
@@ -147,7 +169,8 @@ export function onTradeModal({ order, accountId, niche, products, onSaved, readO
     const salvo = putItem("orders", {
       ...(order ? { id: order.id } : { status: "aberto" }),
       account_id: r.a.id, items: itens, total: r.total, notes: r.dados.observacao,
-      on_trade: { cliente: r.dados.cliente, tipo: r.dados.tipo, entrega: r.dados.entrega, pagamento: r.dados.pagamento }
+      on_trade: { cliente: r.dados.cliente, tipo: r.dados.tipo, tipoCliente: r.dados.tipoCliente,
+        inscricaoEstadual: r.dados.inscricaoEstadual, entrega: r.dados.entrega, pagamento: r.dados.pagamento }
     });
     if (!order) addActivity({ account_id: r.a.id, niche: "bamba", kind: "note",
       title: "Pedido On Trade criado", notes: brl(salvo.total), done_at: nowIso() });
