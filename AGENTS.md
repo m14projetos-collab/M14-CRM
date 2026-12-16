@@ -267,6 +267,7 @@ Banco real (projeto `yjomvwnxqinbmoqyeyre`): migrações 01 a 11 aplicadas; empr
 - Cores da marca: azul #001F5F, verde #49AE53, rosa #FFAABF; logo em `icons/bamba-logo.png`; latas em `icons/bamba/`.
 
 ### Pendências abertas
+- Pedido On Trade da Bamba: usa a ficha e o catálogo para montar venda e bonificação por pack, com horário, observação e pagamento. Copia o texto para envio manual no WhatsApp. Antes de publicar, aplicar a migração 12 (campo `m14_orders.on_trade`) no Supabase autorizado.
 - Sincronização: a leitura tenta renovar a sessão uma vez quando recebe HTTP 401. Um erro de leitura aparece no CRM e os botões de atualização só confirmam o download quando a leitura funciona. O teste `kv_sync.cjs` cobre a recuperação e a recusa HTTP 403 com APIs simuladas.
 - Michel: abrir Carteira > Clientes sem compra e importar as listas; lançar a entrada inicial do estoque; informar o custo por lata; testar login e sincronização reais em outro aparelho.
 - A confirmar com a Bamba: exclusividade, comissão, frete, prazo do desafio, se o ambulante precisa de CNPJ/MEI, nome do cliente do evento de setembro no Arpoador.

@@ -10,7 +10,7 @@ import { renderCampanhas } from "./campaigns.js";
 import { renderCobrancas, paneCharges, reguaQueue, billingSummary } from "./billing.js";
 import { renderAtendimentos, paneAppointments, drainBookingInbox, nicheAppointments, APPT_STATUS } from "./agenda.js";
 import { renderAlunos, paneStudents } from "./students.js";
-import { renderProdutos, paneOrders } from "./products.js";
+import { renderProdutos, paneOrders, orderModal } from "./products.js";
 import { renderFinanceiro } from "./finance.js";
 import { renderEquipe } from "./team.js";
 import { renderPresenca } from "./attendance.js";
@@ -32,7 +32,7 @@ import { startAutomations, openBell, updateBell, autoPanelHtml, bindAutoPanel } 
 import { renderAgentes, startAgents, updateAgentBadge } from "./agentes.js";
 import { renderAgendaCal } from "./agenda_cal.js";
 import { kv } from "./kvsync.js";
-import { viewAllowed, viewArea, level, cargoLabel } from "./permissoes.js";
+import { viewAllowed, viewArea, level, cargoLabel, canEdit } from "./permissoes.js";
 import { emailHref, emailProvider, setEmailProvider, EMAIL_PROVIDERS, mapsHref, wazeHref, siteHref } from "./contato.js";
 import { cnpjBatchModal, cnpjStatusOf } from "./cnpj_lote.js";
 import { semCompraModal, pendingSeeds } from "./clientes_sem_compra.js";
@@ -498,15 +498,17 @@ function openAccount(id, prefill) {
   const sec = t => `<div class="form-sec">${t}</div>`;
   const dados = `<div>
     ${existing ? `<div class="actions-bar">${a.phone ? `<button class="btn wa" data-act="wa">${ic("chat")}WhatsApp</button><button class="btn" data-act="call">${ic("phone")}Ligar</button>` : ""}${a.email ? `<button class="btn" data-act="mail">${ic("mail")}E-mail</button>` : ""}
+      ${n.id === "bamba" && canEdit("operacao") ? `<button class="btn pri" data-act="pedido">${ic("plus")}Novo pedido</button>` : ""}
       <button class="btn" data-act="ics">${ic("calendar")}Agendar</button><button class="btn" data-act="maps">${ic("pin")}Maps</button><button class="btn" data-act="waze">${ic("route")}Waze</button>
       ${siteHref(a.website) ? `<a class="btn" href="${esc(siteHref(a.website))}" target="_blank" rel="noopener noreferrer">${ic("globe")}Site</a>` : ""}</div>` : ""}
     <div class="grid g2">
       ${inp("name", "Nome", "text", "required")}
       <div class="field"><label class="f" for="a_stage">Fase do funil</label><select class="input" id="a_stage" data-k="stage" data-type="int">${stageOpts}</select></div>
     </div>
-    ${n.pf ? "" : `${sec("Empresa")}<div class="grid g3">
+    ${n.pf ? "" : `${sec("Empresa")}${n.id === "bamba" ? '<p class="hint">Antes do primeiro pedido, confira CNPJ, razão social, CNAE, e-mail, telefone e endereço de entrega com CEP. Registre o site comercial quando disponível.</p>' : ""}<div class="grid g3">
       <div class="field"><label class="f" for="a_cnpj">CNPJ</label><div class="row" style="flex-wrap:nowrap;gap:6px"><input class="input" id="a_cnpj" data-k="cnpj" value="${esc(a.cnpj ? fmtCnpj(a.cnpj) : "")}" autocapitalize="characters"><button class="btn" id="btnLookup" type="button" title="Consultar na Receita (BrasilAPI)">${ic("search")}Consultar</button></div><div class="hint" id="lookupMsg"></div></div>
-      ${inp("legal_name", "Razão social")}${inp("cnae", "CNAE")}</div>`}
+      ${inp("legal_name", "Razão social")}${inp("cnae", "CNAE")}</div>
+      ${n.id === "bamba" ? `<div class="field"><label class="f" for="a_ie">Inscrição estadual</label><input class="input" id="a_ie" data-custom="inscricao_estadual" maxlength="24" value="${esc(a.custom?.inscricao_estadual || "")}" placeholder="Número ou ISENTO, se confirmado"></div>` : ""}`}
     <div class="grid g3" style="margin-top:12px">
       <div class="field"><label class="f" for="a_segment">Segmento</label><input class="input" id="a_segment" data-k="segment" list="dlSeg" value="${esc(a.segment || "")}"><datalist id="dlSeg">${n.segments.map(s => `<option value="${esc(s)}">`).join("")}</datalist></div>
       ${inp("city", "Cidade")}${inp("uf", "UF", "text", 'maxlength="2" style="text-transform:uppercase"')}</div>
@@ -600,6 +602,7 @@ function openAccount(id, prefill) {
   if (!existing) return;
   bindPartners(m, a, render);
   const actBtn = (k, fn) => { const b = m.querySelector(`[data-act="${k}"]`); if (b) b.onclick = fn; };
+  actBtn("pedido", () => orderModal(null, { account_id: a.id }, ctx));
   actBtn("wa", () => contact(a, "whatsapp", renderTemplate(n.waTemplates[a.stage <= 1 ? 0 : 1].text, a)));
   actBtn("call", () => contact(a, "call"));
   actBtn("mail", () => { const t = n.emailTemplates[0]; contact(a, "email", renderTemplate(t.body, a), renderTemplate(t.subject, a)); });

@@ -253,6 +253,46 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   const kv = await page.evaluate(async () => { const m = await import("/js/kvsync.js"); return ["m14_desafio_ambulante", "m14_eventos_bamba", "m14_vendas_bamba", "m14_import_clientes_sem_compra"].map(m.isSyncKey); });
   ok(kv.every(Boolean), "as novas chaves entram na sincronização com o banco");
 
+  // 10. Pedido On Trade na ficha de um cliente novo, com venda e bonificação.
+  await page.evaluate(async () => {
+    const { upsertAccount } = await import("/js/store.js");
+    const a = upsertAccount({ niche: "bamba", name: "Novo ponto de teste", cnpj: "00000000000191",
+      email: "pedido@example.test", phone: "2130000000", address: "Rua Teste, 10 · CEP 22222-000" });
+    window.M14.ctx.openAccount(a.id);
+  });
+  await page.click('[data-act="pedido"]');
+  await page.selectOption("#otTipo", "misto");
+  await page.fill("#otEntrega", "9h às 12h");
+  await page.fill("#otVenda1", "2");
+  await page.fill("#otBonus0", "1");
+  ok(await page.locator("#otTipoCliente").inputValue() === "novo", "cliente sem histórico começa como novo");
+  await page.fill("#otObs", "Receber pela portaria.");
+  await page.click("#otSalvar");
+  ok(await page.locator("#otSalvar").count() === 1, "cliente novo exige inscrição estadual antes de salvar");
+  await page.fill("#otIE", "ISENTO");
+  await page.fill("#otObs", "");
+  await page.click("#otSalvar");
+  ok(await page.locator("#otSalvar").count() === 1, "observação obrigatória impede salvar");
+  await page.fill("#otObs", "Receber pela portaria.");
+  await page.selectOption("#otPayForma", "pix");
+  const pedidoMsg = await page.locator("#otMsg").inputValue();
+  ok(/^NOVO CLIENTE — NOVO PEDIDO\nCliente: Novo ponto de teste\nCNPJ: .*\nInscrição estadual: ISENTO\nE-mail: pedido@example.test\nTelefone: .*\nEndereço: .*\nObservação de entrega: Receber pela portaria\.\nHorário de entrega: 9h às 12h\n\nPedido:/.test(pedidoMsg), "mensagem do novo cliente segue a sequência solicitada");
+  await page.selectOption("#otTipoCliente", "recorrente");
+  const recorrente = await page.locator("#otMsg").inputValue();
+  ok(/^NOVO PEDIDO — CLIENTE RECORRENTE/.test(recorrente) && !/Inscrição estadual:/.test(recorrente), "pedido recorrente omite inscrição estadual");
+  await page.selectOption("#otTipoCliente", "novo");
+  ok(/2 packs de Bamba Cola.*64,08/.test(pedidoMsg) && /1 pack de Bamba Guaraná.*bonificação/.test(pedidoMsg) &&
+    /Pagamento: Pix/.test(pedidoMsg), "mensagem discrimina venda, bonificação e forma combinada");
+  await page.selectOption("#otTipo", "bonificacao");
+  const bonusMsg = await page.locator("#otMsg").inputValue();
+  ok(/Só bonificação/.test(bonusMsg) && /Total: R\$\s*0,00/.test(bonusMsg) && !/Bamba Cola/.test(bonusMsg), "só bonificação não cobra os itens de venda");
+  await page.selectOption("#otTipo", "venda");
+  ok(!/Bamba Guaraná/.test(await page.locator("#otMsg").inputValue()), "pedido sem bonificação omite os packs de brinde");
+  await page.selectOption("#otTipo", "misto");
+  await page.click("#otSalvar");
+  const pedido = await page.evaluate(() => window.M14.state.orders.at(-1));
+  ok(pedido.on_trade.tipo === "misto" && pedido.total === 64.08 && pedido.items.some(i => i.qty === 6 && i.unit_price === 0), "pedido guardado com valor da venda e bonificação sem cobrança");
+
   ok(errors.length === 0, "sem erros no console" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));
   console.log(`\n${pass} ok, ${fail} falhas`);
   await browser.close(); srv.kill();
