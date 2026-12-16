@@ -135,8 +135,8 @@ const daysAgo = d => { const x = new Date(); x.setDate(x.getDate() - d); return 
   await go("playbook");
   const pb = await page.textContent("#view");
   ok(pb.includes("A geladeira é da outra marca.") && pb.includes("Ninguém conhece essa marca."), "playbook com objeções de rota");
-  ok(pb.includes("não foram confirmados pela Bamba"), "playbook avisa que condições comerciais estão pendentes");
-  ok(!/R\$\s?\d/.test(pb), "playbook não traz preço inventado");
+  ok(pb.includes("NÃO constam do PDF"), "playbook avisa o que o PDF de condições não traz (exclusividade, comissão, frete)");
+  ok(!/R\$\s?\d/.test(pb.replace(/R\$\s?5,34/g, "")), "playbook só traz o preço R$ 5,34 informado");
   await page.screenshot({ path: SHOTS + "04_playbook.png", fullPage: true });
   await go("relatorios");
   ok((await page.textContent("#view")).includes("Por bairro"), "relatórios por bairro");

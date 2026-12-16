@@ -143,7 +143,7 @@ export const NICHES = [
   {
     // Piloto Bamba (dez/2026): rota de captação de pontos de venda na Zona Sul do Rio.
     // Fatos do produto com fonte: deck oficial "Deck_BAMBA_COM V01" (ago/2026), site bambadobrasil.com e imprensa — ver docs/bamba-rota-zona-sul.md.
-    // Condições comerciais (preço ao ponto, pedido mínimo, prazo, entrega, comissão) NÃO estão aqui: vêm da Bamba.
+    // Condições on trade RJ (bares, padarias, restaurantes, cafeterias): PDF "BAMBA Condição Comercial RJ ON TRADE" recebido do Michel em 16/12/2026 (ver n.terms). Exclusividade, comissão e frete NÃO constam do PDF.
     id: "bamba",
     mark: "Bm",
     logo: "icons/bamba-logo.png",      // logo oficial, extraído do deck da Bamba (p. 1)
@@ -153,7 +153,7 @@ export const NICHES = [
     offer: "o Bamba, refri de fibra prebiótico sem açúcar adicionado (Guaraná, Cola e Açaí, lata de 269 ml)",
     entity: { singular: "Ponto de venda", plural: "Pontos de venda" },
     personas: ["Dono(a) / Sócio(a)", "Gerente", "Comprador(a)", "Chef / Barista", "Responsável pelo caixa"],
-    segments: ["Café / cafeteria", "Padaria", "Restaurante", "Restaurante natural / saudável", "Bar", "Lanchonete / casa de sucos", "Hortifruti / empório", "Mercado de bairro", "Academia / estúdio", "Hotel / pousada", "Quiosque de praia", "Coworking / escritório", "Outro"],
+    segments: ["Café / cafeteria", "Padaria", "Restaurante", "Restaurante natural / saudável", "Bar", "Lanchonete / casa de sucos", "Hortifruti / empório", "Mercado de bairro", "Academia / estúdio", "Hotel / pousada", "Quiosque de praia", "Ambulante (praia / rua)", "Coworking / escritório", "Outro"],
     stages: [
       { name: "Mapeado", prob: 10, color: "#3B6FD8" },
       { name: "Visita feita", prob: 25, color: "#0E8FA8" },
@@ -165,14 +165,19 @@ export const NICHES = [
     // Sabores e lata: deck oficial e site da Bamba. Preço ao ponto R$ 5,34 por lata: informado pelo Michel em 15/12/2026 (a tabela escrita da Bamba ainda não chegou).
     // O custo (quanto o Michel paga à Bamba) NÃO está informado: fica em branco até ele digitar.
     productCatalog: [
-      { name: "Bamba Guaraná lata 269 ml", sku: "BAMBA-GUA-269", image: "icons/bamba/guarana.jpg", price: 5.34, description: "Refri de fibra prebiótico. Preço ao ponto R$ 5,34 por lata (informado pelo representante)." },
-      { name: "Bamba Cola lata 269 ml", sku: "BAMBA-COL-269", image: "icons/bamba/cola.jpg", price: 5.34, description: "Refri de fibra prebiótico. Preço ao ponto R$ 5,34 por lata (informado pelo representante)." },
-      { name: "Bamba Açaí lata 269 ml", sku: "BAMBA-ACA-269", image: "icons/bamba/acai.jpg", price: 5.34, description: "Refri de fibra prebiótico. Preço ao ponto R$ 5,34 por lata (informado pelo representante)." }
+      { name: "Bamba Guaraná lata 269 ml", sku: "BAMBA-GUA-269", image: "icons/bamba/guarana.jpg", price: 5.34, tagline: "O democrático", description: "Um guaraná moderno: menos doce, menos pesado, muito mais equilibrado. Valor NF ao ponto R$ 5,34 por lata (tabela on trade RJ da Bamba)." },
+      { name: "Bamba Cola lata 269 ml", sku: "BAMBA-COL-269", image: "icons/bamba/cola.jpg", price: 5.34, tagline: "A resposta brasileira", description: "O clássico reinventado com capim-limão e gengibre. Sem cafeína. Valor NF ao ponto R$ 5,34 por lata (tabela on trade RJ da Bamba)." },
+      { name: "Bamba Açaí lata 269 ml", sku: "BAMBA-ACA-269", image: "icons/bamba/acai.jpg", price: 5.34, tagline: "O autoral", description: "Pioneiro no açaí com gás: o sabor mais inesperado e mais brasileiro da linha. Valor NF ao ponto R$ 5,34 por lata (tabela on trade RJ da Bamba)." }
     ],
+    // Condições da tabela on trade RJ da Bamba (PDF recebido em 16/12/2026; clientes: bares, padarias, restaurantes, cafeterias). Só o que consta no PDF.
+    terms: { source: "PDF \"BAMBA Condição Comercial RJ ON TRADE\" (Bamba), recebido em 16/12/2026", audience: "bares, padarias, restaurantes e cafeterias", unitNF: 5.34, minCans: 36, minPacks: 6, delivery: "D+2 para a capital", payment: "Boleto 7 dias" },
+    // Desafio Bamba Ambulante (comunicado da Bamba, recebido do Michel em 16/12/2026). O prazo do desafio não foi informado: é campo editável na tela.
+    challenge: { id: "ambulante", name: "Desafio Bamba Ambulante", pricePerCan: 5, bonusBuyPacks: 3, bonusFreePacks: 1, kit: ["ombrelone", "isopor personalizado", "banner", "cardápio"], rewardPer: 5, rewardValue: 300, source: "comunicado da Bamba (Desafio Bamba Ambulante), recebido em 16/12/2026" },
+    eventPolicy: { source: "Cartilha BAMBA 2.0 / Eventos (guia de consulta interna da Bamba), recebida em 16/12/2026" },
     // Pack de 6 latas: é o pack vendido ao consumidor no site da Bamba (R$ 54,90). O fardo/pack vendido ao ponto pode ser outro: ajustável na calculadora.
     pack: { size: 6, label: "pack", source: "site oficial da Bamba, conferido em 16/12/2026 (pack do consumidor: 6 latas de 269 ml)", consumerPrice: 54.9 },
     // Ficha do produto copiada do site oficial (bambadobrasil.com), conferida em 16/12/2026. Só o que está publicado lá; o site não traz ingredientes, validade nem condições de revenda.
-    facts: { portion: "lata de 269 ml", rows: [["Valor energético", "24 kcal"], ["Fibras", "3 g (12% VD)"], ["Vitamina C", "30 mg (30% VD)"], ["Açúcares naturais", "6 g"], ["Açúcares adicionados", "0 g"], ["Sódio", "0 mg"]], claims: ["Refri de fibra prebiótico", "Baixo teor calórico", "Vegano", "Zero sódio", "Sem açúcar adicionado"], source: "bambadobrasil.com (site oficial da Bamba)" },
+    facts: { portion: "lata de 269 ml", rows: [["Valor energético", "24 kcal"], ["Fibras", "3 g (12% VD)"], ["Vitamina C", "30 mg (30% VD)"], ["Açúcares naturais", "6 g"], ["Açúcares adicionados", "0 g"], ["Sódio", "0 mg"]], claims: ["Refri de fibra prebiótico", "Baixo teor calórico", "Fonte de fibras", "Rico em vitamina C", "Vegano", "Zero sódio", "Sem açúcar adicionado"], source: "bambadobrasil.com (site oficial) e PDF de condições on trade RJ da Bamba" },
     value: { qtyLabel: "Latas por mês (estimativa)", unitLabel: "Preço por lata ao ponto (R$)", resultLabel: "Compra mensal estimada" },
     competitorLabel: "Refrigerante que vende hoje",
     competitors: ["Coca-Cola / Fanta / Sprite", "Guaraná Antarctica / Pepsi", "Linha zero açúcar das grandes marcas", "Kombucha / refrigerante natural", "Água com gás / tônica", "Só sucos naturais", "Não vende refrigerante", "Outro"],
@@ -271,7 +276,7 @@ export const NICHES = [
       { day: 10, channel: "Visita", title: "Revisita para fechar o 1º pedido" }
     ],
     notes: [
-      "Preço ao ponto, pedido mínimo, prazo de pagamento, entrega, exclusividade de território e comissão ainda não foram confirmados pela Bamba. Não prometa nada disso antes de receber por escrito.",
+      "Condições on trade RJ da Bamba (PDF de 16/12/2026): valor NF R$ 5,34 por lata, pedido mínimo de 36 latas (6 packs de 6), entrega D+2 para a capital, boleto em 7 dias. Exclusividade de território, comissão e frete NÃO constam do PDF: não prometa antes de receber por escrito.",
       "Guaraná e Cola são os sabores de volume; Açaí é o sabor que posiciona a marca (deck oficial, p. 19). Comece o mix pelos de volume.",
       "Fale só o que está no rótulo e no material oficial (24 kcal, 6 g de açúcar da fruta, 0 g de açúcar adicionado, 3 g de fibra prebiótica, 0 mg de sódio, vitamina C, vegano). Não diga que emagrece nem que trata qualquer coisa.",
       "Geladeira cedida por outra marca pode ter regra de exclusividade: pergunte antes de colocar o produto nela.",

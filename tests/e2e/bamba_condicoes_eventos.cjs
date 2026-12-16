@@ -1,0 +1,169 @@
+// Teste de navegador: condições on trade (PDF novo, o antigo continua), clientes sem compra (importar, sem duplicar, completar dados),
+// Desafio Bamba Ambulante e Eventos (cartilha). Dados fictícios; nenhum cliente real no repositório (ele é público).
+// Rode: NODE_PATH=$(npm root -g) node tests/e2e/bamba_condicoes_eventos.cjs
+const { chromium } = require("playwright");
+const { spawn } = require("child_process");
+const PORT = 8820, BASE = `http://127.0.0.1:${PORT}/`;
+let pass = 0, fail = 0; const errors = [];
+const ok = (c, m) => { if (c) { pass++; console.log("ok  ", m); } else { fail++; console.log("FAIL", m); } };
+const clean = s => String(s || "").replace(/\s+/g, " ").trim();
+
+(async () => {
+  const srv = spawn("python3", ["-m", "http.server", String(PORT), "--bind", "127.0.0.1", "--directory", require("path").resolve(__dirname, "../..")], { stdio: "ignore" });
+  await new Promise(r => setTimeout(r, 800));
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com|ibge\.gov\.br/, r => r.abort());
+  await ctx.addInitScript(() => { window.open = () => ({ opener: 1 }); window.__prints = 0; window.print = () => { window.__prints++; }; try { sessionStorage.setItem("m14_gate_skip", "1"); localStorage.setItem("m14_agent_cfg", JSON.stringify({ auto: false })); } catch (e) {} });
+  const page = await ctx.newPage();
+  page.on("pageerror", e => errors.push("pageerror: " + e.message));
+  page.on("console", m => { if (m.type() === "error" && !/fonts|Failed to load resource|ibge/.test(m.text())) errors.push("console: " + m.text()); });
+  const go = async v => { await page.evaluate(v => { location.hash = v; }, v); await page.waitForTimeout(250); };
+  const mod = (path, fn, arg) => page.evaluate(async ([p, f, a]) => { const m = await import(p); return await m[f](...(a || [])); }, [path, fn, arg]);
+
+  await page.goto(BASE); await page.waitForTimeout(400);
+  await page.evaluate(() => { const s = window.M14.state; s.activeNiche = "bamba"; s.accounts.push({ id: "ex1", niche: "bamba", name: "Bar Exemplo Existente", stage: 5, city: "Rio de Janeiro", custom: { pedidos: 2, ultimo_pedido: "2026-09-01" }, created_at: "2026-08-01T10:00:00Z", updated_at: "2026-09-01T10:00:00Z" }); window.M14.render(); });
+
+  // 1. nicho: condições on trade só com o que o PDF traz
+  const n = await page.evaluate(() => { const n = window.M14.ctx.niche(); return { terms: n.terms, ch: n.challenge, ev: !!n.eventPolicy, price: n.productCatalog.map(p => p.price), seg: n.segments.includes("Ambulante (praia / rua)") }; });
+  ok(n.terms.minCans === 36 && n.terms.minPacks === 6 && n.terms.delivery === "D+2 para a capital" && n.terms.payment === "Boleto 7 dias" && n.terms.unitNF === 5.34, "condições do PDF: 36 latas, D+2, boleto 7 dias, R$ 5,34");
+  ok(n.price.every(p => p === 5.34), "preço do catálogo continua R$ 5,34 (o PDF confirma)");
+  ok(!("exclusividade" in n.terms) && !("comissao" in n.terms) && !("frete" in n.terms), "nada inventado: exclusividade, comissão e frete não constam");
+  ok(n.ch.pricePerCan === 5 && n.ch.rewardPer === 5 && n.ch.rewardValue === 300 && n.seg && n.ev, "desafio, segmento ambulante e política de eventos presentes");
+
+  // 2. dois PDFs: o antigo continua e o novo existe
+  await go("produtos"); await page.click('[data-pt="catalogo"]'); await page.waitForTimeout(120);
+  await page.click("#prSeed"); await page.waitForTimeout(150);
+  ok(await page.locator("#prPrint").count() === 1 && await page.locator("#prTerms").count() === 1, "os dois botões de PDF existem");
+  await page.evaluate(() => { window.__prints = 0; });
+  await page.click("#prPrint"); await page.waitForTimeout(150);
+  const oldDoc = clean(await page.locator("#printDoc").textContent());
+  ok(oldDoc.includes("Catálogo Bamba") && await page.locator("#printDoc img").count() === 4, "PDF antigo (catálogo com imagens) mantido");
+  await page.evaluate(() => { document.documentElement.classList.remove("printing-doc"); window.__prints = 0; });
+  await page.click("#prTerms"); await page.waitForTimeout(150);
+  const newDoc = clean(await page.locator("#printDoc").textContent());
+  ok(newDoc.includes("36 latas") && newDoc.includes("D+2") && newDoc.includes("Boleto 7 dias") && newDoc.includes("R$ 5,34") && newDoc.includes("O democrático"), "PDF novo traz as condições e os sabores do PDF");
+  ok(!/custo|margem|investidor|54,90/i.test(newDoc), "PDF novo não expõe custo, margem, investidor nem preço ao consumidor");
+  await page.evaluate(() => { document.documentElement.classList.remove("printing-doc"); });
+
+  // 3. proposta: observações com as condições e aviso abaixo do mínimo
+  await go("produtos"); await page.click('[data-pt="revenda"]'); await page.waitForTimeout(150);
+  await page.evaluate(() => { document.querySelector("[data-prop], #ppNew") });
+  const hasAcc = await page.evaluate(async () => { const m = await import("/js/revenda.js"); m.proposalModal("ex1", window.M14.ctx, window.M14.state.products.filter(p => p.niche === "bamba")); return true; });
+  await page.waitForTimeout(200);
+  if (await page.locator("#ppNew").count()) await page.click("#ppNew");
+  await page.waitForTimeout(100);
+  const notes = await page.locator("#ppNotes").inputValue();
+  ok(/36 latas/.test(notes) && /D\+2/.test(notes) && /Boleto 7 dias/.test(notes), "observações da proposta já vêm com as condições do PDF");
+  if (await page.locator("#ppMode_lata").count()) await page.click("#ppMode_lata");
+  const first = await page.evaluate(() => window.M14.state.products.find(p => p.niche === "bamba").id);
+  await page.selectOption("#ppAdd", first); await page.waitForTimeout(100);
+  await page.fill('[data-q="0"]', "12"); await page.dispatchEvent('[data-q="0"]', "change"); await page.waitForTimeout(100);
+  ok(await page.locator("#ppMinWarn").count() === 1, "abaixo de 36 latas: aviso (não bloqueia)");
+  await page.fill('[data-q="0"]', "36"); await page.dispatchEvent('[data-q="0"]', "change"); await page.waitForTimeout(100);
+  ok(await page.locator("#ppMinWarn").count() === 0, "com 36 latas o aviso some");
+  await page.evaluate(() => { document.querySelector("#modalRoot").innerHTML = ""; });
+
+  // 4. clientes sem compra: leitura da lista
+  const LIST = "- CLIENTE ALFA, 27/07, R$ 192,15, 126 dias\n- Bar Exemplo Existente, 05/10, R$ 1.200,50, 56 dias\n- CLIENTE BETA, 31/12, R$ 100,00\nlinha quebrada";
+  const parsed = await mod("/js/clientes_sem_compra.js", "parseList", [LIST, "2026-11-30"]);
+  ok(parsed.rows.length === 3 && parsed.bad.length === 1, "lista lida: 3 linhas boas, 1 não reconhecida");
+  ok(parsed.rows[0].date === "2026-07-27" && parsed.rows[0].value === 192.15 && parsed.rows[1].value === 1200.5, "datas e valores (R$ 1.200,50) corretos");
+  ok(parsed.rows[2].date === "2025-12-31", "data sem ano que cairia no futuro vira ano anterior");
+
+  // 5. importar pela tela: sem duplicar, histórico de pedido, sem inventar contato
+  await go("contas"); await page.waitForTimeout(200);
+  await page.click("#btnSemCompra"); await page.waitForTimeout(200);
+  await page.fill("#scTxt", "- CLIENTE ALFA, 27/07/2026, R$ 192,15, 126 dias\n- Bar Exemplo Existente, 05/10/2026, R$ 300,00, 56 dias\n- CLIENTE GAMA, 14/10/2026, R$ 256,19");
+  await page.click("#scPrev"); await page.waitForTimeout(150);
+  const tbl = clean(await page.locator("#scTbl").textContent());
+  ok(/CLIENTE ALFA.*Novo/.test(tbl) && /Bar Exemplo Existente.*Já existe/.test(tbl), "prévia marca novo e já existe");
+  await page.click("#scDo"); await page.waitForTimeout(300);
+  const acc = await page.evaluate(() => { const s = window.M14.state; return { n: s.accounts.filter(a => a.niche === "bamba").length, alfa: s.accounts.find(a => a.name === "CLIENTE ALFA"), ex: s.accounts.find(a => a.id === "ex1"), acts: s.activities.filter(x => /importado/i.test(x.title)).length, tasks: s.activities.filter(t => t.kind === "task" && /Reativar/.test(t.title)).length }; });
+  ok(acc.n === 3, "2 criados + 1 já existente (total 3, sem duplicar)");
+  ok(acc.alfa.stage === 5 && acc.alfa.custom.ultimo_pedido === "2026-07-27" && acc.alfa.custom.valor_ultimo_pedido === 192.15, "cliente novo: fase de cliente, última compra e valor guardados");
+  ok(!acc.alfa.phone && !acc.alfa.address && !acc.alfa.cnpj && !acc.alfa.contact_name, "nada inventado: telefone, endereço, CNPJ e contato vazios");
+  ok(acc.ex.custom.ultimo_pedido === "2026-10-05", "conta existente só atualiza a última compra (mais recente)");
+  ok(acc.acts === 3 && acc.tasks === 3, "pedido histórico e tarefa de reativação criados");
+  const cls = await page.evaluate(async () => { const m = await import("/js/carteira.js"); const s = window.M14.state; const n = window.M14.ctx.niche(); const a = s.accounts.find(x => x.name === "CLIENTE ALFA"); return Object.keys(m).join(",") + "|" + (m.classify ? m.classify(a, n, m.carteiraCfg(n)).situacao || JSON.stringify(m.classify(a, n, m.carteiraCfg(n))) : ""); });
+  ok(/inativo|reativ/i.test(cls), "cliente de 126 dias aparece como inativo/reativação na Carteira");
+
+  // 6. completar dados: só fonte confirmada; ambíguo e não achado ficam "a confirmar"
+  await page.evaluate(() => {
+    const k = "m14_leadpool_bamba"; const pool = { leads: { l1: { id: "l1", name: "Cliente Alfa", address: "Rua Teste 10", bairro: "Centro", phone: "(21) 3000-0000", website: "https://alfa.example", status: "novo" } }, runs: [] };
+    localStorage.setItem(k, JSON.stringify(pool));
+  });
+  const res = await page.evaluate(async () => {
+    const m = await import("/js/clientes_sem_compra.js"); const s = window.M14.state, n = window.M14.ctx.niche();
+    const alfa = s.accounts.find(a => a.name === "CLIENTE ALFA"), gama = s.accounts.find(a => a.name === "CLIENTE GAMA");
+    const calls = []; const fetcher = async q => { calls.push(q); return q === "CLIENTE GAMA" ? [{ lat: "-22.9", lon: "-43.2", class: "amenity", name: "Outro Lugar", display_name: "Outro Lugar, Rio de Janeiro, Rio de Janeiro", address: { city: "Rio de Janeiro", road: "Rua X" } }] : []; };
+    const r1 = await m.enrichOne(alfa, n, fetcher); const r2 = await m.enrichOne(gama, n, fetcher);
+    const a2 = s.accounts.find(a => a.id === alfa.id), g2 = s.accounts.find(a => a.id === gama.id);
+    return { r1, r2, alfa: a2, gama: g2, calls: calls.length };
+  });
+  ok(res.alfa.phone === "(21) 3000-0000" && /Rua Teste 10/.test(res.alfa.address) && res.alfa.website === "https://alfa.example", "achou na base de leads: telefone, endereço e site preenchidos");
+  ok(res.alfa.custom.dados_origem.phone && /lead já captado/.test(res.alfa.custom.dados_origem.phone.fonte), "cada dado guarda a origem");
+  ok(res.alfa.custom.a_confirmar.includes("CNPJ") && res.alfa.custom.a_confirmar.includes("contato"), "o que não achou fica a confirmar");
+  ok(res.r2.status === "nao_achou" && !res.gama.phone && !res.gama.address, "mapa com nome diferente é rejeitado: nada gravado");
+  ok(res.calls === 1, "só consulta o mapa quando falta dado (lead cobriu endereço e telefone)");
+  await page.evaluate(() => { document.querySelector("#modalRoot").innerHTML = ""; });
+
+  // 7. Desafio Bamba Ambulante
+  await go("ambulante"); await page.waitForTimeout(250);
+  ok(await page.locator('.nav[data-view="ambulante"]:not(.hidden)').count() === 1, "menu mostra Desafio Ambulante no nicho Bamba");
+  ok((await page.locator("#ambTotal").textContent()).trim() === "0" && /R\$ 0,00/.test(await page.locator("#ambBonus").textContent()), "começa zerado");
+  ok(await page.locator("#ambPrazo").count() === 1, "avisa que o prazo não foi informado");
+  for (let i = 1; i <= 6; i++) {
+    await page.click("#ambNew"); await page.waitForTimeout(80);
+    await page.fill("#ambName", "Ambulante Teste " + i); await page.click("#ambSave"); await page.waitForTimeout(120);
+  }
+  ok((await page.locator("#ambTotal").textContent()).trim() === "6", "6 ambulantes indicados");
+  for (let i = 0; i < 5; i++) { await page.locator("[data-conv]").first().click(); await page.waitForTimeout(120); }
+  ok((await page.locator("#ambConv").textContent()).trim() === "5" && /R\$ 300,00/.test(await page.locator("#ambBonus").textContent()), "5 convertidos = R$ 300,00 de bonificação");
+  ok(/faltam 5/.test(await page.locator("#ambNext").textContent()), "próximo lote: faltam 5");
+  await page.fill("#cfgRec", "100,00"); await page.dispatchEvent("#cfgRec", "change"); await page.waitForTimeout(150);
+  ok(/R\$ 200,00/.test(await page.locator("#ambBal").textContent()), "saldo a receber desconta o já recebido");
+  const today = new Date().toISOString().slice(0, 10);
+  await page.fill("#cfgIni", "2099-01-01"); await page.dispatchEvent("#cfgIni", "change"); await page.waitForTimeout(150);
+  ok((await page.locator("#ambConv").textContent()).trim() === "0", "período do desafio no futuro: ninguém conta");
+  await page.fill("#cfgIni", ""); await page.dispatchEvent("#cfgIni", "change"); await page.waitForTimeout(150);
+  // simulador: 6 packs, 3+1 => 2 grátis, 8 packs = 48 latas, paga 36 latas × R$ 5 = R$ 180
+  ok((await page.locator("#simPk").textContent()).trim() === "8" && (await page.locator("#simCans").textContent()).trim() === "48" && /R\$ 180,00/.test(await page.locator("#simPay").textContent()), "simulador: 6 packs + 2 grátis = 48 latas por R$ 180,00");
+  ok(/R\$ 3,75/.test(await page.locator("#simEff").textContent()), "preço efetivo R$ 3,75 por lata");
+  await page.fill("#simSell", "8,00"); await page.dispatchEvent("#simSell", "change"); await page.waitForTimeout(150);
+  ok(/R\$ 204,00/.test(await page.locator("#simMargin").textContent()), "com preço de venda R$ 8,00: fica com R$ 204,00 (48 × 8 − 180)");
+  const dsave = await page.evaluate(() => JSON.parse(localStorage.getItem("m14_desafio_ambulante") || "{}"));
+  ok(dsave.recebido === 100, "configuração do desafio salva (sincroniza com o banco pela chave m14_desafio_)");
+
+  // 8. Eventos pela cartilha
+  const ev = (o) => mod("/js/eventos.js", "evaluate", [Object.assign({ tipo: "terceiro", bonif: 0, regiao: "RJ · Botafogo", comunidade: "Música", estrutura: "carrinho", contrapartidas: [], execucao: [] }, o)]);
+  ok((await ev({})).verdict === "ok", "100% venda, região e comunidade foco: autorizado");
+  ok((await ev({ bonif: 50 })).verdict === "ok", "até 50% bonificação: autorizado");
+  ok((await ev({ bonif: 70, contrapartidas: ["x"] })).verdict === "ceo", "venda abaixo de 50%: aprovação do CEO");
+  ok((await ev({ bonif: 100 })).verdict === "nao", "sem venda e sem contrapartida: não participar");
+  ok((await ev({ bonif: 100, contrapartidas: ["x"] })).verdict === "ceo", "100% bonificação com contrapartida: CEO");
+  ok((await ev({ regiao: "fora" })).verdict === "ceo" && (await ev({ comunidade: "fora" })).verdict === "ceo", "fora de região ou comunidade foco: CEO");
+  ok((await ev({ estrutura: "bandeja" })).verdict === "nao", "volante em bandejas: não permitido");
+  ok((await ev({ estrutura: "baldinho", pessoas: 30 })).verdict === "ok" && (await ev({ estrutura: "baldinho", pessoas: 80 })).verdict === "ceo", "baldinho só com menos de 50 pessoas");
+  ok((await ev({ bonif: 70, contrapartidas: ["x"], ceoOk: true })).verdict === "ok_ceo", "exceção com OK do CEO marcada");
+  await go("eventos"); await page.waitForTimeout(250);
+  await page.click("#evNew"); await page.waitForTimeout(120);
+  await page.fill("#evNome", "Feira Exemplo"); await page.fill("#evPes", "300"); await page.fill("#evBonif", "80");
+  await page.selectOption("#evReg", "RJ · Leme"); await page.selectOption("#evCom", "Música"); await page.waitForTimeout(100);
+  ok(/Precisa de aprovação do CEO/.test(await page.locator("#evVerdict").textContent()), "formulário mostra o veredito ao vivo");
+  await page.check('[data-ctr="0"]'); await page.click("#evSave"); await page.waitForTimeout(200);
+  ok(await page.locator("#evTbl tbody tr").count() === 1 && /Feira Exemplo/.test(await page.locator("#evTbl").textContent()), "evento salvo na lista");
+  const evSaved = await page.evaluate(() => JSON.parse(localStorage.getItem("m14_eventos_bamba") || "[]"));
+  ok(evSaved.length === 1 && evSaved[0].bonif === 80, "evento guardado (chave m14_eventos_, sincroniza com o banco)");
+
+  // 9. permissões: as novas telas pertencem à área Comercial
+  const area = await page.evaluate(async () => { const m = await import("/js/permissoes.js"); return [m.viewArea("ambulante"), m.viewArea("eventos")]; });
+  ok(area[0] === "comercial" && area[1] === "comercial", "ambulante e eventos seguem a permissão de Comercial");
+  const kv = await page.evaluate(async () => { const m = await import("/js/kvsync.js"); return ["m14_desafio_ambulante", "m14_eventos_bamba", "m14_import_clientes_sem_compra"].map(m.isSyncKey); });
+  ok(kv.every(Boolean), "as novas chaves entram na sincronização com o banco");
+
+  ok(errors.length === 0, "sem erros no console" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));
+  console.log(`\n${pass} ok, ${fail} falhas`);
+  await browser.close(); srv.kill();
+  process.exit(fail ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

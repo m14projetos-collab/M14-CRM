@@ -105,7 +105,7 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   await page.click("#dpProp"); await page.waitForTimeout(150);
   if (await page.locator("#ppMode_lata").count()) await page.click("#ppMode_lata"); await page.selectOption("#ppAdd", gua.id); await page.waitForTimeout(80);
   if (await page.locator("#ppMode_lata").count()) await page.click("#ppMode_lata"); await page.selectOption("#ppAdd", cola.id); await page.waitForTimeout(80);
-  ok((await page.locator(".modal .notice").textContent()).includes("Preço pendente"), "item sem preço avisa que é pendente");
+  ok((await page.locator(".modal .notice", { hasText: "Preço pendente" }).textContent()).includes("Preço pendente"), "item sem preço avisa que é pendente");
   await page.click("#ppSave"); await page.waitForTimeout(80);
   ok((await page.locator(".toast").textContent()).includes("Bamba Cola"), "não salva com preço vazio");
   await page.fill('[data-q="0"]', "48"); await page.press('[data-q="0"]', "Tab"); await page.waitForTimeout(60);

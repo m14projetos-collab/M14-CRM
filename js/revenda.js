@@ -295,6 +295,7 @@ export function proposalModal(accountId, ctx, products) {
         ${calc2.cli ? `<div class="grid g2"><div class="field"><label class="f" for="ppCVol">Latas vendidas por mês (cenário provável)</label><input class="input" id="ppCVol" type="text" inputmode="numeric" min="0" step="1" value="${esc(calc2.vol)}" placeholder="ex.: ${n.pack.size * 16}"></div>
           <div class="field"><span class="f">Markups dos cenários (%): conservador, provável, otimista</span><div class="row" style="gap:6px">${calc2.scen.map((x, i) => `<input class="input num" style="width:70px" type="text" inputmode="decimal" min="0" step="5" data-cmk="${i}" value="${x.markup}" aria-label="Markup ${esc(x.name)}">`).join("")}</div></div></div>
           <div class="small muted">Vai para a proposta: preço de venda sugerido, ganho por lata, por pack e por mês. Premissas editáveis; nada aqui é promessa de lucro. O custo interno da Bamba nunca aparece.</div>` : ""}</div>` : ""}
+      ${n.terms && rows.length && rows.reduce((t, r) => t + r.qty * mu(), 0) < n.terms.minCans ? `<div class="notice warn" id="ppMinWarn">Abaixo do pedido mínimo da tabela on trade (${n.terms.minCans} latas, ${n.terms.minPacks} packs). Pode salvar, mas confirme a exceção com a Bamba.</div>` : ""}
       <div class="field"><label class="f" for="ppNotes">Condições e observações (aparecem na proposta)</label><textarea class="input" id="ppNotes" placeholder="Pagamento, entrega, pedido mínimo (só o que foi combinado)">${esc(calc2.notes)}</textarea></div>
       <div class="row"><div class="grow small muted">A proposta mostra preço, total e revenda sugerida. Custo e margem internos não aparecem.</div><button class="btn pri" id="ppSave">Salvar versão ${proposalsOf(a).length + 1}</button></div></div>`;
   };
@@ -302,7 +303,8 @@ export function proposalModal(accountId, ctx, products) {
   const mu = () => n.pack && calc2.mode === "pack" ? sz() : 1, uw2 = () => n.pack && calc2.mode === "pack" ? "packs" : "latas";
   const bonusOf = r => calc2.bon ? Math.max(0, Math.round(num(r.bonus) || 0)) : 0;
   const bonusTot = () => calc2.bon ? ruleFree(rows.reduce((t, r) => t + (r.qty || 0), 0), calc2.buy, calc2.get) * mu() : 0;
-  const calc2 = { mode: "pack", psize: String(n.pack ? n.pack.size : 1), bon: false, buy: "5", get: "1", mk: "", days: 7, notes: "", cli: false, vol: "", scen: JSON.parse(JSON.stringify(DEFAULT_SCEN)) };
+  const tn = n.terms ? `Pedido mínimo ${n.terms.minCans} latas (${n.terms.minPacks} packs); entrega ${n.terms.delivery}; pagamento: ${n.terms.payment}.` : "";
+  const calc2 = { mode: "pack", psize: String(n.pack ? n.pack.size : 1), bon: false, buy: "5", get: "1", mk: "", days: 7, notes: tn, cli: false, vol: "", scen: JSON.parse(JSON.stringify(DEFAULT_SCEN)) };
   const bindForm = () => {
     const add = $("#ppAdd", body); if (!add) return;
     add.onchange = () => { const p = products.find(x => x.id === add.value); if (!p) return; if (rows.some(r => r.product_id === p.id)) return toast("Item já está na proposta."); rows.push({ product_id: p.id, name: p.name, qty: 1, unit_price: p.price == null || p.price === "" ? 0 : Number(p.price), pending: p.price == null || p.price === "" }); draw(); };
@@ -340,7 +342,7 @@ export function proposalModal(accountId, ctx, products) {
       }
       upsertAccount({ id: a.id, custom: Object.assign({}, a.custom || {}, { propostas: [...list, p].slice(-20) }) });
       addActivity({ account_id: a.id, niche: a.niche, kind: "note", title: `Proposta versão ${v} salva`, notes: `Total ${money(propTotal(p))}, válida até ${fmtDate(p.valid_until)}`, done_at: nowIso() });
-      toast(`Versão ${v} salva.`); view = v; rows = []; calc2.notes = ""; draw(); ctx.render();
+      toast(`Versão ${v} salva.`); view = v; rows = []; calc2.notes = tn; draw(); ctx.render();
     };
   };
   draw();
