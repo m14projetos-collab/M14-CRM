@@ -70,7 +70,7 @@ const ts = d => new Date(day(d) + "T12:00:00").toISOString();
   await page.keyboard.press("Escape"); await page.waitForTimeout(100);
 
   // 3. novo fato gera aviso novo uma vez
-  await page.evaluate(() => { const a = window.M14.state.activities; a.push({ id: "tk9", account_id: "f3", niche: "bamba", kind: "task", title: "Confirmar pedido", due_date: (() => { const x = new Date(); x.setDate(x.getDate() - 1); return x.toISOString().slice(0, 10); })(), channel: "", created_at: new Date().toISOString() }); });
+  await page.evaluate(() => { const a = window.M14.state.activities; a.push({ id: "tk9", account_id: "f3", niche: "bamba", kind: "task", title: "Confirmar pedido", due_date: (() => { const x = new Date(); x.setDate(x.getDate() - 2); return x.toISOString().slice(0, 10); })(), channel: "", created_at: new Date().toISOString() }); });
   await page.click("#btnBell"); await page.waitForTimeout(100); await page.click("#nfRun"); await page.waitForTimeout(150);
   ok((await page.textContent(".toast")).includes("1 aviso novo") && await badge() === 3, "tarefa que venceu gera 1 aviso novo");
   await page.click("#nfRun"); await page.waitForTimeout(150);

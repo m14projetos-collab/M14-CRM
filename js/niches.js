@@ -165,12 +165,14 @@ export const NICHES = [
     // Sabores e lata: deck oficial e site da Bamba. Preço ao ponto R$ 5,34 por lata: informado pelo Michel em 15/12/2026 (a tabela escrita da Bamba ainda não chegou).
     // O custo (quanto o Michel paga à Bamba) NÃO está informado: fica em branco até ele digitar.
     productCatalog: [
-      { name: "Bamba Guaraná lata 269 ml", sku: "BAMBA-GUA-269", price: 5.34, description: "Refri de fibra prebiótico. Preço ao ponto R$ 5,34 por lata (informado pelo representante)." },
-      { name: "Bamba Cola lata 269 ml", sku: "BAMBA-COL-269", price: 5.34, description: "Refri de fibra prebiótico. Preço ao ponto R$ 5,34 por lata (informado pelo representante)." },
-      { name: "Bamba Açaí lata 269 ml", sku: "BAMBA-ACA-269", price: 5.34, description: "Refri de fibra prebiótico. Preço ao ponto R$ 5,34 por lata (informado pelo representante)." }
+      { name: "Bamba Guaraná lata 269 ml", sku: "BAMBA-GUA-269", image: "icons/bamba/guarana.jpg", price: 5.34, description: "Refri de fibra prebiótico. Preço ao ponto R$ 5,34 por lata (informado pelo representante)." },
+      { name: "Bamba Cola lata 269 ml", sku: "BAMBA-COL-269", image: "icons/bamba/cola.jpg", price: 5.34, description: "Refri de fibra prebiótico. Preço ao ponto R$ 5,34 por lata (informado pelo representante)." },
+      { name: "Bamba Açaí lata 269 ml", sku: "BAMBA-ACA-269", image: "icons/bamba/acai.jpg", price: 5.34, description: "Refri de fibra prebiótico. Preço ao ponto R$ 5,34 por lata (informado pelo representante)." }
     ],
     // Pack de 6 latas: é o pack vendido ao consumidor no site da Bamba (R$ 54,90). O fardo/pack vendido ao ponto pode ser outro: ajustável na calculadora.
-    pack: { size: 6, label: "pack", source: "site da Bamba (pack do consumidor, 6 latas de 269 ml)", consumerPrice: 54.9 },
+    pack: { size: 6, label: "pack", source: "site oficial da Bamba, conferido em 16/12/2026 (pack do consumidor: 6 latas de 269 ml)", consumerPrice: 54.9 },
+    // Ficha do produto copiada do site oficial (bambadobrasil.com), conferida em 16/12/2026. Só o que está publicado lá; o site não traz ingredientes, validade nem condições de revenda.
+    facts: { portion: "lata de 269 ml", rows: [["Valor energético", "24 kcal"], ["Fibras", "3 g (12% VD)"], ["Vitamina C", "30 mg (30% VD)"], ["Açúcares naturais", "6 g"], ["Açúcares adicionados", "0 g"], ["Sódio", "0 mg"]], claims: ["Refri de fibra prebiótico", "Baixo teor calórico", "Vegano", "Zero sódio", "Sem açúcar adicionado"], source: "bambadobrasil.com (site oficial da Bamba)" },
     value: { qtyLabel: "Latas por mês (estimativa)", unitLabel: "Preço por lata ao ponto (R$)", resultLabel: "Compra mensal estimada" },
     competitorLabel: "Refrigerante que vende hoje",
     competitors: ["Coca-Cola / Fanta / Sprite", "Guaraná Antarctica / Pepsi", "Linha zero açúcar das grandes marcas", "Kombucha / refrigerante natural", "Água com gás / tônica", "Só sucos naturais", "Não vende refrigerante", "Outro"],
