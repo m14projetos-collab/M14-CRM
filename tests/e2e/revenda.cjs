@@ -46,12 +46,13 @@ const clean = s => String(s || "").replace(/\s+/g, " ").trim();
   ok((await page.locator("#prVitrine img").count()) === 3, "vitrine mostra a imagem dos 3 sabores");
   ok(await page.evaluate(() => [...document.querySelectorAll("#prVitrine img")].every(i => i.complete && i.naturalWidth > 100)), "as 3 imagens carregam (arquivos do próprio app)");
   ok((await page.locator("#prVitrine img").evaluateAll(l => l.every(i => /\(imagem ilustrativa\)/.test(i.alt)))), "texto alternativo marca como imagem ilustrativa");
+  ok((await txt("#prFacts")).includes("24 kcal") && (await txt("#prFacts")).includes("0 mg") && (await txt("#prFacts")).includes("bambadobrasil.com"), "ficha nutricional do site oficial (24 kcal, 3 g fibras, sódio 0 mg) com a fonte");
   await page.screenshot({ path: SHOTS + "01b_vitrine.png" });
   await page.evaluate(() => { window.__prints = 0; });
   await page.click("#prPrint"); await page.waitForTimeout(150);
   const catDoc = clean(await page.locator("#printDoc").textContent());
-  ok((await page.evaluate(() => window.__prints)) === 1 && catDoc.includes("Catálogo Bamba") && catDoc.includes("R$ 5,34") && catDoc.includes("R$ 32,04 por pack de 6") && catDoc.includes("Açaí") && !/custo|margem|investidor/i.test(catDoc), "catálogo do cliente imprime sabores e preço ao ponto, sem custo, margem ou dado de investidor");
-  ok((await page.locator("#printDoc img").count()) === 3, "catálogo do cliente leva as 3 imagens");
+  ok((await page.evaluate(() => window.__prints)) === 1 && catDoc.includes("Catálogo Bamba") && catDoc.includes("R$ 5,34") && catDoc.includes("R$ 32,04 por pack de 6") && catDoc.includes("Açaí") && catDoc.includes("24 kcal") && catDoc.includes("pack de 6 latas") && !/custo|margem|investidor|54,90/i.test(catDoc), "catálogo do cliente imprime sabores e preço ao ponto, sem custo, margem ou dado de investidor");
+  ok((await page.locator("#printDoc img").count()) === 4, "catálogo do cliente leva o logo e as 3 imagens");
   await page.evaluate(() => { window.__prints = 0; document.documentElement.classList.remove("printing-doc"); });
   // item sem preço (ex.: criado antes) é completado ao carregar o catálogo, mas preço digitado nunca é sobrescrito
   await page.evaluate(() => { const P = window.M14.state.products; P.find(p => p.sku === "BAMBA-COL-269").price = null; P.find(p => p.sku === "BAMBA-ACA-269").price = 6; });
