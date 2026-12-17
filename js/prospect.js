@@ -247,6 +247,14 @@ function toIsoDate(v) {
  * opts: { stage, source, custom, mkTask, consentAll, consentSource }
  * consentAll: o usuário confirmou que todos os leads vieram de formulário com aviso de privacidade (ex.: Meta Lead Ads).
  */
+export const COL_FIELDS = Object.keys(COLS);
+/** Cabeçalho do CSV e a coluna que o app reconheceu para cada campo (mapeamento automático). */
+export function detectColumns(text) {
+  const rows = parseCsv(text); if (!rows.length) return { headers: [], idx: {}, rows: 0 };
+  const head = rows[0].map(normH), idx = {};
+  Object.entries(COLS).forEach(([k, alts]) => { const i = head.findIndex(h => alts.map(normH).includes(h)); if (i >= 0) idx[k] = i; });
+  return { headers: rows[0].map(h => String(h || "").trim()), idx, rows: rows.length - 1 };
+}
 export function importRows(n, text, opts) {
   const o = Object.assign({ stage: 1, source: "Importação CSV " + todayIso(), custom: {}, mkTask: true }, opts || {});
   const rows = parseCsv(text);
@@ -254,12 +262,13 @@ export function importRows(n, text, opts) {
   const head = rows[0].map(normH);
   const idx = {};
   Object.entries(COLS).forEach(([k, alts]) => { const i = head.findIndex(h => alts.map(normH).includes(h)); if (i >= 0) idx[k] = i; });
+  if (o.map) { Object.keys(COLS).forEach(k => { delete idx[k]; }); Object.entries(o.map).forEach(([k, i]) => { if (COLS[k] && Number.isInteger(i) && i >= 0) idx[k] = i; }); }   // mapeamento escolhido pelo usuário
   if (idx.name === undefined && idx.legal_name === undefined) return { error: "Não achei a coluna de nome (nome, nome_fantasia, full_name ou razao_social)." };
   const accs = nicheAccounts(n.id);
   const existing = new Set(accs.map(a => a.cnpj).filter(Boolean));
   const phones = new Set(accs.map(a => onlyDigits(a.phone).slice(-9)).filter(p => p.length >= 8));
   const get = (r, k) => idx[k] === undefined ? "" : String(r[idx[k]] || "").trim();
-  let added = 0, dup = 0, invalid = 0, noConsent = 0, outside = 0;
+  let added = 0, dup = 0, invalid = 0, noConsent = 0, outside = 0; const sample = [];
   const seen = new Set(), seenPh = new Set();
   rows.slice(1).forEach(r => {
     const cnpj = n.pf ? "" : normCnpj(get(r, "cnpj"));
@@ -267,7 +276,7 @@ export function importRows(n, text, opts) {
     if (!name) { invalid++; return; }
     if (cnpj) { if (!isValidCnpj(cnpj)) { invalid++; return; } if (existing.has(cnpj) || seen.has(cnpj)) { dup++; return; } seen.add(cnpj); }
     const ph = onlyDigits(get(r, "phone")).slice(-9);
-    if (n.pf && ph.length >= 8) { if (phones.has(ph) || seenPh.has(ph)) { dup++; return; } seenPh.add(ph); }
+    if (ph.length >= 8) { if (phones.has(ph) || seenPh.has(ph)) { dup++; return; } seenPh.add(ph); }   // mesmo telefone = mesma conta (todos os nichos)
     const acc = { niche: n.id, name: titleCaseIfUpper(name), legal_name: n.pf ? "" : get(r, "legal_name"), cnpj, cnae: get(r, "cnae"), city: titleCaseIfUpper(get(r, "city")), uf: get(r, "uf").toUpperCase().slice(0, 2),
       phone: get(r, "phone").replace(/^p:/i, ""), email: get(r, "email").toLowerCase(), address: [get(r, "address"), get(r, "neighborhood")].filter(Boolean).join(" - "), segment: get(r, "segment"),
       contact_name: get(r, "contact_name"), contact_role: get(r, "contact_role"), notes: [get(r, "notes"), get(r, "porte") ? "Porte: " + get(r, "porte") : ""].filter(Boolean).join("\n"),
@@ -286,10 +295,11 @@ export function importRows(n, text, opts) {
       if (n.b2c) acc.birth_date = toIsoDate(get(r, "birth_date")) || null;
     }
     if (o.stage === 6) acc.won_at = new Date().toISOString();
+    if (o.dryRun) { added++; if (sample.length < 5) sample.push(acc); return; }   // prévia: não grava nada
     const a = upsertAccount(acc); added++;
     if (o.mkTask && o.stage < 6) ensureTask(a.id, n.cadence[0] ? n.cadence[0].title : "Primeiro contato", 0, n.cadence[0] ? n.cadence[0].channel : "WhatsApp");
   });
-  return { added, dup, invalid, noConsent, outside };
+  return { added, dup, invalid, noConsent, outside, sample };
 }
 
 function importCsv(el, n, text, ctx) {

@@ -43,6 +43,7 @@ import { renderAmbulante } from "./ambulante.js";
 import { renderEventos } from "./eventos.js";
 import { renderVendas } from "./vendas.js";
 import { condicoesHtml } from "./condicoes.js";
+import { importMapModal } from "./importar.js";
 import { tagDefs, tagsOf, tagChipsHtml, tagBlockHtml, bindTagBlock, tagsModal, loadViews, saveView, deleteView, applyView, dupModal, dupCount } from "./organizar.js";
 
 let view = "hoje";
@@ -391,7 +392,7 @@ function renderContas(el, n) {
     inativos: `Clientes sem compra há mais de ${cfg.inativoDias} dias e negócios perdidos.`, reativacao: `Clientes inativos${cfg.recompraDias ? `, com recompra vencida (${cfg.recompraDias} dias)` : ""} e perdidos há mais de ${cfg.reativarPerdidoDias} dias.` }[accFilter.tab];
   el.innerHTML = `
     ${head("Carteira", `${esc(n.entity.plural)}: ${list.length} de ${all.length}${tabHint ? ". " + esc(tabHint) : ""}`,
-      `${n.route ? `<button class="btn" id="btnSemCompra" title="Importar e completar a lista de clientes sem compra">${ic("upload")}Clientes sem compra</button>` : ""}${n.pf ? "" : `<button class="btn" id="btnCnpjLote" title="Conferir e completar CNPJs na Receita">${ic("search")}Achar CNPJs</button>`}<button class="btn" id="btnTags" title="Criar e editar etiquetas coloridas">${ic("layers")}Etiquetas</button><button class="btn" id="btnDups" title="Contas repetidas (mesmo CNPJ, telefone ou nome)">${ic("users")}Duplicados${dupCount(n.id) ? ` (${dupCount(n.id)})` : ""}</button><button class="btn ghost" id="btnCartCfg" title="Prazos da carteira">${ic("settings")}Prazos</button><button class="btn" id="btnCsv">${ic("download")}Exportar CSV</button><button class="btn pri" data-new>${ic("plus")}Adicionar</button>`)}
+      `${n.route ? `<button class="btn" id="btnSemCompra" title="Importar e completar a lista de clientes sem compra">${ic("upload")}Clientes sem compra</button>` : ""}${n.pf ? "" : `<button class="btn" id="btnCnpjLote" title="Conferir e completar CNPJs na Receita">${ic("search")}Achar CNPJs</button>`}<button class="btn" id="btnImpCsv" title="Importar CSV escolhendo as colunas, com prévia">${ic("upload")}Importar CSV</button><button class="btn" id="btnTags" title="Criar e editar etiquetas coloridas">${ic("layers")}Etiquetas</button><button class="btn" id="btnDups" title="Contas repetidas (mesmo CNPJ, telefone ou nome)">${ic("users")}Duplicados${dupCount(n.id) ? ` (${dupCount(n.id)})` : ""}</button><button class="btn ghost" id="btnCartCfg" title="Prazos da carteira">${ic("settings")}Prazos</button><button class="btn" id="btnCsv">${ic("download")}Exportar CSV</button><button class="btn pri" data-new>${ic("plus")}Adicionar</button>`)}
     <div class="tabsbar" role="tablist" aria-label="Situação na carteira">${TABS.map(([k, l]) => `<button role="tab" id="tab-${k}" aria-selected="${accFilter.tab === k}" data-tab2="${k}">${l}<span class="n">${counts[k]}</span></button>`).join("")}</div>
     <div class="toolbar">
       <label class="search" style="width:300px">${ic("search")}<input id="fQ" placeholder="Empresa, contato, telefone, e-mail, CNPJ, bairro" value="${esc(accFilter.q)}" aria-label="Buscar na carteira"></label>
@@ -431,6 +432,7 @@ function renderContas(el, n) {
   const fc = $("#fClear", el); if (fc) fc.onclick = () => { Object.assign(accFilter, { q: "", stage: "", segment: "", city: "", region: "", tag: "", page: 0 }); accView = ""; render(); };
   $$("[data-sort]", el).forEach(h => { const go = () => { const k = h.dataset.sort; accSort = { key: k, dir: accSort.key === k ? -accSort.dir : 1 }; render(); }; h.onclick = go; h.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; });
   $$("[data-new]", el).forEach(b => b.onclick = () => newAccount());
+  $("#btnImpCsv", el).onclick = () => importMapModal(n, ctx);
   $("#btnTags", el).onclick = () => tagsModal(n.id, ctx);
   $("#btnDups", el).onclick = () => dupModal(n, ctx);
   $("#fView", el).onchange = e => { const v = loadViews(n.id).find(x => x.id === e.target.value); accView = e.target.value; if (v) { applyView(v, accFilter, accSort); accSort = Object.assign({}, v.sort || accSort); render(); } };
