@@ -81,6 +81,7 @@ js/bamba_arte.js      identidade Bamba SÓ no Desafio Ambulante e Eventos (faixa
 js/saude.js           Configurações > Saúde das integrações: testa no navegador BrasilAPI, CNPJá, OSM, Overpass, IBGE, base da Receita, CDN, Supabase, sync, chave/modelo da IA (sem gerar texto, sem custo), rotina dos agentes e memória
 js/estoque.js        Estoque (nichos com catálogo ou rota): movimentos manuais em m14_estoque_<nicho> (entrada, amostra, perda, ajuste), início do controle e mínimo; vendas e bonificação do livro (js/vendas.js) baixam sozinhas a partir do início; carga histórica do Omie não baixa. Saldo em latas; sem início não mostra saldo
 js/margem.js         aba Margem e DRE dentro do Financeiro: margem e efeito do desconto sobre a tabela (livro de vendas), custo por lata a preencher (m14_fin_cfg_<nicho>, nunca vai ao cliente), DRE simples em regime de caixa, mês × mês anterior × mesmo mês do ano anterior e ano × ano
+js/organizar.js      Carteira: etiquetas coloridas (custom.etiquetas, definições m14_tags_<nicho>), visões salvas (m14_views_<nicho>), duplicados por CNPJ/telefone/nome com mesclar e desfazer (log m14_merge_log_<nicho>); só preenche campos vazios, move histórico, cobranças e vendas
 js/sigilo.js          campos `private: true` e nichos `confidential`: fora de exportação, relatórios, captura pública e IA
 js/ops-ui.js          peças comuns das telas de operação (escolher cliente, wa.me, moeda)
 js/studio.js          Estúdio de nichos · js/agent.js assistente (Gemini, chave só na aba) · js/ui.js utilidades
@@ -181,6 +182,7 @@ node tests/e2e/modernizacao.cjs         # tema claro/escuro/sistema, menu recolh
 node tests/e2e/bamba_condicoes_eventos.cjs  # PDF de condições on trade (36 latas, D+2, boleto 7 dias) + PDF antigo mantido, clientes sem compra (importar/dedupe/completar com fonte simulada), Desafio Ambulante, Eventos pela cartilha
 node tests/e2e/saude_cnpj.cjs           # consulta de CNPJ com reserva (BrasilAPI -> CNPJá; 404 não troca de fonte) e tela Saúde das integrações
 node tests/e2e/estoque_margem.cjs       # estoque (saldo derivado, mínimo, amostra, Omie não baixa), margem com custo em branco/preenchido, desconto, DRE mês e ano, aviso de listas prontas
+node tests/e2e/organizar.cjs           # etiquetas, visões salvas, duplicados (mesclar e desfazer)
 node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
 ```
 
