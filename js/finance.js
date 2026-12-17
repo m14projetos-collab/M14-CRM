@@ -5,6 +5,7 @@ import { margemHtml, marginCfg, saveMarginCfg } from "./margem.js";
 import { state, niche, items, itemById, putItem, delItem, accountById, chargeById, upsertCharge, todayIso, nowIso } from "./store.js";
 import { esc, $, $$, fmtDate, toast, openModal, confirmBox, ic, moneyShort, daysFromToday, safeUrl, download, csvCell } from "./ui.js";
 import { brl, num } from "./ops-ui.js";
+import { renderComissao } from "./comissao.js";
 
 const DEFAULT_CATS = {
   receita: ["Venda de serviços", "Venda de produtos", "Mensalidades e assinaturas", "Infoprodutos", "Outras receitas"],
@@ -38,6 +39,9 @@ export function finSummary(ym) {
 }
 
 export function renderFinanceiro(el, ctx) {
+  const tabs = [["lancamentos", "Lançamentos"], ["fluxo", "Fluxo e resultado"], ["margem", "Margem e DRE"], ["fiscal", "Fiscal"]];
+  if (niche().id === "bamba") tabs.unshift(["comissao", "Minhas comissões"]);
+  else if (tab === "comissao") tab = "lancamentos";
   ensureCategories();
   const s = finSummary(month);
   const openCharges = state.charges.filter(c => c.status === "aberta" && String(c.due_date).slice(0, 7) === month).reduce((t, c) => t + num(c.amount), 0);
@@ -51,10 +55,11 @@ export function renderFinanceiro(el, ctx) {
       <div class="metric"><div class="l">Saldo do mês</div><div class="v ${s.saldo < 0 ? "bad" : ""}">${moneyShort(s.saldo)}</div><div class="s">entrou menos saiu</div></div>
       <div class="metric"><div class="l">A pagar</div><div class="v ${s.atrasadas ? "bad" : ""}">${moneyShort(s.aPagar)}</div><div class="s">${s.aPagarQtd} ${s.aPagarQtd === 1 ? "conta" : "contas"}${s.atrasadas ? ", " + s.atrasadas + " em atraso" : ""}</div></div>
     </div>
-    <div class="seg" style="margin-top:16px">${[["lancamentos", "Lançamentos"], ["fluxo", "Fluxo e resultado"], ["margem", "Margem e DRE"], ["fiscal", "Fiscal"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-ft="${k}">${l}</button>`).join("")}</div>
+    <div class="seg" style="margin-top:16px;flex-wrap:wrap;height:auto">${tabs.map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-ft="${k}">${l}</button>`).join("")}</div>
     <div id="fnBody" style="margin-top:12px"></div>`;
   const body = $("#fnBody", el);
   if (tab === "fluxo") body.innerHTML = fluxoHtml();
+  else if (tab === "comissao") renderComissao(body, month, ctx);
   else if (tab === "margem") body.innerHTML = margemHtml(niche(), month);
   else if (tab === "fiscal") body.innerHTML = fiscalHtml();
   else body.innerHTML = lancHtml();

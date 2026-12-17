@@ -1,7 +1,7 @@
 // Pedido Bamba On Trade. Quantidades comerciais em packs e itens persistidos em latas.
-import { accountById, fmtCnpj, isValidCnpj, items, nicheAccounts, putItem, addOrderNote, uid } from "./store.js";
-import { $, $$, esc, openModal, toast } from "./ui.js";
-import { brl } from "./ops-ui.js";
+import { accountById, fmtCnpj, isValidCnpj, items, nicheAccounts, putItem, addOrderNote, sync, uid } from "./store.js";
+import { $, $$, esc, openModal, openExternal, toast } from "./ui.js";
+import { brl, waHref } from "./ops-ui.js";
 import { defaultPay, payFieldsHtml, bindPayFields, payLabel, readPay } from "./condicoes.js";
 
 const PACK = 6;
@@ -22,7 +22,7 @@ function cadastro(a) {
   };
 }
 
-export function mensagemOnTrade({ cliente, tipoCliente, inscricaoEstadual, tipo, observacao, entrega, pagamento }, itens) {
+export function mensagemOnTrade({ cliente, tipoCliente, inscricaoEstadual, tipo, observacao, entrega, prazoEntrega, pagamento }, itens) {
   const linhas = (lista, bonificacao) => lista.map(i => {
     const packs = i.qty / PACK;
     const item = `- ${packs} ${packs === 1 ? "pack" : "packs"} de ${i.description} (${i.qty} latas)`;
@@ -41,6 +41,7 @@ export function mensagemOnTrade({ cliente, tipoCliente, inscricaoEstadual, tipo,
     `Endereço: ${cliente.endereco || "A confirmar"}`,
     `Observação de entrega: ${observacao}`,
     `Horário de entrega: ${entrega}`,
+    ...(prazoEntrega ? [`Prazo de entrega: até ${prazoEntrega} dias`] : []),
     "",
     `Pedido: ${TYPES[tipo]}`,
     ...linhas(venda, false),
@@ -53,6 +54,10 @@ export function mensagemOnTrade({ cliente, tipoCliente, inscricaoEstadual, tipo,
 
 export function onTradeModal({ order, accountId, niche, products, onSaved, readOnly }) {
   const old = order?.on_trade;
+  const commissionOwner = sync.user?.id || "local";
+  const otherSeller = old?.comissaoTitular && old.comissaoTitular !== commissionOwner;
+  const prazoEntrega = Number(old?.prazoEntrega) || (order ? null : 3);
+  const confirmation = old && order.status !== "cancelado" && old.cliente?.telefone;
   const chosen = order?.account_id || accountId;
   const catalog = niche.productCatalog.map(p => {
     const saved = products.find(x => x.sku === p.sku);
@@ -65,13 +70,15 @@ export function onTradeModal({ order, accountId, niche, products, onSaved, readO
     <div class="grid g2">
       <div class="field"><label class="f" for="otTipoCliente">Cadastro do cliente</label><select class="input" id="otTipoCliente">
         <option value="novo">Novo cliente</option><option value="recorrente">Cliente recorrente</option></select></div>
-      <div class="field" id="otIEWrap"><label class="f" for="otIE">Inscrição estadual (cliente novo)</label><input class="input" id="otIE" maxlength="24" placeholder="Número ou ISENTO, se confirmado"></div>
+      <div class="field" id="otIEWrap"><label class="f" for="otIE">Inscrição estadual (cliente novo)</label><input class="input" id="otIE" maxlength="24" placeholder="Número ou ISENTO, se confirmado"><a class="small" href="https://portal.fazenda.rj.gov.br/cadastro/" target="_blank" rel="noopener noreferrer">Consultar inscrição estadual no portal da SEFAZ-RJ</a></div>
     </div>
     <div class="grid g2">
       <div class="field"><label class="f" for="otTipo">Tipo de pedido</label><select class="input" id="otTipo">${Object.entries(TYPES).map(([v, label]) => `<option value="${v}" ${old?.tipo === v ? "selected" : ""}>${label}</option>`).join("")}</select></div>
       <div class="field"><label class="f" for="otEntrega">Horário de entrega</label><input class="input" id="otEntrega" maxlength="120" value="${esc(old?.entrega || "")}" placeholder="Ex. 9h às 12h" required></div>
     </div>
     <div class="field"><label class="f" for="otObs">Observação de entrega (obrigatória)</label><textarea class="input" id="otObs" maxlength="1000" rows="2" required>${esc(order?.notes || "")}</textarea></div>
+    ${prazoEntrega ? `<div class="hint">Prazo de entrega: até ${prazoEntrega} dias.</div>` : ""}
+    <label class="row"><input type="checkbox" id="otMinhaVenda" ${old?.comissaoTitular ? "checked" : ""} ${otherSeller ? "disabled" : ""}> ${otherSeller ? "Venda atribuída a outro vendedor" : "Venda minha para comissão"}</label>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Sabor</th><th data-venda>Packs do pedido</th><th data-venda>R$/lata</th><th data-bonus>Packs de bonificação</th></tr></thead><tbody>
     ${catalog.map((p, i) => {
       const prev = (order?.items || []).filter(x => x.description === p.name);
@@ -86,8 +93,24 @@ export function onTradeModal({ order, accountId, niche, products, onSaved, readO
     <output id="otTotal" class="num"></output>
     <div class="field"><label class="f" for="otMsg">Mensagem para Pedidos Time On Trade</label><textarea class="input" id="otMsg" rows="9" readonly></textarea></div>
     </div>`, footer: `<a class="btn" href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a>
-      <button class="btn" id="otCopiar">Copiar mensagem</button>${readOnly ? "" : '<button class="btn pri" id="otSalvar">Salvar pedido</button>'}` });
+      <button class="btn" id="otCopiar">Copiar mensagem</button>${confirmation ? '<button class="btn" id="otConfirmar">Confirmar com cliente</button>' : ""}${readOnly ? "" : '<button class="btn pri" id="otSalvar">Salvar pedido</button>'}` });
   const get = id => $("#" + id, modal);
+  const confirm = get("otConfirmar");
+  if (confirm) confirm.onclick = () => {
+    const ref = String(order.id).replace(/-/g, "").slice(0, 6).toUpperCase();
+    const resumo = (order.items || []).map(item =>
+      `• ${item.qty / PACK} pack(s) de ${item.description}${Number(item.unit_price) === 0 ? " (bonificação)" : ""}`);
+    const total = (order.items || []).reduce((sum, item) => sum + Number(item.qty) * Number(item.unit_price), 0);
+    const msg = [`Olá, ${old.cliente.nome}! Confirmamos seu pedido Bamba #${ref}.`, ...resumo,
+      ...(prazoEntrega ? [`Prazo de entrega: até ${prazoEntrega} dias.`] : []),
+      ...(old.entrega ? [`Horário de entrega: ${old.entrega}.`] : []),
+      `Total: ${brl(total)}.`,
+      ...(total > 0 && old.pagamento?.forma ? [`Pagamento: ${payLabel(old.pagamento.forma, old.pagamento.dias)}.`] : [])
+    ].join("\n");
+    const url = waHref(old.cliente.telefone, msg);
+    if (url) openExternal(url);
+    else toast("Confira o telefone do cliente na ficha.");
+  };
   bindPayFields(modal, "otPay", niche, () => refresh());
   const preencherCadastro = () => {
     const a = accountById(get("otCliente").value);
@@ -106,7 +129,7 @@ export function onTradeModal({ order, accountId, niche, products, onSaved, readO
     const dados = { cliente, tipo, tipoCliente,
       inscricaoEstadual: tipoCliente === "novo" ? get("otIE").value.trim().toUpperCase() : "",
       observacao: get("otObs").value.trim(),
-      entrega: get("otEntrega").value.trim(), pagamento: readPay(modal, "otPay") };
+      entrega: get("otEntrega").value.trim(), prazoEntrega, pagamento: readPay(modal, "otPay") };
     const itens = catalog.flatMap((p, i) => {
       const venda = get("otVenda" + i), preco = get("otPreco" + i), bonus = get("otBonus" + i);
       const item = (qty, unitPrice) => ({ product_id: p.id, description: p.name, qty: PACK * qty, unit_price: unitPrice });
@@ -170,7 +193,8 @@ export function onTradeModal({ order, accountId, niche, products, onSaved, readO
       ...(order ? { id: order.id } : { status: "aberto" }),
       account_id: r.a.id, items: itens, total: r.total, notes: r.dados.observacao,
       on_trade: { cliente: r.dados.cliente, tipo: r.dados.tipo, tipoCliente: r.dados.tipoCliente,
-        inscricaoEstadual: r.dados.inscricaoEstadual, entrega: r.dados.entrega, pagamento: r.dados.pagamento }
+        inscricaoEstadual: r.dados.inscricaoEstadual, entrega: r.dados.entrega, prazoEntrega, pagamento: r.dados.pagamento,
+        comissaoTitular: otherSeller ? old.comissaoTitular : (r.dados.tipo !== "bonificacao" && get("otMinhaVenda").checked ? commissionOwner : null) }
     });
     if (!order) addOrderNote(salvo, "Pedido On Trade criado", brl(salvo.total));
     modal.close(); toast("Pedido salvo."); onSaved();

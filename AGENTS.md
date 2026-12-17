@@ -287,6 +287,9 @@ Banco real (projeto `yjomvwnxqinbmoqyeyre`): migrações 01 a 11 aplicadas; empr
 
 ### Ajustes da auditoria da Bamba em 17/12/2026
 
+- Financeiro > Minhas comissões calcula a taxa mensal sobre pedidos comerciais On Trade marcados pelo vendedor a partir de 16/12/2026. O fechamento pessoal usa armazenamento local separado por usuário. O painel de MEI acompanha o faturamento fiscal informado com os tetos oficiais de 2026 a 2028.
+- Novos pedidos On Trade trazem prazo de até três dias e o pedido salvo oferece confirmação ao cliente por rascunho no WhatsApp. O formulário aponta para a consulta estadual da SEFAZ-RJ.
+
 - Início, Rota e Relatórios consultam a mesma lista de pedidos comerciais da Bamba. Relatórios respeita bairro e segmento, mostra situação e origem, preserva centavos e usa o custo configurado no Financeiro.
 - Metas comerciais da Bamba são salvas por mês em `m14_goals`. O editor preserva valores legados no mês corrente ao salvar a primeira meta mensal. A meta mensal de pedidos é compartilhada com a Rota.
 - Início, Vendas e Relatórios usam o cabeçalho da Bamba. A área principal ocupa a largura do celular, Pedidos mostra as ações por cartão e Vendas separa histórico de venda e de bonificação por filtro.

@@ -17,7 +17,7 @@ const orderFilter = { period: "all", from: "", to: "", q: "" };
 const ORDER_PERIODS = [["today", "Hoje"], ["week", "Esta semana"], ["month", "Este mês"], ["custom", "Período"], ["all", "Todo o histórico"]];
 const ORDER_DATE = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
 
-function orderDay(value) {
+export function orderDay(value) {
   const iso = String(value || "");
   if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
   const date = new Date(iso);
