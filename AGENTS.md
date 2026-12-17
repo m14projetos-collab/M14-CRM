@@ -284,3 +284,12 @@ Banco real (projeto `yjomvwnxqinbmoqyeyre`): migrações 01 a 11 aplicadas; empr
 - Itens dentro de uma mesma área de permissão ainda não são separados (ex.: ver margem dentro de Estoque).
 - Rota offline (sem sinal na rua): combinado com o Michel começar na semana de 21/12/2026. Hoje o app só guarda o que já carregou; falta cache da rota do dia e fila de registros para enviar quando voltar o sinal.
 - Ideias: agentes no servidor (Edge Function; precisa de OK e custo de IA), Asaas real, WhatsApp oficial, fotos da OS no Storage.
+
+### Ajustes da auditoria da Bamba em 17/12/2026
+
+- Início, Rota e Relatórios consultam a mesma lista de pedidos comerciais da Bamba. Relatórios respeita bairro e segmento, mostra situação e origem, preserva centavos e usa o custo configurado no Financeiro.
+- Metas comerciais da Bamba são salvas por mês em `m14_goals`. O editor preserva valores legados no mês corrente ao salvar a primeira meta mensal. A meta mensal de pedidos é compartilhada com a Rota.
+- Início, Vendas e Relatórios usam o cabeçalho da Bamba. A área principal ocupa a largura do celular, Pedidos mostra as ações por cartão e Vendas separa histórico de venda e de bonificação por filtro.
+- A contagem inicial registra a data, o total e a quantidade por sabor na nota. O livro de estoque ainda controla saldo agregado em latas. O custo continua opcional no Financeiro.
+- Saúde das integrações sinaliza quando a base mensal da Receita está indisponível. A consulta individual continua disponível para CNPJs conhecidos.
+- Os testes de navegador usam registros fictícios. As mudanças usam as tabelas e chaves existentes.

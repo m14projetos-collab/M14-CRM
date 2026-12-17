@@ -43,7 +43,10 @@ const ts = d => new Date(day(d) + "T12:00:00").toISOString();
   const products = [{ id: "pp1", niche: "bamba", name: "Bamba Guaraná lata 269 ml", kind: "produto", price: 6, cost: 4.5, active: true, created_at: ts(-5), updated_at: ts(-5) }];
   await page.goto(BASE);
   await page.evaluate(d => { localStorage.setItem("m14_crm_v1", JSON.stringify(Object.assign({ activeNiche: "bamba", profile: { name: "Michel", company: "Bamba", phone: "" } }, d))); }, { accounts, activities, products });
-  await page.evaluate(() => sessionStorage.setItem("m14_period", JSON.stringify({ kind: "mes" })));
+  await page.evaluate(() => {
+    sessionStorage.setItem("m14_period", JSON.stringify({ kind: "mes" }));
+    localStorage.setItem("m14_fin_cfg_bamba", JSON.stringify({ custoLata: "4,50" }));
+  });
   await page.reload(); await page.waitForTimeout(300);
   await go("relatorios");
 
@@ -118,6 +121,19 @@ const ts = d => new Date(day(d) + "T12:00:00").toISOString();
   ok((await rowsN()) === 3, "Pipeline: 3 oportunidades em aberto");
   await page.focus("#rtab-pipeline"); await page.keyboard.press("ArrowRight"); await page.waitForTimeout(150);
   ok(await page.evaluate(() => document.activeElement && document.activeElement.id === "rtab-visao"), "setas do teclado trocam de aba");
+  await page.evaluate(async () => {
+    const { putItem } = await import("/js/store.js");
+    putItem("orders", { account_id: "r2", status: "aberto", on_trade: { tipo: "misto" },
+      items: [{ qty: 6, unit_price: 5.34 }, { qty: 6, unit_price: 0 }] });
+    window.M14.render();
+  });
+  const countKpi = () => page.locator(".rep-kpis .kpi").filter({ hasText: "Pedidos no período" }).locator(".v").innerText();
+  await page.selectOption("#repReg", "Leblon");
+  ok((await countKpi()).trim() === "1", "Visão geral: bairro inclui apenas o pedido On Trade daquele bairro");
+  await tab("vendas");
+  ok((await rowsN()) === 1 && (await page.textContent("#repTable")).includes("32,04"), "Vendas: pedido On Trade usa o preço dos itens e respeita o filtro");
+  ok((await page.locator(".rep-kpis .kpi").filter({ hasText: "Latas" }).locator(".v").innerText()).trim() === "6", "Vendas: bonificação não entra nas latas comerciais");
+  await page.selectOption("#repReg", "");
 
   // 5. celular
   await page.setViewportSize({ width: 390, height: 844 }); await tab("vendas");

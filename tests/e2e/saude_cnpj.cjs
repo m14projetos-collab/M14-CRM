@@ -35,7 +35,7 @@ const CN = "11222333000181";
   modo = "brasil_ok"; await page.click("#saudeRun"); await page.waitForTimeout(6000);
   const st = id => page.locator(`tr[data-t="${id}"] [data-r]`).textContent().then(t => t.trim());
   ok(/OK/.test(await st("brasilapi")), "Saúde: BrasilAPI aparece OK");
-  ok(/OK/.test(await st("receita")), "Saúde: base da Receita ausente (404) aparece como modo um a um (OK), não como falha");
+  ok(/Atenção/.test(await st("receita")), "Saúde: base da Receita ausente (404) aparece como atenção");
   ok(/OK/.test(await st("agentes")), "Saúde: rotina dos agentes reconhece a hora gravada em ISO");
   ok(/OK/.test(await st("cnpja")), "Saúde: CNPJá (reserva) aparece OK");
   ok(/Falhou|Atenção/.test(await st("osm")), "Saúde: mapa bloqueado aparece como falha, não como OK");

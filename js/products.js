@@ -54,10 +54,20 @@ export function bambaCommercialOrders() {
   const orders = canView("operacao") ? nicheOrders("bamba") : [];
   const real = orders
     .filter(o => o.status !== "cancelado" && o.on_trade?.tipo !== "bonificacao")
-    .map(o => ({ account_id: o.account_id, day: orderDay(o.created_at), title: "Pedido #" + shortId(o.id), source: "Pedidos" }));
+    .map(o => ({
+      account_id: o.account_id, day: orderDay(o.created_at), created_at: o.created_at,
+      title: "Pedido #" + shortId(o.id), source: "Pedidos",
+      qty: (o.items || []).filter(i => Number(i.unit_price) > 0).reduce((sum, i) => sum + num(i.qty), 0),
+      value: o.items?.length ? orderTotal(o) : (o.total == null ? null : Number(o.total)),
+      status: ORDER_STATUS[o.status]?.label || "Aberto"
+    }));
   const route = state.activities
     .filter(a => a.niche === "bamba" && a.kind === "meeting" && a.channel === "Pedido")
-    .map(a => ({ account_id: a.account_id, day: orderDay(a.done_at || a.created_at), title: a.title, source: "Rota / histórico" }));
+    .map(a => ({
+      account_id: a.account_id, day: orderDay(a.done_at || a.created_at), created_at: a.done_at || a.created_at,
+      title: a.title, notes: a.notes, source: "Rota / histórico",
+      qty: Number(/(\d+)\s*latas/.exec(a.title || "")?.[1]) || 0, status: "Histórico"
+    }));
   return [...real, ...route];
 }
 
@@ -114,7 +124,7 @@ export function renderProdutos(el, ctx, ordersOnly = false) {
         <div class="field"><label class="f" for="prBusca">Buscar cliente ou número</label><input class="input" id="prBusca" type="search" value="${esc(orderFilter.q)}"></div>
         <button type="submit" class="btn">Filtrar</button>
       </form><div class="panel-b flush">
-      ${olist.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Pedido</th><th>Cliente</th><th>Itens</th><th class="r">Total</th><th>Situação</th><th></th></tr></thead><tbody>
+      ${olist.length ? `<div class="tbl-wrap order-list"><table class="tbl"><thead><tr><th>Pedido</th><th>Cliente</th><th>Itens</th><th class="r">Total</th><th>Situação</th><th></th></tr></thead><tbody>
         ${olist.map(o => { const a = accountById(o.account_id); const S = ORDER_STATUS[o.status] || ORDER_STATUS.aberto; const ch = o.charge_id ? chargeById(o.charge_id) : null;
           return `<tr><td class="num">${canManage || o.on_trade ? `<a href="#" data-oe="${o.id}">#${shortId(o.id)}</a>` : `#${shortId(o.id)}`}<div class="small faint">${esc(fmtDate(orderDay(o.created_at)))}</div></td><td>${a ? `<a href="#" data-open="${a.id}">${esc(a.name)}</a>` : ""}</td>
           <td class="small">${esc((o.items || []).map(it => (num(it.qty) !== 1 ? num(it.qty) + "× " : "") + it.description).join(", ").slice(0, 90))}</td><td class="r num">${brl(orderTotal(o))}</td>
