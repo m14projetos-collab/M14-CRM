@@ -2,10 +2,13 @@
 // resultado do mês por categoria e registro de notas (NFS-e/recibos). Cobranças pagas entram sozinhas como receita
 // (mesmo id da cobrança, igual ao gatilho do banco). A emissão automática de NFS-e depende do provedor (fase 2).
 import { margemHtml, marginCfg, saveMarginCfg } from "./margem.js";
-import { state, niche, items, itemById, putItem, delItem, accountById, chargeById, upsertCharge, todayIso, nowIso } from "./store.js";
+import { state, niche, items, itemById, putItem, delItem, accountById, chargeById, upsertCharge, isValidCnpj, fmtCnpj, todayIso, nowIso } from "./store.js";
 import { esc, $, $$, fmtDate, toast, openModal, confirmBox, ic, moneyShort, daysFromToday, safeUrl, download, csvCell } from "./ui.js";
 import { brl, num } from "./ops-ui.js";
 import { renderComissao } from "./comissao.js";
+import { canEdit } from "./permissoes.js";
+
+const NFSE_TEST = "https://www.producaorestrita.nfse.gov.br/EmissorNacional";
 
 const DEFAULT_CATS = {
   receita: ["Venda de serviços", "Venda de produtos", "Mensalidades e assinaturas", "Infoprodutos", "Outras receitas"],
@@ -63,6 +66,8 @@ export function renderFinanceiro(el, ctx) {
   else if (tab === "margem") body.innerHTML = margemHtml(niche(), month);
   else if (tab === "fiscal") body.innerHTML = fiscalHtml();
   else body.innerHTML = lancHtml();
+  const nfTest = $("#fsPrepararTeste", el);
+  if (nfTest) nfTest.onclick = () => nfseTestModal(month);
   const mgc = $("#mgCusto", el); if (mgc) mgc.onchange = () => { saveMarginCfg(niche().id, Object.assign(marginCfg(niche().id), { custoLata: mgc.value.trim() })); ctx.render(); };
   $("#fnNew", el).onclick = () => entryModal(null, {}, ctx);
   $("#fnCat", el).onclick = () => catsModal(ctx);
@@ -126,7 +131,38 @@ function fiscalHtml() {
         : '<div class="empty">Nenhuma nota registrada. Ao registrar o número da NFS-e numa cobrança paga, ela aparece aqui.</div>'}</div></section>
     <div class="stack"><section class="panel"><div class="panel-h"><h3>Pagas sem nota</h3><span class="meta">${semNota.length}</span></div><div class="panel-b flush">
       ${semNota.length ? semNota.slice(0, 12).map(c => { const a = accountById(c.account_id); return `<div class="li"><div class="grow" style="min-width:0"><div class="t">${esc(a ? a.name : "Sem cliente")}</div><div class="s">${esc(c.description)}, ${brl(c.paid_amount ?? c.amount)}</div></div><button class="btn sm" data-fnf="${c.id}">Informar NFS-e</button></div>`; }).join("") : '<div class="empty">Tudo com nota.</div>'}</div></section>
-      <section class="panel"><div class="panel-h"><h3>Emissão</h3></div><div class="panel-b prose small"><p>Hoje a nota é emitida no portal da prefeitura (ou no emissor nacional da NFS-e) e o número é registrado aqui.</p><p class="faint">Emissão automática pelo provedor de pagamento (ex.: Asaas) está prevista para a fase de integração e depende da sua confirmação.</p></div></section></div></div>`;
+      <section class="panel"><div class="panel-h"><h3>Emissão</h3></div><div class="panel-b prose small">
+      ${niche().id === "bamba" && canEdit("financeiro") ? '<p>Prepare a nota do seu serviço de promoção de vendas à Bamba pelo Emissor Nacional de homologação.</p><button class="btn" id="fsPrepararTeste">Preparar NFS-e de teste</button>' : '<p>Emita a nota no portal fiscal aplicável e registre o número aqui.</p>'}</div></section></div></div>`;
+}
+
+function nfseTestModal(month) {
+  const modal = openModal({ title: "Preparar NFS-e em homologação", body: `<form id="nfseTestForm" class="stack">
+    <div class="notice warn">Homologação · documento sem valor fiscal. Esta tela prepara os dados para copiar no Emissor Nacional de testes.</div>
+    <div class="hint">CNAE 7319-0/02 · Promoção de vendas · código de tributação nacional 170601. Use para a prestação de serviço contratada.</div>
+    <label class="fld"><span>Razão social do tomador</span><input class="input" name="name" required maxlength="150"></label>
+    <label class="fld"><span>CNPJ do tomador</span><input class="input" name="cnpj" inputmode="numeric" required maxlength="18"></label>
+    <div class="grid g2"><label class="fld"><span>Competência</span><input class="input" name="date" type="date" required value="${esc(todayIso().startsWith(month) ? todayIso() : month + "-01")}"></label>
+    <label class="fld"><span>Valor do serviço (R$)</span><input class="input" name="amount" type="number" min="0.01" step="0.01" required></label></div>
+    <label class="fld"><span>Descrição do serviço</span><textarea class="input" name="description" rows="2" required maxlength="1000">Serviços de promoção de vendas prestados à Bamba.</textarea></label>
+    <button class="btn pri">Gerar prévia</button>
+    <label class="fld" id="nfseTestPreview" hidden><span>Prévia para copiar</span><textarea readonly class="input" rows="8"></textarea></label>
+    <a class="btn" href="${NFSE_TEST}" target="_blank" rel="noopener noreferrer">Abrir Emissor Nacional de homologação</a>
+  </form>` });
+  const form = $("#nfseTestForm", modal);
+  const preview = $("#nfseTestPreview", modal);
+  form.oninput = () => { preview.hidden = true; $("textarea", preview).value = ""; };
+  form.onsubmit = e => {
+    e.preventDefault();
+    const values = new FormData(form);
+    const cnpj = values.get("cnpj"), name = values.get("name").trim(), description = values.get("description").trim();
+    if (!isValidCnpj(cnpj) || !name || !description) { toast("Confira o CNPJ, a razão social e a descrição do serviço."); return; }
+    $("textarea", preview).value = ["HOMOLOGAÇÃO — SEM VALOR FISCAL", "CNAE: 7319-0/02", "Código nacional: 170601",
+      `Tomador: ${name} — ${fmtCnpj(cnpj)}`, `Competência: ${fmtDate(values.get("date"))}`,
+      `Valor do serviço: ${brl(Number(values.get("amount")))}`, `Descrição: ${description}`].join("\n");
+    preview.hidden = false;
+    $("textarea", preview).focus();
+    $("textarea", preview).select();
+  };
 }
 
 function catOptions(kind, sel) {

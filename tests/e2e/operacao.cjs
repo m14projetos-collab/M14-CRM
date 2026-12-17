@@ -242,6 +242,22 @@ const ok = (c, m) => { if (c) { pass++; console.log("ok  ", m); } else { fail++;
   await go("atendimentos"); await page.screenshot({ path: SHOTS + "12_agenda_celular.png", fullPage: true });
   await go("financeiro"); await page.screenshot({ path: SHOTS + "13_financeiro_celular.png", fullPage: true });
 
+  await page.goto(BASE + "?nicho=bamba#financeiro");
+  await page.click('[data-ft="fiscal"]');
+  const fiscalCount = (await S()).fiscalDocs.length;
+  await page.click("#fsPrepararTeste");
+  await page.fill('#nfseTestForm [name="name"]', "Empresa de Teste");
+  await page.fill('#nfseTestForm [name="cnpj"]', "12345678000100");
+  await page.fill('#nfseTestForm [name="amount"]', "5000");
+  await page.click("#nfseTestForm button");
+  ok(!(await page.locator("#nfseTestPreview").isVisible()), "homologação rejeita CNPJ com dígitos inválidos");
+  await page.fill('#nfseTestForm [name="cnpj"]', "12345678000195");
+  await page.click("#nfseTestForm button");
+  const preview = await page.inputValue("#nfseTestPreview textarea");
+  ok(/HOMOLOGAÇÃO/.test(preview) && /170601/.test(preview) && /5\.000,00/.test(preview), "prévia de homologação contém código nacional, classificação e valor");
+  ok((await page.locator("#nfseTestForm a").getAttribute("href")) === "https://www.producaorestrita.nfse.gov.br/EmissorNacional" &&
+    (await S()).fiscalDocs.length === fiscalCount, "fluxo aponta para produção restrita e não registra nota fiscal");
+
   ok(errors.length === 0, "sem erros de JavaScript" + (errors.length ? ": " + errors.join(" || ") : ""));
   console.log(`\n${pass} ok, ${fail} falhas`);
   await browser.close(); srv.kill();
