@@ -9,7 +9,8 @@ const SHOTS = process.env.SHOTS || os.tmpdir() + "/m14-previas-relatorios/"; fs.
 const DL = fs.mkdtempSync(path.join(os.tmpdir(), "m14-dl-"));
 let pass = 0, fail = 0; const errors = [];
 const ok = (c, m) => { if (c) { pass++; console.log("ok  ", m); } else { fail++; console.log("FAIL", m); } };
-const day = d => { const x = new Date(); x.setDate(x.getDate() + d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
+// O app usa o dia de São Paulo no nicho Bamba; as fixtures precisam do mesmo "hoje" (senão falha entre 00h e 03h UTC).
+const day = d => { const x = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo" })); x.setDate(x.getDate() + d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
 const ts = d => new Date(day(d) + "T12:00:00").toISOString();
 
 (async () => {

@@ -44,7 +44,8 @@ js/app.js             telas: Início, Kanban, Carteira, ficha, Configurações; 
 js/dashboard.js       Início: período (hoje/semana/mês/trimestre/ano/personalizado), indicadores com comparação e clique para ver registros; fórmulas em docs/indicadores.md
 js/pipeline.js        Pipeline: Kanban e Lista (m14_pipe_view), prioridade por regras, painel lateral, mover por teclado (Alt + setas) com confirmação no banco e reversão (store.moveStageSafe)
 js/carteira.js        Carteira: situação (ativo/prospect/inativo/perdido/reativação), prazos ajustáveis (m14_carteira_cfg), busca com telefone normalizado
-js/prospect.js        prospecção (Receita/BrasilAPI) e importação CSV (importRows)
+js/prospect.js        prospecção (Receita/BrasilAPI) e importação CSV (importRows: aceita map e dryRun; duplicado por CNPJ ou telefone em todos os nichos; detectColumns)
+js/importar.js        Carteira > Importar CSV: escolhe o arquivo, mostra cada campo com a coluna reconhecida (corrigível), prévia sem gravar (novos, duplicados, inválidos, sem consentimento, fora da rota) e só então importa
 js/campaigns.js       Campanhas: links UTM, página de captura, métricas (CPL, CAC, conversão)
 js/billing.js         Cobranças: parcelas, régua d-3/d0/d+1/d+5, Pix BR Code, WhatsApp 1 clique, recibo
 js/capture.js         lógica da captura.html (consentimento obrigatório, honeypot)
@@ -183,6 +184,7 @@ node tests/e2e/bamba_condicoes_eventos.cjs  # PDF de condições on trade (36 la
 node tests/e2e/saude_cnpj.cjs           # consulta de CNPJ com reserva (BrasilAPI -> CNPJá; 404 não troca de fonte) e tela Saúde das integrações
 node tests/e2e/estoque_margem.cjs       # estoque (saldo derivado, mínimo, amostra, Omie não baixa), margem com custo em branco/preenchido, desconto, DRE mês e ano, aviso de listas prontas
 node tests/e2e/organizar.cjs           # etiquetas, visões salvas, duplicados (mesclar e desfazer)
+node tests/e2e/importar_csv.cjs        # importar CSV com mapeamento de colunas e prévia (não grava na prévia, duplicados, CNPJ inválido, HTML no cabeçalho)
 node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
 ```
 
@@ -280,4 +282,5 @@ Banco real (projeto `yjomvwnxqinbmoqyeyre`): migrações 01 a 11 aplicadas; empr
 - A confirmar com a Bamba: exclusividade, comissão, frete, prazo do desafio, se o ambulante precisa de CNPJ/MEI, nome do cliente do evento de setembro no Arpoador.
 - Base da Receita (CNPJ em lote): o download pelo GitHub é bloqueado; hoje o app consulta CNPJ um a um (BrasilAPI e CNPJá de reserva). Plano B: rodar `scripts/base_receita.py` no computador do Michel.
 - Itens dentro de uma mesma área de permissão ainda não são separados (ex.: ver margem dentro de Estoque).
+- Rota offline (sem sinal na rua): combinado com o Michel começar na semana de 21/12/2026. Hoje o app só guarda o que já carregou; falta cache da rota do dia e fila de registros para enviar quando voltar o sinal.
 - Ideias: agentes no servidor (Edge Function; precisa de OK e custo de IA), Asaas real, WhatsApp oficial, fotos da OS no Storage.
