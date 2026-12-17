@@ -43,11 +43,13 @@ import { renderAmbulante } from "./ambulante.js";
 import { renderEventos } from "./eventos.js";
 import { renderVendas } from "./vendas.js";
 import { condicoesHtml } from "./condicoes.js";
+import { tagDefs, tagsOf, tagChipsHtml, tagBlockHtml, bindTagBlock, tagsModal, loadViews, saveView, deleteView, applyView, dupModal, dupCount } from "./organizar.js";
 
 let view = "hoje";
 let agTick = null, lastAgNiche = "";
+let accView = "";
 let accSort = { key: "updated_at", dir: -1 };
-let accFilter = { q: "", tab: "todos", stage: "", segment: "", city: "", region: "", ageMin: "", ageMax: "", page: 0 };
+let accFilter = { q: "", tab: "todos", stage: "", segment: "", city: "", region: "", tag: "", ageMin: "", ageMax: "", page: 0 };
 const PAGE = 50;
 
 // ---------------------------------------------------------------- contexto compartilhado
@@ -357,6 +359,7 @@ function filteredAccounts(n, ignoreTab) {
     if (accFilter.segment && a.segment !== accFilter.segment) return false;
     if (accFilter.city && (a.city || "") !== accFilter.city) return false;
     if (accFilter.region && regionOf(a, n) !== accFilter.region) return false;
+    if (accFilter.tag && !tagsOf(a).includes(accFilter.tag)) return false;
     if (n.b2c && (accFilter.ageMin || accFilter.ageMax)) {
       const age = ageOf(a.birth_date); if (age === null) return false;
       if (accFilter.ageMin && age < Number(accFilter.ageMin)) return false;
@@ -388,7 +391,7 @@ function renderContas(el, n) {
     inativos: `Clientes sem compra há mais de ${cfg.inativoDias} dias e negócios perdidos.`, reativacao: `Clientes inativos${cfg.recompraDias ? `, com recompra vencida (${cfg.recompraDias} dias)` : ""} e perdidos há mais de ${cfg.reativarPerdidoDias} dias.` }[accFilter.tab];
   el.innerHTML = `
     ${head("Carteira", `${esc(n.entity.plural)}: ${list.length} de ${all.length}${tabHint ? ". " + esc(tabHint) : ""}`,
-      `${n.route ? `<button class="btn" id="btnSemCompra" title="Importar e completar a lista de clientes sem compra">${ic("upload")}Clientes sem compra</button>` : ""}${n.pf ? "" : `<button class="btn" id="btnCnpjLote" title="Conferir e completar CNPJs na Receita">${ic("search")}Achar CNPJs</button>`}<button class="btn ghost" id="btnCartCfg" title="Prazos da carteira">${ic("settings")}Prazos</button><button class="btn" id="btnCsv">${ic("download")}Exportar CSV</button><button class="btn pri" data-new>${ic("plus")}Adicionar</button>`)}
+      `${n.route ? `<button class="btn" id="btnSemCompra" title="Importar e completar a lista de clientes sem compra">${ic("upload")}Clientes sem compra</button>` : ""}${n.pf ? "" : `<button class="btn" id="btnCnpjLote" title="Conferir e completar CNPJs na Receita">${ic("search")}Achar CNPJs</button>`}<button class="btn" id="btnTags" title="Criar e editar etiquetas coloridas">${ic("layers")}Etiquetas</button><button class="btn" id="btnDups" title="Contas repetidas (mesmo CNPJ, telefone ou nome)">${ic("users")}Duplicados${dupCount(n.id) ? ` (${dupCount(n.id)})` : ""}</button><button class="btn ghost" id="btnCartCfg" title="Prazos da carteira">${ic("settings")}Prazos</button><button class="btn" id="btnCsv">${ic("download")}Exportar CSV</button><button class="btn pri" data-new>${ic("plus")}Adicionar</button>`)}
     <div class="tabsbar" role="tablist" aria-label="Situação na carteira">${TABS.map(([k, l]) => `<button role="tab" id="tab-${k}" aria-selected="${accFilter.tab === k}" data-tab2="${k}">${l}<span class="n">${counts[k]}</span></button>`).join("")}</div>
     <div class="toolbar">
       <label class="search" style="width:300px">${ic("search")}<input id="fQ" placeholder="Empresa, contato, telefone, e-mail, CNPJ, bairro" value="${esc(accFilter.q)}" aria-label="Buscar na carteira"></label>
@@ -397,13 +400,16 @@ function renderContas(el, n) {
       ${regions.length ? `<select class="input" id="fReg" aria-label="Região"><option value="">Todas as regiões</option>${regions.map(c => `<option ${accFilter.region === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>` : ""}
       ${!n.route && cities.length > 1 ? `<select class="input" id="fCity" aria-label="Cidade"><option value="">Todas as cidades</option>${cities.map(c => `<option ${accFilter.city === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>` : ""}
       ${n.b2c ? `<span class="small muted">Idade</span><input class="input" id="fAgeMin" type="number" min="0" placeholder="de" value="${esc(accFilter.ageMin)}" style="width:72px"><input class="input" id="fAgeMax" type="number" min="0" placeholder="até" value="${esc(accFilter.ageMax)}" style="width:72px">` : ""}
-      ${accFilter.q || accFilter.stage || accFilter.segment || accFilter.region || accFilter.city ? `<button class="btn ghost sm" id="fClear">${ic("x")}Limpar filtros</button>` : ""}
+      ${tagDefs(n.id).length ? `<select class="input" id="fTag" aria-label="Etiqueta"><option value="">Todas as etiquetas</option>${tagDefs(n.id).map(t => `<option ${accFilter.tag === t.name ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</select>` : ""}
+      <select class="input" id="fView" aria-label="Visões salvas" data-noupd><option value="">Visões salvas</option>${loadViews(n.id).map(v => `<option value="${esc(v.id)}" ${accView === v.id ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select>
+      <button class="btn ghost sm" id="viewSave" title="Guardar os filtros atuais como visão">${ic("plus")}Salvar visão</button>${loadViews(n.id).length ? `<button class="btn ghost sm" id="viewDel" title="Apagar a visão escolhida">${ic("x")}Apagar visão</button>` : ""}
+      ${accFilter.q || accFilter.stage || accFilter.segment || accFilter.region || accFilter.city || accFilter.tag ? `<button class="btn ghost sm" id="fClear">${ic("x")}Limpar filtros</button>` : ""}
     </div>
     ${n.b2c ? `<div class="hint" style="margin:-4px 0 12px">O filtro de idade vale só para leads da sua base com consentimento registrado.</div>` : ""}
     ${list.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>
       ${th("name", "Nome")}${th("status", "Situação")}${th("stage", "Fase")}${th("region", "Região")}${th("segment", "Segmento")}${th("value", esc(n.value.resultLabel), "r")}${th("next", "Próximo passo")}<th class="r"><span class="hidden">Ações</span></th></tr></thead><tbody>
       ${shown.map(a => { const t = nextTask(a.id); const d = t ? daysFromToday(t.due_date) : null; return `<tr>
-        <td class="name" data-open="${a.id}"><b>${esc(a.name)}</b>${(a.custom || {}).cnpj_ok ? ` <span class="tag ok cnpj-ok" title="${esc((cnpjStatusOf(a, n) || {}).label || "")}">CNPJ ok</span>` : ""}${a.contact_name ? `<div class="sub">${esc(a.contact_name)}${a.phone ? ` · <span class="num">${esc(a.phone)}</span>` : ""}</div>` : a.cnpj ? `<div class="sub num">${esc(fmtCnpj(a.cnpj))}</div>` : a.phone ? `<div class="sub num">${esc(a.phone)}</div>` : ""}</td>
+        <td class="name" data-open="${a.id}"><b>${esc(a.name)}</b>${tagChipsHtml(a, n.id)}${(a.custom || {}).cnpj_ok ? ` <span class="tag ok cnpj-ok" title="${esc((cnpjStatusOf(a, n) || {}).label || "")}">CNPJ ok</span>` : ""}${a.contact_name ? `<div class="sub">${esc(a.contact_name)}${a.phone ? ` · <span class="num">${esc(a.phone)}</span>` : ""}</div>` : a.cnpj ? `<div class="sub num">${esc(fmtCnpj(a.cnpj))}</div>` : a.phone ? `<div class="sub num">${esc(a.phone)}</div>` : ""}</td>
         <td>${statusChip(a._k)}${a._k.motivo ? `<div class="sub">${esc(a._k.motivo)}</div>` : ""}</td>
         <td>${stageTag(a, n)}</td><td>${esc(regionOf(a, n))}</td><td>${esc(a.segment || "")}</td>
         <td class="r num">${accountValue(a) ? money(accountValue(a)) : '<span class="faint">–</span>'}</td>
@@ -416,15 +422,20 @@ function renderContas(el, n) {
       : `<div class="empty boxed">${all.length ? "Nenhum resultado para esta aba e filtros." : `Nenhum ${esc(n.entity.singular.toLowerCase())} neste nicho ainda. Importe uma lista em <b>Prospecção</b>${n.pf ? "" : " ou <b>Captar leads</b>"}, ou clique em <b>Adicionar</b>.`}</div>`}`;
   $("#fStage", el).value = /^\d$/.test(accFilter.stage) ? accFilter.stage : "";
   const val = id => { const i = $(id, el); return i ? i.value : ""; };
-  const upd = () => { accFilter.q = $("#fQ", el).value; accFilter.stage = val("#fStage"); accFilter.segment = val("#fSeg"); accFilter.city = val("#fCity"); accFilter.region = val("#fReg"); accFilter.page = 0;
+  const upd = () => { accFilter.q = $("#fQ", el).value; accFilter.stage = val("#fStage"); accFilter.segment = val("#fSeg"); accFilter.city = val("#fCity"); accFilter.region = val("#fReg"); accFilter.tag = val("#fTag"); accFilter.page = 0;
     if (n.b2c) { accFilter.ageMin = val("#fAgeMin"); accFilter.ageMax = val("#fAgeMax"); } };
   $("#fQ", el).oninput = () => { upd(); clearTimeout(renderContas.t); renderContas.t = setTimeout(() => { const pos = $("#fQ").selectionStart; render(); const i = $("#fQ"); i.focus(); i.setSelectionRange(pos, pos); }, 250); };
-  $$("select, input[type=number]", el).forEach(s => s.onchange = () => { upd(); render(); });
+  $$("select:not([data-noupd]), input[type=number]", el).forEach(s => s.onchange = () => { upd(); render(); });
   $$("[data-tab2]", el).forEach(b => b.onclick = () => { accFilter.tab = b.dataset.tab2; accFilter.page = 0; render(); $("#tab-" + accFilter.tab).focus(); });
   const tabsEl = $(".tabsbar", el); tabsEl.addEventListener("keydown", e => { if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; const i = TABS.findIndex(t => t[0] === accFilter.tab); const j = (i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length; accFilter.tab = TABS[j][0]; accFilter.page = 0; render(); $("#tab-" + accFilter.tab).focus(); });
-  const fc = $("#fClear", el); if (fc) fc.onclick = () => { Object.assign(accFilter, { q: "", stage: "", segment: "", city: "", region: "", page: 0 }); render(); };
+  const fc = $("#fClear", el); if (fc) fc.onclick = () => { Object.assign(accFilter, { q: "", stage: "", segment: "", city: "", region: "", tag: "", page: 0 }); accView = ""; render(); };
   $$("[data-sort]", el).forEach(h => { const go = () => { const k = h.dataset.sort; accSort = { key: k, dir: accSort.key === k ? -accSort.dir : 1 }; render(); }; h.onclick = go; h.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; });
   $$("[data-new]", el).forEach(b => b.onclick = () => newAccount());
+  $("#btnTags", el).onclick = () => tagsModal(n.id, ctx);
+  $("#btnDups", el).onclick = () => dupModal(n, ctx);
+  $("#fView", el).onchange = e => { const v = loadViews(n.id).find(x => x.id === e.target.value); accView = e.target.value; if (v) { applyView(v, accFilter, accSort); accSort = Object.assign({}, v.sort || accSort); render(); } };
+  $("#viewSave", el).onclick = () => saveViewModal(n);
+  const vd = $("#viewDel", el); if (vd) vd.onclick = () => { const id = $("#fView", el).value; if (!id) { toast("Escolha a visão que quer apagar.", "warn"); return; } deleteView(n.id, id); accView = ""; render(); };
   const cl = $("#btnCnpjLote", el); if (cl) cl.onclick = () => cnpjBatchModal(n, ctx);
   const sc = $("#btnSemCompra", el); if (sc) sc.onclick = () => semCompraModal(n, ctx);
   if (n.route) { const ps = pendingSeeds(); if (ps.length) { el.insertAdjacentHTML("afterbegin", `<div class="notice" id="seedNotice" style="margin-bottom:10px">Listas prontas para importar na sua conta: ${ps.map(esc).join(" e ")}. Você vê o antes e o depois e nada é duplicado. <button class="btn sm pri" id="seedGo">Revisar e importar</button></div>`); $("#seedGo", el).onclick = () => semCompraModal(n, ctx); } }
@@ -437,6 +448,11 @@ function renderContas(el, n) {
   $("#btnCartCfg", el).onclick = () => carteiraCfgModal(n);
   $("#btnCsv", el).onclick = () => exportCsv(list, n);
   bindCommon(el);
+}
+function saveViewModal(n) {
+  const m = openModal({ title: "Salvar visão", size: "sm", body: `<div class="stack"><div class="field"><label class="f" for="svNm">Nome da visão</label><input class="input" id="svNm" placeholder="Ex.: Inativos da Zona Sul"></div><div class="hint">Guarda a busca, aba, fase, segmento, região, cidade, etiqueta e a ordenação atuais.</div></div>`,
+    footer: `<button class="btn" data-close>Cancelar</button><button class="btn pri" id="svOk">Salvar</button>` });
+  $("#svOk", m).onclick = () => { const nm = $("#svNm", m).value.trim(); if (!nm) { $("#svNm", m).focus(); return; } saveView(n.id, nm, accFilter, accSort); m.close(); toast("Visão salva.", "ok"); render(); };
 }
 /** Registrar contato sem abrir WhatsApp/telefone (o contato já aconteceu). Não muda a fase. */
 function logContactModal(a) {
@@ -533,6 +549,7 @@ function openAccount(id, prefill) {
     <div class="grid g3" style="margin-top:12px">${inp("email", "E-mail", "email")}${inp("website", "Site")}${inp("instagram", "Instagram")}</div>
     ${n.pf ? "" : partnersHtml(a)}
     ${condicoesHtml(a, n)}
+    ${a.id && accountById(a.id) ? tagBlockHtml(a, n.id) : ""}
     ${sec("Negócio")}
     <div class="grid g3">
       ${inp("qty", n.value.qtyLabel, "number", 'min="0" step="any"')}${inp("unit_value", n.value.unitLabel, "number", 'min="0" step="any"')}
@@ -614,6 +631,7 @@ function openAccount(id, prefill) {
 
   if (!existing) return;
   bindPartners(m, a, render);
+  if (a.id && accountById(a.id)) bindTagBlock(m, a, render);
   const actBtn = (k, fn) => { const b = m.querySelector(`[data-act="${k}"]`); if (b) b.onclick = fn; };
   actBtn("pedido", () => orderModal(null, { account_id: a.id }, ctx));
   actBtn("wa", () => contact(a, "whatsapp", renderTemplate(n.waTemplates[a.stage <= 1 ? 0 : 1].text, a)));
