@@ -34,10 +34,11 @@ export function renderEstoque(el, ctx) {
   const c = stockCfg(n.id), b = balance(n.id), pack = (n.pack && n.pack.size) || 6, min = c.minimo === "" ? null : num(c.minimo);
   const list = moves(n.id).sort((x, y) => (y.date || "").localeCompare(x.date || "") || String(y.at || "").localeCompare(String(x.at || "")));
   const low = b && min !== null && b.saldo <= min;
+  const initialCount = n.id === "bamba" && !b && !list.length;
   const pk = v => `${Math.floor(v / pack)} packs${v % pack ? " + " + (v % pack) + " latas" : ""}`;
   el.innerHTML = `
     <div class="page-head"><div><h1>Estoque</h1><p>Em latas (pack = ${pack}). Vendas e bonificações lançadas em Vendas e bonificação baixam o saldo sozinhas, a partir do início do controle. Entradas, amostras, perdas e ajustes são lançados aqui.</p></div>
-      <div class="row"><button class="btn pri" id="esNew">${ic("plus")}Lançar movimento</button></div></div>
+      <div class="row">${initialCount ? `<button class="btn pri" id="esCount">${ic("plus")}Registrar contagem inicial</button>` : ""}<button class="btn ${initialCount ? "" : "pri"}" id="esNew">${ic("plus")}Lançar movimento</button></div></div>
     ${b ? "" : `<div class="notice warn" id="esSemInicio">O controle ainda não começou. Lance uma entrada com o que você tem hoje (ela define a data de início) para o saldo aparecer. O app não inventa saldo.</div>`}
     ${low ? `<div class="notice bad" id="esBaixo">Estoque baixo: ${b.saldo} latas, no mínimo ou abaixo (mínimo ${min}). Hora de pedir reposição.</div>` : ""}
     <div class="grid-4" id="esKpi" style="margin-top:10px">
@@ -57,7 +58,31 @@ export function renderEstoque(el, ctx) {
   const saveCfg = () => { wr(CFG_KEY + n.id, { inicio: $("#esIni", el).value, minimo: $("#esMin", el).value.trim() }); ctx.render(); };
   $("#esIni", el).onchange = saveCfg; $("#esMin", el).onchange = saveCfg;
   $("#esNew", el).onclick = () => moveModal(n, ctx);
+  const count = $("#esCount", el);
+  if (count) count.onclick = () => initialCountModal(n, ctx);
   el.querySelectorAll("[data-del]").forEach(x => x.onclick = () => { wr(EST_KEY + n.id, moves(n.id).filter(m => m.id !== x.dataset.del)); ctx.render(); });
+}
+
+function initialCountModal(n, ctx) {
+  const flavors = ["Guaraná", "Cola", "Açaí"];
+  const m = openModal({ title: "Contagem inicial da Bamba", body: `<div class="stack">
+    <label class="fld"><span>Data da contagem</span><input class="input" type="date" id="esCountDate" required max="${todayIso()}"></label>
+    <div class="grid-3">${flavors.map((label, i) => `<label class="fld"><span>${label} (latas)</span><input class="input" type="number" min="0" step="1" required id="esCount${i}"></label>`).join("")}</div>
+    <div class="hint">Digite 0 se não houver latas de um sabor. O total inicia o controle de estoque e a nota guarda a quantidade de cada sabor.</div>
+    <div class="row"><button class="btn pri" id="esCountSave">Salvar contagem</button></div></div>` });
+  $("#esCountSave", m).onclick = () => {
+    const invalid = $("input:invalid", m);
+    if (invalid) { invalid.reportValidity(); return; }
+    const quantities = flavors.map((_, i) => $("#esCount" + i, m).valueAsNumber);
+    const qty = quantities.reduce((sum, amount) => sum + amount, 0);
+    const date = $("#esCountDate", m).value;
+    if (stockCfg(n.id).inicio || moves(n.id).length) { toast("O controle de estoque já foi iniciado."); m.close(); ctx.render(); return; }
+    const nota = flavors.map((label, i) => `${label}: ${quantities[i]} latas`).join(" · ");
+    wr(EST_KEY + n.id, [{ id: uid(), tipo: "entrada", qty, date, nota, at: nowIso() }]);
+    if (!moves(n.id).length) return;
+    wr(CFG_KEY + n.id, { ...stockCfg(n.id), inicio: date });
+    m.close(); toast("Contagem inicial registrada."); ctx.render();
+  };
 }
 function moveModal(n, ctx) {
   const m = openModal({ title: "Lançar movimento de estoque", body: `<div class="stack">

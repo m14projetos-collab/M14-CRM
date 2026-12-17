@@ -5,6 +5,8 @@
 // O roteiro do dia e as metas ficam só neste aparelho (state.routePlans / state.routeGoals).
 import { state, save, niche, nicheAccounts, accountById, upsertAccount, addActivity, moveStage, ensureTask, updateActivity, todayIso, nowIso } from "./store.js";
 import { addEntry } from "./vendas.js";
+import { bambaCalendarToday, bambaCommercialOrders, bambaOrdersInRange } from "./products.js";
+import { getGoals, goalsModal as monthlyGoalsModal } from "./metas.js";
 import { defaultPay, payFieldsHtml, bindPayFields, readPay, payLabel } from "./condicoes.js";
 import { bindM14, m14Button } from "./agent-m14.js";
 import { esc, $, $$, toast, openModal, openExternal, ic, fmtDate, daysFromToday, download, csvCell } from "./ui.js";
@@ -25,7 +27,9 @@ const STOP_MAX = 10;    // Google Maps aceita destino + 9 paradas por link
 // ---------------------------------------------------------------- dados
 export function routeGoals(n) {
   const base = Object.assign({}, (n.route && n.route.goals) || {});
-  return Object.assign(base, (state.routeGoals || {})[n.id] || {});
+  Object.assign(base, (state.routeGoals || {})[n.id] || {});
+  if (n.id === "bamba") base.pedidos_mes = getGoals(n).pedidos ?? "";
+  return base;
 }
 export function routePlan(n) {
   state.routePlans = state.routePlans || {};
@@ -70,10 +74,15 @@ export function routeStats(n) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const accs = nicheAccounts(n.id);
   const visited = accs.filter(a => state.activities.some(x => x.account_id === a.id && x.channel === ROUTE_CH.visit && x.kind !== "task"));
-  const ordered = visited.filter(a => Number((a.custom || {}).pedidos) > 0);
+  const orders = n.id === "bamba" ? bambaCommercialOrders() : null;
+  const orderedAccounts = new Set(orders?.map(o => o.account_id));
+  const ordered = visited.filter(a => orderedAccounts.has(a.id) || Number((a.custom || {}).pedidos) > 0);
+  const sp = orders ? bambaCalendarToday() : null;
+  const orderMonth = orders ? bambaOrdersInRange(orders, [new Date(sp.getFullYear(), sp.getMonth(), 1), new Date(sp.getFullYear(), sp.getMonth() + 1, 1)]).length
+    : countCh(n, ROUTE_CH.order, ms);
   return {
     visitsToday: countCh(n, ROUTE_CH.visit, today), visitsWeek: countCh(n, ROUTE_CH.visit, ws),
-    tastingsWeek: countCh(n, ROUTE_CH.tasting, ws), ordersMonth: countCh(n, ROUTE_CH.order, ms),
+    tastingsWeek: countCh(n, ROUTE_CH.tasting, ws), ordersMonth: orderMonth,
     active: accs.filter(a => a.stage === 6).length, firstOrder: accs.filter(a => a.stage === 5).length,
     conv: visited.length ? Math.round(ordered.length / visited.length * 100) : null, visited: visited.length, ordered: ordered.length,
     reorder: reorderDue(n).length
@@ -324,14 +333,17 @@ function goalsModal(n, ctx) {
   const f = (k, l, hint) => `<div class="field"><label class="f" for="g_${k}">${l}</label><input class="input" id="g_${k}" type="number" min="0" inputmode="numeric" value="${esc(g[k] ?? "")}">${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
   const m = openModal({ title: "Metas da rota", size: "sm", body: `<div class="stack">
       <div class="hint">Ponto de partida sugerido para o piloto (8 visitas por dia, 5 dias). Ajuste com a Bamba: não são números da empresa.</div>
-      ${f("visitas_semana", "Visitas por semana")}${f("degustacoes_semana", "Degustações por semana")}${f("pedidos_mes", "Pedidos por mês")}${f("recompra_dias", "Lembrar recompra após (dias)")}</div>`,
+      ${f("visitas_semana", "Visitas por semana")}${f("degustacoes_semana", "Degustações por semana")}${n.id === "bamba" ? "" : f("pedidos_mes", "Pedidos por mês")}${f("recompra_dias", "Lembrar recompra após (dias)")}
+      ${n.id === "bamba" ? `<button class="btn" id="gMonthEdit">Editar metas mensais</button>` : ""}</div>`,
     footer: `<button class="btn" id="gReset">Voltar ao padrão</button><button class="btn pri" id="gOk">Salvar metas</button>` });
   $("#gOk", m).onclick = () => {
     state.routeGoals = state.routeGoals || {};
-    const out = {}; ["visitas_semana", "degustacoes_semana", "pedidos_mes", "recompra_dias"].forEach(k => { const v = $("#g_" + k, m).value; if (v !== "") out[k] = Math.max(0, Number(v)); });
+    const out = {}; ["visitas_semana", "degustacoes_semana", "pedidos_mes", "recompra_dias"].forEach(k => { const v = $("#g_" + k, m)?.value ?? state.routeGoals[n.id]?.[k]; if (v != null && v !== "") out[k] = Math.max(0, Number(v)); });
     state.routeGoals[n.id] = out; save(); m.close(); toast("Metas salvas."); ctx.render();
   };
   $("#gReset", m).onclick = () => { if (state.routeGoals) delete state.routeGoals[n.id]; save(); m.close(); ctx.render(); };
+  const editMonth = $("#gMonthEdit", m);
+  if (editMonth) editMonth.onclick = () => { m.close(); monthlyGoalsModal(n, ctx); };
 }
 
 
@@ -408,11 +420,20 @@ export function routeHistory(n, days, kind) {
   const ids = new Set(nicheAccounts(n.id).map(a => a.id));
   const since = addDays(todayIso(), -(days - 1));
   const chs = Object.values(ROUTE_CH);
-  return state.activities.filter(x => x.kind === "meeting" && chs.includes(x.channel) && ids.has(x.account_id) && (!kind || x.channel === kind))
-    .filter(x => String(x.done_at || x.created_at || "").slice(0, 10) >= since)
+  const bamba = n.id === "bamba";
+  const activities = state.activities.filter(x => x.kind === "meeting" && chs.includes(x.channel) && ids.has(x.account_id)
+    && (!bamba || x.channel !== ROUTE_CH.order) && (!kind || x.channel === kind))
+    .filter(x => String(x.done_at || x.created_at || "").slice(0, 10) >= since);
+  if (bamba && (!kind || kind === ROUTE_CH.order)) {
+    const from = bambaCalendarToday(), to = new Date(from);
+    from.setDate(from.getDate() - days + 1); to.setDate(to.getDate() + 1);
+    activities.push(...bambaOrdersInRange(bambaCommercialOrders(), [from, to]).filter(o => ids.has(o.account_id))
+      .map(o => ({ ...o, channel: ROUTE_CH.order })));
+  }
+  return activities
     .sort((a, b) => String(b.done_at || b.created_at).localeCompare(String(a.done_at || a.created_at)));
 }
-function latasOf(x) { const m = /(\d+)\s*latas/.exec(x.title || ""); return m ? Number(m[1]) : 0; }
+function latasOf(x) { return x.qty ?? (Number(/(\d+)\s*latas/.exec(x.title || "")?.[1]) || 0); }
 
 function renderHistTab(el, ctx, n) {
   const all = routeHistory(n, hDays, "");
@@ -421,7 +442,8 @@ function renderHistTab(el, ctx, n) {
   const latas = all.filter(x => x.channel === ROUTE_CH.order).reduce((s, x) => s + latasOf(x), 0);
   const pontos = new Set(all.map(x => x.account_id)).size;
   const byDay = {};
-  list.forEach(x => { const d = String(x.done_at || x.created_at).slice(0, 10); (byDay[d] = byDay[d] || []).push(x); });
+  const dayOf = x => x.day || String(x.done_at || x.created_at).slice(0, 10);
+  list.forEach(x => { const d = dayOf(x); (byDay[d] = byDay[d] || []).push(x); });
   const hour = x => { const d = new Date(x.done_at || x.created_at); return isNaN(d) ? "" : d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); };
   el.innerHTML = `${headSimple(n, null, "O que foi feito na rua: visitas, degustações e pedidos registrados.")}
     ${tabsHtml("hist")}
@@ -443,7 +465,7 @@ function renderHistTab(el, ctx, n) {
   $$("[data-hkind]", el).forEach(b => b.onclick = () => { hKind = b.dataset.hkind; ctx.render(); });
   $("#rhCsv", el).onclick = () => {
     if (!list.length) return toast("Nada para exportar no período.");
-    const rows = [["data", "hora", "tipo", "ponto", "bairro", "registro", "latas", "observacao"]].concat(list.map(x => { const a = accountById(x.account_id) || { name: "" }; return [String(x.done_at || x.created_at).slice(0, 10), hour(x), x.channel, a.name, bairroOf(a, n), x.title, latasOf(x) || "", x.notes || ""]; }));
+    const rows = [["data", "hora", "tipo", "ponto", "bairro", "registro", "latas", "observacao"]].concat(list.map(x => { const a = accountById(x.account_id) || { name: "" }; return [dayOf(x), hour(x), x.channel, a.name, bairroOf(a, n), x.title, latasOf(x) || "", x.notes || ""]; }));
     download("historico_rota_" + todayIso() + ".csv", "﻿" + rows.map(r => r.map(c => csvCell(c, ";")).join(";")).join("\n"), "text/csv");
   };
 }

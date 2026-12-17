@@ -10,6 +10,9 @@ import { daysInStage } from "./pipeline.js";
 import { goalsPanelHtml, bindGoalsPanel, attainment } from "./metas.js";
 import { bindM14, m14Button } from "./agent-m14.js";
 import { bambaCommercialOrders, bambaOrdersInRange } from "./products.js";
+import { canView } from "./permissoes.js";
+import { brl } from "./ops-ui.js";
+import { custoLata } from "./margem.js";
 import { xlsxBlob, guardText } from "./xlsx.js";
 
 export const REP_TABS = [["visao", "Visão geral"], ["prospeccao", "Prospecção"], ["clientes", "Clientes"], ["vendas", "Vendas"], ["pipeline", "Pipeline"]];
@@ -54,14 +57,22 @@ function build(tab, n, r) {
       note: "Retrato de hoje: não depende do período." };
   }
   if (tab === "vendas") {
-    const ac = avgCost(n);
-    const cols = [{ k: "data", l: "Data", t: "date" }, { k: "nome", l: "Cliente" }, { k: "regiao", l: n.route ? "Bairro" : "Região" }, { k: "tipo", l: "Tipo" }, { k: "qtd", l: n.route ? "Latas" : "Quantidade", t: "int" }, { k: "valor", l: "Valor estimado", t: "money" },
+    const ac = n.id === "bamba" ? custoLata(n.id) : avgCost(n);
+    const cols = [{ k: "data", l: "Data", t: "date" }, { k: "nome", l: "Cliente" }, { k: "regiao", l: n.route ? "Bairro" : "Região" }, { k: "tipo", l: "Tipo" }, { k: "qtd", l: n.route ? "Latas" : "Quantidade", t: "int" }, { k: "valor", l: n.id === "bamba" ? "Valor do pedido" : "Valor estimado", t: "money" },
       { k: "custo", l: "Custo interno", t: "money", internal: true }, { k: "margem", l: "Margem interna", t: "pct", internal: true }];
     const rows = [];
     const ids = new Set(accs.map(a => a.id));
-    if (n.route) state.activities.filter(x => ids.has(x.account_id) && isOrder(x) && inR(x.done_at || x.created_at, [r.from, r.to])).forEach(x => {
-      const a = accs.find(y => y.id === x.account_id); const q = orderQty(x); const unit = Number(a.unit_value) || 0; const val = r2(q * unit);
-      rows.push({ id: a.id, data: String(x.done_at || x.created_at).slice(0, 10), nome: a.name, regiao: regionOf(a, n) || "Sem região", tipo: "Pedido", qtd: q, valor: val, custo: ac != null && q ? r2(ac * q) : null, margem: ac != null && unit > 0 ? (unit - ac) / unit : null });
+    const bamba = n.id === "bamba";
+    if (bamba) cols.splice(4, 0, { k: "status", l: "Situação" }, { k: "origem", l: "Origem" });
+    const sales = bamba ? bambaOrdersInRange(bambaCommercialOrders(), [r.from, r.to])
+      : n.route ? state.activities.filter(x => isOrder(x) && inR(x.done_at || x.created_at, [r.from, r.to])) : [];
+    sales.filter(x => ids.has(x.account_id)).forEach(x => {
+      const a = accs.find(y => y.id === x.account_id);
+      const q = x.qty ?? orderQty(x), unit = Number(a.unit_value) || 0;
+      const val = bamba && x.source === "Pedidos" ? (canView("financeiro") ? x.value : null) : (q && unit ? r2(q * unit) : null);
+      const cost = ac != null && q && (!bamba || canView("financeiro")) ? r2(ac * q) : null;
+      rows.push({ id: a.id, data: x.day || String(x.done_at || x.created_at).slice(0, 10), nome: a.name, regiao: regionOf(a, n) || "Sem região",
+        tipo: "Pedido", status: x.status, origem: x.source, qtd: q, valor: val, custo: cost, margem: cost != null && val > 0 ? (val - cost) / val : null });
     });
     accs.filter(a => a.won_at && inR(a.won_at, [r.from, r.to])).forEach(a => {
       const unit = Number(a.unit_value) || 0;
@@ -70,8 +81,14 @@ function build(tab, n, r) {
     rows.sort((x, y) => String(y.data).localeCompare(String(x.data)));
     const lost = accs.filter(a => a.stage === 0 && inR(a.lost_at, [r.from, r.to]));
     return { cols, rows, dateKey: "data", charts: [["tipo", "Por tipo"], ["regiao", n.route ? "Por bairro" : "Por região"]], lostReasons: lost,
-      kpis: rs => { const v = rs.reduce((t, x) => t + (x.valor || 0), 0), ped = rs.filter(x => x.tipo === "Pedido"); return [[n.route ? "Pedidos" : "Vendas", n.route ? ped.length : rs.length], [n.route ? "Latas" : "Itens", rs.reduce((t, x) => t + (x.tipo === "Pedido" || !n.route ? x.qtd : 0), 0)], ["Valor estimado", money(v)], ["Ticket médio", (n.route ? ped.length : rs.length) ? money(v / (n.route ? ped.length : rs.length)) : "–"]]; },
-      note: n.route ? "Valor estimado = latas do pedido × preço por lata cadastrado na ficha. Sem preço da Bamba, o valor fica zero." : "Valor = quantidade × valor unitário da ficha (estimativa)." };
+      kpis: rs => {
+        const ped = n.route ? rs.filter(x => x.tipo === "Pedido") : rs;
+        const known = ped.filter(x => x.valor != null);
+        const value = known.reduce((t, x) => t + x.valor, 0);
+        return [[n.route ? "Pedidos" : "Vendas", ped.length], [n.route ? "Latas" : "Itens", ped.reduce((t, x) => t + x.qtd, 0)],
+          [bamba ? "Total com valor disponível" : "Valor estimado", known.length ? brl(value) : "–"], ["Ticket médio", known.length ? brl(value / known.length) : "–"]];
+      },
+      note: bamba ? "Inclui pedidos comerciais da ficha e da Rota. Na Rota, o valor pode ser estimado pelo preço da ficha. O total e o ticket usam os valores disponíveis." : "Valor = quantidade × valor unitário da ficha (estimativa)." };
   }
   if (tab === "pipeline") {
     const cols = [{ k: "nome", l: "Oportunidade" }, { k: "fase", l: "Fase" }, { k: "regiao", l: n.route ? "Bairro" : "Região" }, { k: "valor", l: "Valor", t: "money" }, { k: "prob", l: "Prob.", t: "pct" }, { k: "ponderado", l: "Ponderado", t: "money" }, { k: "proxima", l: "Próxima ação" }, { k: "quando", l: "Data", t: "date" }, { k: "dias", l: "Dias na fase", t: "int" },
@@ -89,14 +106,14 @@ function build(tab, n, r) {
   const created = accs.filter(a => inR(a.created_at, [r.from, r.to])).length;
   const won = accs.filter(a => inR(a.won_at, [r.from, r.to])).length, lostP = accs.filter(a => a.stage === 0 && inR(a.lost_at, [r.from, r.to])).length;
   const ids = new Set(accs.map(a => a.id));
-  const orders = n.id === "bamba" ? bambaOrdersInRange(bambaCommercialOrders(), [r.from, r.to]).length
+  const orders = n.id === "bamba" ? bambaOrdersInRange(bambaCommercialOrders(), [r.from, r.to]).filter(x => ids.has(x.account_id)).length
     : n.route ? state.activities.filter(x => ids.has(x.account_id) && isOrder(x) && inR(x.done_at || x.created_at, [r.from, r.to])).length : null;
   return { cols, rows, chartsCustom: "funnel", fixedBars: [[accs.map(a => ({ regiao: regionOf(a, n) || "Sem região" })), "regiao", n.route ? "Por bairro" : "Por região"], [accs.map(a => ({ segmento: a.segment || "Não informado" })), "segmento", "Por segmento"], [accs.filter(a => a.stage === 0).map(a => ({ motivo: a.lost_reason || "Sem motivo" })), "motivo", "Motivos de perda (todos)"]],
     kpis: () => [["Novos leads no período", created], n.route ? ["Pedidos no período", orders] : ["Vendas no período", won], ["Conversão no período", won + lostP ? pct(won / (won + lostP)) : "–"], ["Previsão ponderada (hoje)", money(rows.reduce((t, x) => t + x.ponderado, 0))]],
     note: "Funil = retrato de hoje. Indicadores com \"no período\" usam o período escolhido." };
 }
 
-const fmtCell = (c, v) => v === null || v === undefined || v === "" ? "" : c.t === "money" ? money(v) : c.t === "pct" ? pct(v) : c.t === "date" ? fmtDate(v) : String(v);
+const fmtCell = (c, v) => v === null || v === undefined || v === "" ? "" : c.t === "money" ? brl(v) : c.t === "pct" ? pct(v) : c.t === "date" ? fmtDate(v) : String(v);
 function applyDrill(rows) { return rep.drill ? rows.filter(x => String(x[rep.drill.k]) === rep.drill.v) : rows; }
 function barsHtml(rows, key, title, fixed) {
   const m = {}; rows.forEach(x => { const k = String(x[key] ?? "Não informado"); m[k] = (m[k] || 0) + 1; });
@@ -150,7 +167,7 @@ export function renderRelatorios(el, ctx) {
       <select class="input" id="repSeg" aria-label="Segmento"><option value="">Todos os segmentos</option>${segs.map(x => `<option ${rep.segment === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
       ${rep.drill ? `<span class="chip prospect" id="repDrill">Filtro do gráfico: ${esc(rep.drill.v)} <button class="icon-btn" id="repDrillX" aria-label="Tirar filtro do gráfico">${ic("x")}</button></span>` : ""}
       ${rep.region || rep.segment || rep.drill ? `<button class="btn ghost sm" id="repClear">${ic("x")}Limpar filtros</button>` : ""}</div>
-    ${tab === "visao" ? goalsPanelHtml(n) : ""}
+    ${tab === "visao" && n.id !== "bamba" ? goalsPanelHtml(n) : ""}
     <div class="kpis rep-kpis" style="margin-top:12px">${kp.map(([l, v]) => `<div class="kpi static"><div class="l">${esc(l)}</div><div class="v num">${esc(String(v))}</div></div>`).join("")}</div>
     ${def.note ? `<div class="hint" style="margin:6px 0 10px">${esc(def.note)}</div>` : ""}
     <div class="grid g2" style="margin-top:12px">
@@ -160,6 +177,7 @@ export function renderRelatorios(el, ctx) {
       ${def.lostReasons ? barsHtml(def.lostReasons.map(a => ({ motivo: a.lost_reason || "Sem motivo" })), "motivo", "Motivos de perda no período", true) : ""}
       ${(def.fixedBars || []).map(([list, k, t]) => barsHtml(list, k, t, true)).join("")}
     </div>
+    ${tab === "visao" && n.id === "bamba" ? goalsPanelHtml(n) : ""}
     <section class="panel" style="margin-top:12px"><div class="panel-h"><h3>Registros</h3><span class="meta" id="repCount">${rows.length}</span></div><div class="panel-b flush">${tableHtml(def, rows)}</div></section>
     <details class="formula" style="margin-top:12px"><summary>Como os números são calculados</summary><div class="small" style="line-height:1.6">Indicadores, gráficos, tabela e exportação usam a mesma lista de registros. Período: ${esc(r.label)}. Clique numa barra para filtrar a tabela. Fórmulas em docs/indicadores.md.</div></details>`;
   const re = () => ctx.render();

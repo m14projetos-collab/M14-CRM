@@ -125,6 +125,7 @@ function render() {
   applyNiche();
   $$(".nav").forEach(b => b.classList.toggle("on", b.dataset.view === view));
   const el = $("#view");
+  el.dataset.page = view;
   const n = niche();
   const views = { hoje: renderHoje, contas: renderContas, playbook: renderPlaybook, config: renderConfig };
   if (view !== "pipeline") closePanel();
@@ -271,12 +272,12 @@ function renderHoje(el, n) {
   el.innerHTML = `
     ${head(greet, `${esc(date.charAt(0).toUpperCase() + date.slice(1))}. ${due.length ? `${due.length} ${due.length === 1 ? "tarefa pede" : "tarefas pedem"} atenção.` : "Nenhuma tarefa atrasada."}`,
       `${n.route ? `<button class="btn pri" data-go="rota">${ic("route")}Rota de hoje</button>` : ""}${n.pf ? "" : `<button class="btn" data-go="captar">${ic("pin")}Captar leads</button>`}<button class="btn" data-go="agentes">${ic("assist")}Assistente do dia</button><button class="btn" data-go="ligacoes">${ic("phone")}Ligações</button>`)}
+    <section class="panel home-brief"><div class="panel-h wrap"><h3>Briefing do dia</h3><div class="row">${m14Button()}<button class="btn ghost sm" data-go="relatorios">Metas e relatórios</button></div></div><div class="panel-b">${briefingHtml(n, 4)}</div></section>
     ${periodBarHtml(per, "", kp.range)}
     ${kpisHtml(kp, n)}
     <div style="margin-top:10px">${formulasHtml()}</div>
     ${nicheCharges().length ? (() => { const bs = billingSummary(); const rq = reguaQueue().length; return `<section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Financeiro</h3><button class="btn ghost sm" data-go="cobrancas">Abrir cobranças</button></div>
       <div class="panel-b"><div class="fin-row"><span>A receber no mês <b class="num">${money(bs.aReceberMes)}</b></span><span>Recebido <b class="num">${money(bs.recebidoMes)}</b></span><span class="${bs.vencidoQtd ? "bad-t" : ""}">Em atraso <b class="num">${money(bs.vencidoValor)}</b> (${bs.vencidoQtd})</span><span>${rq ? `<b>${rq}</b> ${rq === 1 ? "lembrete" : "lembretes"} para enviar hoje` : "Nenhum lembrete hoje"}</span></div></div></section>`; })() : ""}
-    <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Briefing do dia</h3><div class="row">${m14Button()}<button class="btn ghost sm" data-go="relatorios">Metas e relatórios</button></div></div><div class="panel-b">${briefingHtml(n, 4)}</div></section>
     <section class="panel" style="margin-top:16px"><div class="panel-h"><h3>Funil em aberto</h3><button class="btn ghost sm" data-go="pipeline">Abrir pipeline</button></div><div class="panel-b">${railHtml(n, accs)}</div></section>
     <div class="grid g2" style="margin-top:16px">
       <section class="panel"><div class="panel-h"><h3>Para fazer agora</h3><span class="meta">${due.length}</span></div>

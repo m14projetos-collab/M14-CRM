@@ -14,6 +14,7 @@ import { parseNum } from "./revenda.js";
 export const LEDGER_KEY = "m14_vendas_";
 const brl = v => "R$ " + (Number(v) || 0).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 const pct = v => (v * 100).toFixed(1).replace(".", ",") + "%";
+const hasAmount = e => e.valor != null && e.valor !== "" && Number.isFinite(Number(e.valor));
 export const addDays = (iso, d) => { const t = new Date(iso + "T12:00:00"); t.setDate(t.getDate() + d); return t.toISOString().slice(0, 10); };
 
 export function loadLedger(nid) { try { const v = JSON.parse(localStorage.getItem(LEDGER_KEY + nid) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
@@ -36,10 +37,21 @@ export function summarize(entries, f) {
   f = f || {};
   const rows = entries.filter(e => overlap(e, f.from, f.to) && (!f.account || e.account_id === f.account) && (!f.kind || e.kind === f.kind));
   const by = new Map();
-  rows.forEach(e => { const k = e.account_id || e.name; const r = by.get(k) || { account_id: e.account_id, name: e.name, venda: 0, bonif: 0, valor: 0, comValor: 0, ultima: "" }; if (e.kind === "venda") { r.venda += e.latas; if (e.valor != null) { r.valor += e.valor; r.comValor++; } } else r.bonif += e.latas; const d = e.date || e.pFim || ""; if (d > r.ultima) r.ultima = d; by.set(k, r); });
+  rows.forEach(e => {
+    const key = e.account_id || e.name;
+    const client = by.get(key) || { account_id: e.account_id, name: e.name, venda: 0, bonif: 0, valor: 0, comValor: 0, ultima: "" };
+    if (e.kind === "venda") {
+      client.venda += Number(e.latas) || 0;
+      if (hasAmount(e)) { client.valor += Number(e.valor); client.comValor++; }
+    } else client.bonif += Number(e.latas) || 0;
+    const day = e.date || e.pFim || "";
+    if (day > client.ultima) client.ultima = day;
+    by.set(key, client);
+  });
   const clients = [...by.values()].sort((a, b) => (b.venda + b.bonif) - (a.venda + a.bonif));
   const venda = clients.reduce((t, c) => t + c.venda, 0), bonif = clients.reduce((t, c) => t + c.bonif, 0), valor = clients.reduce((t, c) => t + c.valor, 0);
-  return { rows, clients, venda, bonif, valor, ratio: venda > 0 ? bonif / venda : null, semValor: rows.filter(e => e.kind === "venda" && e.valor == null).length };
+  return { rows, clients, venda, bonif, valor, comValor: clients.some(c => c.comValor > 0), ratio: venda > 0 ? bonif / venda : null,
+    semValor: rows.filter(e => e.kind === "venda" && !hasAmount(e)).length };
 }
 
 let F = { from: "", to: "", account: "", kind: "" };
@@ -48,14 +60,26 @@ const kindLabel = k => k === "venda" ? "Venda faturada" : "Bonificação";
 
 function matrix(s, money) {
   const head = ["Cliente", "Data / período", "Tipo", "Latas", "Pagamento", "Vencimento previsto"].concat(money ? ["Valor (R$)", "Origem do valor"] : []).concat(["Origem do lançamento", "Observação"]);
-  const rows = s.rows.slice().sort((a, b) => String(b.date || b.pFim).localeCompare(String(a.date || a.pFim))).map(e => [e.name, when(e), kindLabel(e.kind), e.latas, e.forma ? payLabel(e.forma, e.prazo) : "", e.venc ? fmtDate(e.venc) : ""].concat(money ? [e.valor != null ? e.valor : "", e.valor_fonte || ""] : []).concat([e.fonte || "", e.nota || ""]));
-  const tot = ["TOTAL", "", "Venda faturada", s.venda, "", ""].concat(money ? [s.valor, ""] : []).concat(["", ""]);
+  const rows = s.rows.slice().sort((a, b) => String(b.date || b.pFim).localeCompare(String(a.date || a.pFim))).map(e => [e.name, when(e), kindLabel(e.kind), e.latas, e.forma ? payLabel(e.forma, e.prazo) : "", e.venc ? fmtDate(e.venc) : ""].concat(money ? (hasAmount(e) ? [Number(e.valor), e.valor_fonte || ""] : ["", ""]) : []).concat([e.fonte || "", e.nota || ""]));
+  const tot = ["TOTAL", "", "Venda faturada", s.venda, "", ""].concat(money ? [s.comValor ? s.valor : "", s.semValor ? `${s.semValor} sem valor informado` : ""] : []).concat(["", ""]);
   const tot2 = ["TOTAL", "", "Bonificação", s.bonif, "", ""].concat(money ? ["", ""] : []).concat(["", s.ratio != null ? "Bonificação / venda: " + pct(s.ratio) : ""]);
   return [head, ...rows, tot, tot2];
 }
+function salesChart(s) {
+  const clients = s.clients.slice(0, 5);
+  if (!clients.length) return "";
+  const max = Math.max(1, ...clients.map(c => Math.max(c.venda, c.bonif)));
+  return `<section class="panel" style="margin-top:12px"><div class="panel-h"><h3>Volume por cliente</h3></div>
+    <div class="panel-b sales-chart">${clients.map(c => `<div>
+      <strong>${esc(c.name)}</strong>
+      <div class="small muted">${c.venda} faturadas · ${c.bonif} bonificadas</div>
+      <div class="bar" aria-hidden="true"><i style="width:${c.venda / max * 100}%"></i></div>
+      <div class="bar bonus" aria-hidden="true"><i style="width:${c.bonif / max * 100}%"></i></div>
+    </div>`).join("")}</div></section>`;
+}
 function printDoc(n, s, money) {
   return `<div class="doc"><h1>Histórico de vendas e bonificação</h1><p class="small">${esc(n.name)} · gerado em ${esc(fmtDate(todayIso()))}${F.from || F.to ? ` · período ${esc(F.from ? fmtDate(F.from) : "início")} a ${esc(F.to ? fmtDate(F.to) : "hoje")}` : ""}. Uso interno.</p>
-    <table class="tbl"><tr><th>Latas faturadas</th><th>Latas bonificadas</th><th>Bonificação / venda</th>${money ? "<th>Mercadoria faturada</th>" : ""}</tr><tr><td>${s.venda}</td><td>${s.bonif}</td><td>${s.ratio != null ? pct(s.ratio) : "–"}</td>${money ? `<td>${brl(s.valor)}${s.semValor ? `<div class="small">${s.semValor} entrada(s) sem valor informado</div>` : ""}</td>` : ""}</tr></table>
+    <table class="tbl"><tr><th>Latas faturadas</th><th>Latas bonificadas</th><th>Bonificação / venda</th>${money ? "<th>Mercadoria faturada</th>" : ""}</tr><tr><td>${s.venda}</td><td>${s.bonif}</td><td>${s.ratio != null ? pct(s.ratio) : "–"}</td>${money ? `<td>${s.comValor ? brl(s.valor) : "–"}${s.semValor ? `<div class="small">${s.semValor} entrada(s) sem valor informado</div>` : ""}</td>` : ""}</tr></table>
     <h2>Por cliente</h2><table class="tbl"><tr><th>Cliente</th><th>Faturadas</th><th>Bonificadas</th><th>Bonif./venda</th>${money ? "<th>Valor</th>" : ""}</tr>
     ${s.clients.map(c => `<tr><td>${esc(c.name)}</td><td>${c.venda}</td><td>${c.bonif}</td><td>${c.venda ? pct(c.bonif / c.venda) : "–"}</td>${money ? `<td>${c.comValor ? brl(c.valor) : "–"}</td>` : ""}</tr>`).join("")}</table>
     <p class="small">Bonificação não é compra. Entradas sem data trazem só o período da fonte.</p></div>`;
@@ -71,23 +95,29 @@ export function renderVendas(el, ctx) {
       <label class="fld"><span>De</span><input class="input" type="date" id="fFrom" value="${esc(F.from)}"></label>
       <label class="fld"><span>Até</span><input class="input" type="date" id="fTo" value="${esc(F.to)}"></label>
       <label class="fld"><span>Cliente</span><select class="input" id="fAcc"><option value="">Todos</option>${names.map(([k, nm]) => `<option value="${esc(k)}" ${F.account === k ? "selected" : ""}>${esc(nm)}</option>`).join("")}</select></label>
-      <label class="fld"><span>Tipo</span><select class="input" id="fKind"><option value="">Todos</option><option value="venda" ${F.kind === "venda" ? "selected" : ""}>Venda faturada</option><option value="bonificacao" ${F.kind === "bonificacao" ? "selected" : ""}>Bonificação</option></select></label>
       <div class="grow"></div>
       <button class="btn ghost" id="vdPrint">${ic("download")}Imprimir / PDF</button><button class="btn ghost" id="vdCsv">CSV</button><button class="btn" id="vdXlsx">Excel</button></div>
+    <div class="tabsbar" role="group" aria-label="Tipo de lançamento">${[["", "Visão geral"], ["venda", "Vendas"], ["bonificacao", "Bonificação"]].map(([k, label]) => `<button type="button" aria-pressed="${k === F.kind}" class="${k === F.kind ? "on" : ""}" data-vd-kind="${k}">${label}</button>`).join("")}</div>
     <div class="grid-4" id="vdKpi">
       <div class="kpi"><div class="kpi-l">Latas faturadas</div><div class="kpi-v" id="kVenda">${s.venda}</div></div>
       <div class="kpi"><div class="kpi-l">Latas bonificadas</div><div class="kpi-v" id="kBonif">${s.bonif}</div></div>
       <div class="kpi"><div class="kpi-l">Bonificação / venda</div><div class="kpi-v" id="kRatio">${s.ratio != null ? pct(s.ratio) : "–"}</div><div class="kpi-s">latas bonificadas ÷ faturadas</div></div>
-      ${money ? `<div class="kpi"><div class="kpi-l">Mercadoria faturada</div><div class="kpi-v" id="kValor">${brl(s.valor)}</div><div class="kpi-s">${s.semValor ? s.semValor + " entrada(s) sem valor" : "todas com valor"}</div></div>` : `<div class="kpi"><div class="kpi-l">Clientes</div><div class="kpi-v" id="kCli">${s.clients.length}</div><div class="kpi-s">valores só com acesso ao Financeiro</div></div>`}
+      ${money ? `<div class="kpi"><div class="kpi-l">Mercadoria faturada</div><div class="kpi-v" id="kValor">${s.comValor ? brl(s.valor) : "–"}</div>${s.semValor ? `<div class="kpi-s">${s.semValor} lançamento(s) com valor não informado</div>` : ""}</div>` : `<div class="kpi"><div class="kpi-l">Clientes</div><div class="kpi-v" id="kCli">${s.clients.length}</div><div class="kpi-s">valores só com acesso ao Financeiro</div></div>`}
     </div>
+    ${salesChart(s)}
     <div class="grid-2" style="margin-top:12px">
       <section class="panel"><div class="panel-h"><h3>Por cliente</h3></div><div class="panel-b">${s.clients.length ? `<div class="tbl-wrap"><table class="tbl" id="vdCli"><thead><tr><th>Cliente</th><th class="r">Faturadas</th><th class="r">Bonificadas</th><th class="r">Bonif./venda</th>${money ? '<th class="r">Valor</th>' : ""}</tr></thead><tbody>
         ${s.clients.map(c => `<tr><td>${esc(c.name)}</td><td class="r num">${c.venda}</td><td class="r num">${c.bonif}</td><td class="r num">${c.venda ? pct(c.bonif / c.venda) : "–"}</td>${money ? `<td class="r num">${c.comValor ? brl(c.valor) : "–"}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : `<div class="empty">Nenhum lançamento neste filtro.</div>`}</div></section>
       <section class="panel"><div class="panel-h"><h3>Lançamentos</h3></div><div class="panel-b">${s.rows.length ? `<div class="tbl-wrap"><table class="tbl" id="vdRows"><thead><tr><th>Cliente</th><th>Data</th><th>Tipo</th><th class="r">Latas</th>${money ? '<th class="r">Valor</th>' : ""}<th></th></tr></thead><tbody>
-        ${s.rows.slice().sort((a, b) => String(b.date || b.pFim).localeCompare(String(a.date || a.pFim))).map(e => `<tr><td>${esc(e.name)}<div class="small faint">${esc(e.fonte || "")}${e.forma ? " · " + esc(payLabel(e.forma, e.prazo)) : ""}${e.venc ? " · vence " + esc(fmtDate(e.venc)) : ""}</div></td><td class="small">${esc(when(e))}</td><td><span class="tag ${e.kind === "venda" ? "ok" : "warn"}">${kindLabel(e.kind)}</span></td><td class="r num">${e.latas}</td>${money ? `<td class="r num">${e.valor != null ? brl(e.valor) : "–"}${e.valor_fonte && e.valor != null ? `<div class="small faint">${esc(e.valor_fonte)}</div>` : ""}</td>` : ""}<td class="r">${edit ? `<button class="btn sm ghost" data-del="${e.id}" aria-label="Excluir lançamento">${ic("x")}</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Sem lançamentos.</div>`}</div></section>
+        ${s.rows.slice().sort((a, b) => String(b.date || b.pFim).localeCompare(String(a.date || a.pFim))).map(e => `<tr><td>${esc(e.name)}<div class="small faint">${esc(e.fonte || "")}${e.forma ? " · " + esc(payLabel(e.forma, e.prazo)) : ""}${e.venc ? " · vence " + esc(fmtDate(e.venc)) : ""}</div></td><td class="small">${esc(when(e))}</td><td><span class="tag ${e.kind === "venda" ? "ok" : "warn"}">${kindLabel(e.kind)}</span></td><td class="r num">${esc(e.latas)}</td>${money ? `<td class="r num">${hasAmount(e) ? brl(e.valor) : "–"}${e.valor_fonte && hasAmount(e) ? `<div class="small faint">${esc(e.valor_fonte)}</div>` : ""}</td>` : ""}<td class="r">${edit ? `<button class="btn sm ghost" data-del="${e.id}" aria-label="Excluir lançamento">${ic("x")}</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">Sem lançamentos.</div>`}</div></section>
     </div>`;
   const setF = (id, k) => { $(id, el).onchange = e => { F[k] = e.target.value; ctx.render(); }; };
-  setF("#fFrom", "from"); setF("#fTo", "to"); setF("#fAcc", "account"); setF("#fKind", "kind");
+  setF("#fFrom", "from"); setF("#fTo", "to"); setF("#fAcc", "account");
+  el.querySelectorAll("[data-vd-kind]").forEach(button => button.onclick = () => {
+    F.kind = button.dataset.vdKind;
+    ctx.render();
+    el.querySelector("[data-vd-kind].on")?.focus();
+  });
   $("#vdPrint", el).onclick = () => printHtml(printDoc(n, s, money));
   const fname = "vendas-bonificacao-" + todayIso();
   $("#vdXlsx", el).onclick = () => { download(fname + ".xlsx", xlsxBlob(matrix(s, money), "Vendas e bonificação")); toast("Planilha gerada com " + s.rows.length + " lançamentos."); };

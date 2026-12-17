@@ -86,11 +86,14 @@ Os prazos ficam neste aparelho (localStorage `m14_carteira_cfg`) e podem ser mud
 | Visão geral | Funil: contas por fase hoje, valor e ponderado. Indicadores "no período": novos leads, pedidos (rota) ou vendas, conversão | Funil não; indicadores sim |
 | Prospecção | Contas cadastradas no período; contatos = interações (sem tarefas e mudanças de fase) no período | Sim |
 | Clientes | Contas na fase de cliente (rota: 1º pedido ou mais), com situação da Carteira | Não (retrato de hoje) |
-| Vendas | Rota: registros de Pedido no período (valor = latas × preço por lata da ficha). Outros nichos: ganhos no período (valor da ficha) | Sim |
+| Vendas | Bamba: pedidos da ficha e da Rota, com origem e situação. Outros nichos: ganhos no período (valor da ficha), ou lançamentos da Rota quando disponível | Sim |
 | Pipeline | Oportunidades em aberto, valor, probabilidade, ponderado, próxima ação, dias na fase | Não |
 
 - Filtros de região e segmento e o clique numa barra do gráfico valem para indicadores, tabela e exportação ao mesmo tempo.
-- Custo interno = média do custo dos produtos do nicho com custo cadastrado; margem interna = (preço por unidade − custo médio) ÷ preço. Sem custo cadastrado, fica em branco. São colunas internas.
+- Na Bamba, Início, Rota e Relatórios contam os pedidos comerciais pela data de São Paulo. Pedidos cancelados, notas automáticas e pedidos só de bonificação ficam fora. Em um pedido misto, só as latas vendidas entram no total comercial.
+- Pedidos da ficha usam o valor dos itens para quem tem acesso ao Financeiro. Na Rota, o valor é estimado pelo preço da ficha quando disponível. Total e ticket médio usam os pedidos com valor conhecido. Vendas e bonificação segue o livro de lançamentos e do Omie.
+- Na Bamba, o custo interno usa o custo por lata em Financeiro › Margem e DRE. Nos outros nichos, usa a média dos custos cadastrados. A margem é (valor − custo) ÷ valor. Sem custo cadastrado, o campo fica em branco.
+- Metas comerciais da Bamba têm vigência por mês. A Rota consulta a mesma meta mensal de pedidos do Início e de Relatórios.
 - Perfil "Compartilhar com terceiros": telefone, e-mail, contato, custo e margem internos não entram e não podem ser marcados. O resumo copiado leva só totais.
 - Planilhas: texto que começa com =, +, - ou @ recebe apóstrofo (CSV e XLSX). No XLSX texto é sempre célula de texto, nunca fórmula.
 - Permissão no servidor: a exportação usa só o que o login carregou do banco, que já passou pela RLS da empresa. Não há rota de exportação que leia o banco por fora.

@@ -52,8 +52,8 @@ export const TESTS = [
   { id: "receita", nome: "Base da Receita (CNPJ automático)", run: async () => {
     const r = await getJsonSafe("data/receita/index.json");
     if (r.status === 200) return ok("Base publicada no site.");
-    if (r.status === 404) return ok("Modo um a um (oficial): a base mensal da Receita não está publicada, e o app consulta cada CNPJ na BrasilAPI, com a CNPJá de reserva.");
-    return aviso("Não consegui verificar a base (" + (r.status || "sem resposta") + ").", "Isso não impede nada: o app consulta CNPJ um a um pela BrasilAPI/CNPJá.");
+    if (r.status === 404) return aviso("Base mensal indisponível.", "A busca por nome em lote depende da base mensal. Se já tiver o CNPJ, consulte pela BrasilAPI ou pelo CNPJá.");
+    return aviso("Não consegui verificar a base (" + (r.status || "sem resposta") + ").", "A consulta de um CNPJ conhecido continua disponível pela BrasilAPI e pelo CNPJá.");
   } },
   { id: "cdn", nome: "Biblioteca do banco (cdn.jsdelivr.net)", run: async () => {
     const r = await ping("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm", 15000);

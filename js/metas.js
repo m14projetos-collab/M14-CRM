@@ -36,16 +36,31 @@ export function metricDefs(n) {
   return list;
 }
 function allGoals() { try { return JSON.parse(localStorage.getItem(GOALS_KEY) || "{}"); } catch (e) { return {}; } }
+function bambaMonth() {
+  const today = bambaCalendarToday();
+  return today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0");
+}
 /** Metas do mês. Em nicho de rota, começa pelas premissas da rota (semana × 4); o resto em branco até você definir. */
-export function getGoals(n) {
+export function getGoals(n, month = bambaMonth()) {
   const saved = allGoals()[n.id];
-  if (saved) return saved;
+  if (n.id === "bamba") {
+    if (saved?.months?.[month]) return saved.months[month];
+    if (saved && !saved.months && month === bambaMonth()) return saved;
+  } else if (saved) return saved;
   const g = {};
   if (n.route && n.route.goals) { const rg = Object.assign({}, n.route.goals, (state.routeGoals || {})[n.id] || {});
     if (rg.visitas_semana) g.visitas = rg.visitas_semana * 4; if (rg.degustacoes_semana) g.degustacoes = rg.degustacoes_semana * 4; if (rg.pedidos_mes) g.pedidos = rg.pedidos_mes; g._premissa = true; }
   return g;
 }
-export function setGoals(n, g) { const all = allGoals(); all[n.id] = g; try { localStorage.setItem(GOALS_KEY, JSON.stringify(all)); } catch (e) { /* ignore */ } }
+export function setGoals(n, g, month = bambaMonth()) {
+  const all = allGoals();
+  if (n.id === "bamba") {
+    const saved = all[n.id];
+    const months = saved?.months ?? (saved ? { [bambaMonth()]: saved } : {});
+    all[n.id] = { months: { ...months, [month]: g } };
+  } else all[n.id] = g;
+  try { localStorage.setItem(GOALS_KEY, JSON.stringify(all)); return true; } catch (e) { return false; }
+}
 
 /** Atingimento do mês: realizado, meta, %, projeção pelo ritmo de dias úteis e quanto falta por dia útil. */
 export function attainment(n) {
@@ -172,17 +187,25 @@ export function bindGoalsPanel(el, n, ctx) {
 export function goalsModal(n, ctx) {
   if (!canEdit("relatorios")) return;
   const g = getGoals(n); const defs = metricDefs(n);
-  const m = openModal({ title: "Metas do mês", size: "sm", body: `<div class="stack"><div class="hint">Deixe em branco o que não quer acompanhar. Os valores se aplicam a cada mês.</div>
-    ${defs.map(d => `<div class="field"><label class="f" for="g_${d.id}">${esc(d.label)}${d.money ? " (R$)" : ""}</label><input class="input" type="number" min="0" step="${d.money ? "0.01" : "1"}" id="g_${d.id}" value="${g[d.id] ?? ""}"></div>`).join("")}</div>`,
+  const m = openModal({ title: "Metas do mês", size: "sm", body: `<div class="stack"><div class="hint">Deixe em branco o que não quer acompanhar. ${n.id === "bamba" ? "As metas serão salvas para o mês selecionado." : "Os valores se aplicam a cada mês."}</div>
+    ${n.id === "bamba" ? `<label class="field"><span class="f">Mês de referência</span><input class="input" id="gMonth" type="month" required value="${bambaMonth()}"></label>` : ""}
+    ${defs.map(d => `<div class="field"><label class="f" for="g_${d.id}">${esc(d.label)}${d.money ? " (R$)" : ""}</label><input class="input" type="number" min="0" step="${d.money ? "0.01" : "1"}" id="g_${d.id}" value="${esc(g[d.id] ?? "")}"></div>`).join("")}</div>`,
     footer: `<button class="btn" data-x>Cancelar</button><button class="btn pri" data-ok>Salvar metas</button>` });
   m.querySelector("[data-x]").onclick = () => m.close();
+  const month = $("#gMonth", m);
+  if (month) month.onchange = () => {
+    if (!month.value) return;
+    const saved = getGoals(n, month.value);
+    defs.forEach(d => { $("#g_" + d.id, m).value = saved[d.id] ?? ""; });
+  };
   m.querySelector("[data-ok]").onclick = () => {
     if (!canEdit("relatorios")) return;
     const invalid = m.querySelector("input:invalid");
     if (invalid) { invalid.reportValidity(); return; }
     const out = {};
     defs.forEach(d => { const v = $("#g_" + d.id, m).value; if (v !== "") out[d.id] = Number(v); });
-    setGoals(n, out); m.close(); toast("Metas salvas."); ctx.render();
+    if (!setGoals(n, out, month?.value)) { toast("Não foi possível salvar as metas neste navegador."); return; }
+    m.close(); toast("Metas salvas."); ctx.render();
   };
 }
 

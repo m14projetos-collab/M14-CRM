@@ -214,7 +214,7 @@ const OSM = {
   ok(await page.locator(".goals svg.chart").count() === 3, "3 gráficos semanais");
   await page.click("#gEdit"); await page.waitForTimeout(150);
   await page.fill("#g_ligacoes", "100"); await page.fill("#g_leads", "4"); await page.click(".modal [data-ok]"); await page.waitForTimeout(200);
-  const goals = await page.evaluate(() => JSON.parse(localStorage.getItem("m14_goals")).bamba);
+  const goals = await page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("m14_goals")).bamba.months)[0]);
   ok(goals.ligacoes === 100 && goals.leads === 4 && !goals._premissa, "metas editadas e salvas");
   ok((await page.textContent(".goals")).includes("Leads novos no funil") && /125%|100%/.test(await page.textContent(".goals")), "atingimento de leads (5 de 4 = 125%)");
   ok((await page.textContent("#view")).includes("Briefing") && (await page.locator(".brief li").count()) >= 2, "briefing com recomendações");
