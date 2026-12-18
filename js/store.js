@@ -96,19 +96,19 @@ export function load() {
       Object.assign(state, {
         activeNiche: s.activeNiche || state.activeNiche,
         profile: Object.assign({}, state.profile, s.profile || {}),
-        accounts: Array.isArray(s.accounts) ? s.accounts : [],
-        activities: Array.isArray(s.activities) ? s.activities : [],
+        accounts: safeRows(s.accounts),
+        activities: safeRows(s.activities),
         nicheOverrides: s.nicheOverrides && typeof s.nicheOverrides === "object" ? s.nicheOverrides : {},
         customNiches: Array.isArray(s.customNiches) ? s.customNiches : [],
-        campaigns: Array.isArray(s.campaigns) ? s.campaigns : [],
-        charges: Array.isArray(s.charges) ? s.charges : [],
+        campaigns: safeRows(s.campaigns),
+        charges: safeRows(s.charges),
         billingCfg: Object.assign({}, state.billingCfg, s.billingCfg || {}),
         brand: Object.assign({ color: "", logo: "", name: "" }, s.brand || {}),
         routePlans: s.routePlans && typeof s.routePlans === "object" ? s.routePlans : {},
         routeGoals: s.routeGoals && typeof s.routeGoals === "object" ? s.routeGoals : {},
         routeMode: ["walking", "driving", "bicycling"].includes(s.routeMode) ? s.routeMode : "walking"
       });
-      Object.keys(COLLECTIONS).forEach(k => { state[k] = Array.isArray(s[k]) ? s[k] : []; });
+      Object.keys(COLLECTIONS).forEach(k => { state[k] = safeRows(s[k]); });
     }
   } catch (e) { /* armazenamento corrompido: começa vazio */ }
   if (!getNiche(state.activeNiche)) state.activeNiche = NICHES[0].id;
@@ -489,8 +489,17 @@ export function exportBackup() {
   (function scrub(o) { if (!o || typeof o !== "object") return; Object.keys(o).forEach(k => { if (SECRET_RE.test(k)) delete o[k]; else scrub(o[k]); }); })(clone);
   return clone;
 }
+/** Ids vão em atributos HTML (data-open="..."): só aceita letras, números e - _ . : (uuid e ids locais). */
+const SAFE_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
+export function safeRows(list) { return (Array.isArray(list) ? list : []).filter(x => x && typeof x === "object" && SAFE_ID.test(String(x.id || ""))); }
+function cleanBackup(obj) {
+  const o = Object.assign({}, obj);
+  ["accounts", "activities", "campaigns", "charges", "customNiches"].concat(Object.keys(COLLECTIONS)).forEach(k => { if (Array.isArray(o[k])) o[k] = safeRows(o[k]); });
+  return o;
+}
 export function importBackup(obj, mode) {
   if (!obj || !Array.isArray(obj.accounts)) throw new Error("Arquivo sem contas");
+  obj = cleanBackup(obj);
   if (mode === "replace") {
     state.accounts = obj.accounts; state.activities = obj.activities || [];
   } else {

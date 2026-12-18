@@ -11,6 +11,8 @@ const str = (v, max) => String(v == null ? "" : v).slice(0, max);
 const digits = v => String(v || "").replace(/\D/g, "");
 const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 function safeHttps(u) { try { const x = new URL(String(u)); return x.protocol === "https:" ? x.href : ""; } catch (e) { return ""; } }
+/** Link público só fala com um projeto Supabase oficial (https://<projeto>.supabase.co); evita link adulterado mandando dados para outro servidor. */
+function supabaseBase(u) { try { const x = new URL(String(u || "").replace(/\/+$/, "")); return x.protocol === "https:" && /^[a-z0-9-]+\.supabase\.co$/i.test(x.hostname) && x.pathname.replace(/\/+$/, "") === "" ? x.origin : ""; } catch (e) { return ""; } }
 
 function h(tag, attrs, kids) {
   const el = document.createElement(tag);
@@ -39,7 +41,7 @@ function fail(msg) { root.replaceChildren(h("div", { class: "cap-card" }, [h("h1
 
 // ---------------------------------------------------------------- fontes de dados
 function api(cfg) {
-  const base = cfg.sb && safeHttps(String(cfg.sb.u || "").replace(/\/+$/, "") + "/rest/v1/rpc/");
+  const base = cfg.sb && supabaseBase(cfg.sb.u) ? supabaseBase(cfg.sb.u) + "/rest/v1/rpc/" : "";
   if (base && cfg.sb.k) {
     const call = async (fn, body) => {
       const r = await fetch(base + fn, { method: "POST", headers: { "Content-Type": "application/json", apikey: cfg.sb.k, Authorization: "Bearer " + cfg.sb.k }, body: JSON.stringify(body) });

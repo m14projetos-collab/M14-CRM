@@ -36,6 +36,8 @@ function decode(hash) {
 const str = (v, max) => String(v == null ? "" : v).slice(0, max);
 const digits = v => String(v || "").replace(/\D/g, "");
 function safeHttps(u) { try { const x = new URL(String(u)); return x.protocol === "https:" ? x.href : ""; } catch (e) { return ""; } }
+/** Link público só fala com um projeto Supabase oficial (https://<projeto>.supabase.co); evita link adulterado mandando dados para outro servidor. */
+function supabaseBase(u) { try { const x = new URL(String(u || "").replace(/\/+$/, "")); return x.protocol === "https:" && /^[a-z0-9-]+\.supabase\.co$/i.test(x.hostname) && x.pathname.replace(/\/+$/, "") === "" ? x.origin : ""; } catch (e) { return ""; } }
 
 function fail(msg) {
   root.replaceChildren(h("div", { class: "cap-card" }, [h("h1", { text: "Link inválido" }), h("p", { class: "sub", text: msg })]));
@@ -100,7 +102,7 @@ async function submit(cfg, f, btn, err) {
   btn.disabled = true; btn.textContent = "Enviando…";
   try {
     if (cfg.sb && cfg.sb.u && cfg.sb.k) {
-      const url = safeHttps(String(cfg.sb.u).replace(/\/+$/, "") + "/rest/v1/rpc/m14_capture_lead");
+      const sbBase = supabaseBase(cfg.sb.u); const url = sbBase ? sbBase + "/rest/v1/rpc/m14_capture_lead" : "";
       if (!url) throw new Error("Endereço do banco inválido.");
       const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", apikey: cfg.sb.k, Authorization: "Bearer " + cfg.sb.k },
         body: JSON.stringify({ p_token: str(cfg.t, 80), p_lead: lead }) });

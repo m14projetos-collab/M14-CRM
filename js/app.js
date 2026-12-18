@@ -961,7 +961,15 @@ function setSync(status, err) {
   $("#sideStatus").title = err ? "Erro: " + err : "";
 }
 
+/** Anti-clickjacking: o GitHub Pages não envia X-Frame-Options/frame-ancestors, então o app se recusa a rodar dentro de outro site. */
+function framed() { try { return window.top !== window.self; } catch (e) { return true; } }
 function init() {
+  if (framed()) {
+    const v = document.querySelector(".app, #app, body"); const p = document.createElement("p");
+    p.style.cssText = "padding:24px;font:16px system-ui"; p.textContent = "Por segurança, o M14 CRM não abre dentro de outro site. ";
+    const a = document.createElement("a"); a.href = location.href; a.target = "_top"; a.rel = "noopener"; a.textContent = "Abrir o CRM numa aba própria"; p.appendChild(a);
+    v.replaceChildren(p); return;
+  }
   load();
   setTheme(themePref(), false);
   if (DARK_MQ && DARK_MQ.addEventListener) DARK_MQ.addEventListener("change", () => { if (themePref() === "system") { setTheme("system", false); render(); } });
