@@ -1,7 +1,28 @@
 # Segurança do M14 Plataforma: checklist
 
-Atualizado em 14/12/2026. Divide o que **já está no código e foi testado** (PostgreSQL local e navegador) do que
+Atualizado em 18/12/2026 (auditoria completa; ver seção 0). Divide o que **já está no código e foi testado** (PostgreSQL local e navegador) do que
 **só pode ser feito ou verificado no Supabase real**. Nada aqui foi testado num projeto Supabase de verdade ainda.
+
+## 0. Auditoria de 18/12/2026
+
+**Banco real (projeto "CRM test Swile", lido em 18/12/2026, só leitura):** 38 tabelas no schema `public`, todas com RLS;
+visitante sem login (anon) não tem permissão de leitura nem escrita em nenhuma; nenhum bucket de Storage; 0 fatores de MFA cadastrados;
+Security Advisor sem nenhum alerta de nível ERROR. Alertas WARN: 4 funções públicas com token (captura e agendamento, de propósito),
+23 funções internas executáveis por usuário logado (todas checam empresa/papel por dentro) e "proteção de senha vazada" desligada.
+
+| Item novo | Como funciona | Teste |
+|---|---|---|
+| Content-Security-Policy nas 3 páginas | Só scripts do próprio site e do jsdelivr (biblioteca do Supabase); conexões só com Supabase e as APIs usadas; sem plugins, `<base>`, formulários externos nem iframes | `tests/seguranca/estatico.mjs` (CI) e todas as suítes e2e (violação de CSP aparece como erro) |
+| Anti-clickjacking | O GitHub Pages não manda `X-Frame-Options`; o app se recusa a abrir dentro de outro site | revisão |
+| Link público adulterado | Captura e agendamento só enviam dados para `https://<projeto>.supabase.co` | revisão + CSP |
+| Ids seguros | Backup importado ou armazenamento corrompido com id fora de `[A-Za-z0-9_.:-]` é descartado (ids vão em atributos HTML) | `tests/e2e/seguranca_xss.cjs` |
+| XSS em todos os nichos | Texto malicioso em todos os campos de conta, atividade, cobrança, campanha, produto, pedido, aluno, equipe, financeiro, nicho criado | `tests/e2e/seguranca_xss.cjs` (16 nichos × 29 telas + ficha) |
+| Isolamento total | Para cada uma das 28 tabelas com `org_id`, um usuário da empresa A não lê, altera nem apaga nada da B; anon não lê nada; nenhuma política "aberta"; toda função `security definer` com `search_path` fixo; visitante só executa as 4 funções com token | `tests/sql/90` (CI) |
+| Migração 14 | `m14_default_org` não revela a empresa de outro usuário; funções de validação fechadas para anon | `tests/sql/90` |
+
+**Depende do Michel (painel do Supabase/GitHub):** ligar "Leaked password protection" e MFA (TOTP) para o login de administrador;
+CAPTCHA no cadastro se aparecer abuso; SMTP próprio; avaliar deixar os repositórios privados (hoje são públicos);
+aplicar a migração 14 pelo SQL Editor.
 
 ## 1. Já feito no código (testado localmente)
 

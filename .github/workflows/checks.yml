@@ -25,6 +25,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Segurança estática (CSP, segredos, eval, onclick embutido)
+        run: node tests/seguranca/estatico.mjs
       - name: Sintaxe do JavaScript
         run: for f in js/*.js sw.js; do node --check "$f" || exit 1; done
       - name: SQL completo está atualizado
@@ -45,5 +47,7 @@ jobs:
           psql -q -d m14plat -f tests/sql/50_teste_automacoes.sql 2>&1 | tee /tmp/sql50.log
           grep -q "TODOS OS TESTES DAS AUTOMACOES PASSARAM" /tmp/sql50.log
           psql -v ON_ERROR_STOP=1 -q -d m14plat -f tests/sql/80_teste_excluir_pedido.sql
+          psql -q -d m14plat -f tests/sql/90_teste_isolamento_total.sql 2>&1 | tee /tmp/sql90.log
+          grep -q "TODOS OS TESTES DE ISOLAMENTO PASSARAM" /tmp/sql90.log
       - name: Edge Functions (simulação, sem rede)
         run: node --experimental-strip-types --no-warnings tests/functions/test_functions.mjs "$PWD"
