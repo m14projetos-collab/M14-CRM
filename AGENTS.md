@@ -96,6 +96,7 @@ supabase/functions/.env.example  lista de segredos (sem valores)
 tests/sql/            teste do banco em PostgreSQL local (stub do auth do Supabase)
 tests/functions/      teste das Edge Functions com fetch simulado (Node 22)
 tests/e2e/            teste do app no navegador (Playwright)
+tests/visual/         teste visual: 5 telas × 390/820/1440 px, nota 0–100 contra a baseline versionada (tests/visual/baseline/), rolagem horizontal e texto cortado. Ver docs/teste-visual.md
 docs/                 plano, pagamentos, passo a passo do Supabase, seguranca.md (checklist), benchmark-nichos.md
 ```
 
@@ -185,6 +186,7 @@ node tests/e2e/saude_cnpj.cjs           # consulta de CNPJ com reserva (BrasilAP
 node tests/e2e/estoque_margem.cjs       # estoque (saldo derivado, mínimo, amostra, Omie não baixa), margem com custo em branco/preenchido, desconto, DRE mês e ano, aviso de listas prontas
 node tests/e2e/organizar.cjs           # etiquetas, visões salvas, duplicados (mesclar e desfazer)
 node tests/e2e/importar_csv.cjs        # importar CSV com mapeamento de colunas e prévia (não grava na prévia, duplicados, CNPJ inválido, HTML no cabeçalho)
+node tests/visual/teste_visual.cjs      # regressão visual (Início, Carteira, Pipeline, Relatórios, Rota em 390/820/1440); --atualizar só para mudança de visual aprovada
 node tests/e2e/marca_login_hub.cjs      # marca/contraste, tela de entrada, esqueci a senha, convites, Hub Nova empresa (banco SIMULADO por stubs)
 ```
 
